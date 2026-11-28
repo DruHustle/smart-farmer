@@ -18,6 +18,8 @@ case "$action" in
     python3 scripts/mobile_release/release.py contract
     cd "$mobile"
     npm ci --no-audit --no-fund
+    # Validate real locked privacy inputs before a credentialed macOS release.
+    (cd "$root" && python3 scripts/mobile_release/source_guard.py)
     npm test
     if node -e 'process.exit(require("./package.json").scripts.typecheck ? 0 : 1)'; then npm run typecheck; fi
     if [[ "$framework" == capacitor ]]; then npm run build; fi

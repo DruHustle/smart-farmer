@@ -2,24 +2,14 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import plistlib
 import re
 import stat
 import subprocess
+from pathlib import Path
 
-
-# Farmer's reviewed package-lock pins React Native0.88.1. Its CocoaPods helper
-# always merges these core privacy inputs into the tracked app manifest. A
-# dependency update or a new Pod reason needs a reviewed contract update; do not
-# accept arbitrary plist edits just because pod install touched the file.
-REACT_NATIVE_PRIVACY_VERSION = "0.88.1"
-REACT_NATIVE_PRIVACY_INTEGRITY = "sha512-wajWcLZ93GCN7k4Uwh4CS4L2Ah8ohcvkOXnvIYmh4Yvuqho5j3APZ9qozK+nQrHWSgauq4h8D3HN5DKK84SrHA=="
-REACT_NATIVE_PRIVACY_FILES = {
-    "scripts/cocoapods/privacy_manifest_utils.rb": "907d7427b2bf2f27774ef09739f3241bec2458e89c2d8aa95f0d1277743df823",
-    "React/Resources/PrivacyInfo.xcprivacy": "7c08969e459621a6ecec043ccdb9012651f185811945f75517c623dae2e11627",
-    "ReactCommon/react/timing/PrivacyInfo.xcprivacy": "23ddfa062a6d4392e65882d151fdececbd29904a227ad8918c0144ebc777ee61",
-}
+# Bind CocoaPods privacy aggregation to every reviewed contributing dependency.
+# The manifest/podspec/helper hashes and npm identities are in privacy-inputs.json.
 PRIVACY_APIS = "NSPrivacyAccessedAPITypes"
 
 
@@ -29,8 +19,8 @@ def require(condition, message):
 
 
 def git(root, *args):
-    result = subprocess.run(["git", *args], cwd=root, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, timeout=180)
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True,
+                            check=False, timeout=180)
     require(result.returncode == 0, "Source verification could not read Git state")
     return result.stdout
 
@@ -51,8 +41,12 @@ def privacy_path(config):
 
 def privacy_plist(data):
     require(0 < len(data) <= 256 * 1024, "Privacy manifest exceeds review bounds")
+    class UniqueKeys(dict):
+        def __setitem__(self, key, value):
+            require(key not in self, "Privacy manifest contains duplicate dictionary keys")
+            super().__setitem__(key, value)
     try:
-        value = plistlib.loads(data)
+        value = plistlib.loads(data, dict_type=UniqueKeys)
     except (ValueError, TypeError, OverflowError, plistlib.InvalidFileException):
         raise ValueError("Privacy manifest is not a valid plist") from None
     require(isinstance(value, dict), "Privacy manifest must be a dictionary")
@@ -77,42 +71,70 @@ def privacy_apis(value):
     return result
 
 
+def regular_privacy_file(root, name):
+    """Do not follow dependency or manifest links, including parent directories."""
+    relative = Path(name)
+    require(not relative.is_absolute() and ".." not in relative.parts, "Invalid privacy input path")
+    target = root
+    for part in relative.parts:
+        target = target / part
+        require(not target.is_symlink(), "Privacy input must not contain symlinks")
+    require(target.is_file() and not target.stat().st_mode & 0o111,
+            "Privacy input must be a regular non-executable file")
+    return target
+
+
+def load_privacy_inputs():
+    return json.loads(Path(__file__).with_name("privacy-inputs.json").read_text())
+
+
+def reviewed_privacy_inputs(config, root):
+    contract = load_privacy_inputs()
+    require(contract.get("schema") == 1
+            and all(config.get(key) == value for key, value in contract["target"].items()),
+            "Privacy aggregation contract does not match this native product")
+    lockfile = regular_privacy_file(root, config["mobilePath"] + "/package-lock.json")
+    locked = json.loads(lockfile.read_text()).get("packages", {})
+    required, evidence = {}, []
+    for package, pin in contract["packages"].items():
+        metadata = regular_privacy_file(root, config["mobilePath"] + "/" + package + "/package.json")
+        installed = json.loads(metadata.read_text())
+        require(locked.get(package, {}).get("version") == installed.get("version") == pin["version"]
+                and installed.get("name") == pin["name"]
+                and locked.get(package, {}).get("integrity") == pin["integrity"],
+                "Privacy aggregation inputs need renewed source review: " + package)
+        inputs = []
+        for name, expected_hash in pin["files"].items():
+            target = regular_privacy_file(root, config["mobilePath"] + "/" + package + "/" + name)
+            data = target.read_bytes()
+            require(hashlib.sha256(data).hexdigest() == expected_hash,
+                    "Privacy aggregation input differs from the reviewed dependency: " + package + "/" + name)
+            inputs.append({"path": name, "sha256": expected_hash})
+            if name.endswith(".xcprivacy"):
+                for kind, reasons in privacy_apis(privacy_plist(data)).items():
+                    required.setdefault(kind, set()).update(reasons)
+        evidence.append({"package": package, "version": pin["version"], "integrity": pin["integrity"], "inputs": inputs})
+    return required, evidence
+
+
 def validate_privacy_aggregation(config, root, expected, actual, path):
     before, after = expected["files"].get(path), actual["files"].get(path)
     require(before and after and before["mode"] == after["mode"] == "100644",
             "Privacy preparation may not delete, replace or change the manifest mode")
     original = privacy_plist(git(root, "show", expected["sourceSha"] + ":" + path))
-    prepared = privacy_plist((root / path).read_bytes())
-    # Binary plist normalization preserves value types, including bool versus
-    # integer; Python dictionary equality alone would wrongly treat True as1.
-    unchanged = lambda value: plistlib.dumps({key: item for key, item in value.items() if key != PRIVACY_APIS},
-                                             fmt=plistlib.FMT_BINARY, sort_keys=True)
+    prepared = privacy_plist(regular_privacy_file(root, path).read_bytes())
+    # Preserve every non-API value and type, including bool versus int.
+    def unchanged(value):
+        return plistlib.dumps({key: item for key, item in value.items() if key != PRIVACY_APIS},
+                              fmt=plistlib.FMT_BINARY, sort_keys=True)
     require(unchanged(original) == unchanged(prepared),
             "CocoaPods may not change app privacy collection, tracking or other declarations")
-    required = privacy_apis(original)
-    mobile = root / config["mobilePath"]
-    locked = json.loads((mobile / "package-lock.json").read_text()).get("packages", {}).get("node_modules/react-native", {})
-    dependency = mobile / "node_modules/react-native"
-    installed = json.loads((dependency / "package.json").read_text())
-    require(locked.get("version") == installed.get("version") == REACT_NATIVE_PRIVACY_VERSION
-            and locked.get("integrity") == REACT_NATIVE_PRIVACY_INTEGRITY,
-            "React Native privacy aggregation inputs need renewed source review")
-    inputs = []
-    for name, expected_hash in REACT_NATIVE_PRIVACY_FILES.items():
-        target = dependency / name
-        require(target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(mobile.resolve()),
-                "Privacy aggregation input must be a regular local dependency file")
-        data = target.read_bytes()
-        require(hashlib.sha256(data).hexdigest() == expected_hash,
-                "React Native privacy aggregation input differs from the reviewed dependency")
-        inputs.append({"path": name, "sha256": expected_hash})
-        if name.endswith(".xcprivacy"):
-            for kind, reasons in privacy_apis(privacy_plist(data)).items():
-                required.setdefault(kind, set()).update(reasons)
+    required, inputs = reviewed_privacy_inputs(config, root)
+    for kind, reasons in privacy_apis(original).items():
+        required.setdefault(kind, set()).update(reasons)
     require(privacy_apis(prepared) == required,
             "Prepared privacy API reasons must preserve existing declarations and equal the reviewed aggregation")
-    return {"version": REACT_NATIVE_PRIVACY_VERSION, "inputs": inputs,
-            "apiTypes": sorted(required)}
+    return {"packages": inputs, "apiTypes": sorted(required)}
 
 
 def snapshot(config, root):
@@ -130,6 +152,8 @@ def snapshot(config, root):
         path = encoded_path.decode()
         require(kind == "blob" and mode in {"100644", "100755", "120000"}, "Unsupported source tree entry")
         target = root / path
+        if path == privacy_path(config) and (target.exists() or target.is_symlink()):
+            regular_privacy_file(root, path)
         if not target.exists() and not target.is_symlink():
             files[path] = None
         elif target.is_symlink():
@@ -158,7 +182,7 @@ def verify(config, work, root, *, stage=None, allowed=()):
     changed = {name for name, value in actual["files"].items() if value != expected["files"][name]}
     privacy = privacy_path(config)
     privacy_evidence = None
-    if privacy in changed:
+    if privacy in changed or (privacy is not None and stage == "pods"):
         require(stage == "pods" and privacy in allowed, "Privacy aggregation is permitted only at the CocoaPods checkpoint")
         privacy_evidence = validate_privacy_aggregation(config, root, expected, actual, privacy)
     require(changed <= set(allowed), "Source changed outside the authorized native preparation: " + ", ".join(sorted(changed - set(allowed))[:8]))
@@ -195,3 +219,12 @@ def preparation_paths(config, platform, stage):
         return paths
     require(stage == "verify", "Unknown native preparation checkpoint")
     return []
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[2]
+    config = json.loads((root / ".github/mobile-release.json").read_text())
+    required, packages = reviewed_privacy_inputs(config, root)
+    print(json.dumps({"privacyPackages": len(packages),
+                      "pinnedFiles": sum(len(package["inputs"]) for package in packages),
+                      "requiredAPIs": {kind: sorted(reasons) for kind, reasons in sorted(required.items())}}, sort_keys=True))

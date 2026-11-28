@@ -122,23 +122,25 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         self.work.mkdir()
         self.config = {"repository": "DruHustle/fixture", "framework": "expo", "mobilePath": "mobile",
                        "scheme": "SmartFarmer", "generatedNative": False}
+        self.rn_version, self.rn_integrity = "0.88.1", "sha512-synthetic-react-native"
         self.name = source_guard.privacy_path(self.config)
         self.path = self.root / self.name
         self.path.parent.mkdir(parents=True)
         self.original = {"NSPrivacyTracking": False, "NSPrivacyTrackingDomains": [],
                          "NSPrivacyCollectedDataTypes": [{"NSPrivacyCollectedDataType": "SyntheticFixture",
                                                           "NSPrivacyCollectedDataTypeLinked": True}],
-                         source_guard.PRIVACY_APIS: [self.entry("FileTimestamp", ["3B52.1"])]}
+                         source_guard.PRIVACY_APIS: [self.entry("FileTimestamp", ["ABCD.1"])]}
         self.path.write_bytes(plistlib.dumps(self.original))
         (self.root / ".gitignore").write_text("mobile/node_modules/\n")
         (self.root / "mobile/App.ts").write_text("export const synthetic = true;\n")
         locked = {"packages": {"node_modules/react-native": {
-            "version": source_guard.REACT_NATIVE_PRIVACY_VERSION,
-            "integrity": source_guard.REACT_NATIVE_PRIVACY_INTEGRITY}}}
+            "version": self.rn_version,
+            "integrity": self.rn_integrity},
+            "node_modules/expo-file-system": {"version": "58.0.13", "integrity": "sha512-synthetic-filesystem"}}}
         (self.root / "mobile/package-lock.json").write_text(json.dumps(locked))
         self.dependency = self.root / "mobile/node_modules/react-native"
         self.dependency.mkdir(parents=True)
-        (self.dependency / "package.json").write_text(json.dumps({"version": source_guard.REACT_NATIVE_PRIVACY_VERSION}))
+        (self.dependency / "package.json").write_text(json.dumps({"name": "react-native", "version": self.rn_version}))
         # Synthetic dependency bytes exercise content pinning without requiring
         # CocoaPods or npm dependencies in this credential-free Python suite.
         inputs = {"scripts/cocoapods/privacy_manifest_utils.rb": b"# synthetic aggregation helper\n",
@@ -150,8 +152,27 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
             path = self.dependency / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        self.pins = patch.object(source_guard, "REACT_NATIVE_PRIVACY_FILES",
-                                 {name: hashlib.sha256(data).hexdigest() for name, data in inputs.items()})
+        self.filesystem = self.root / "mobile/node_modules/expo-file-system"
+        self.filesystem.mkdir(parents=True)
+        (self.filesystem / "package.json").write_text(json.dumps({"name": "expo-file-system", "version": "58.0.13"}))
+        filesystem_inputs = {
+            "ios/ExpoFileSystem.podspec": b"# synthetic resource_bundles privacy input\n",
+            "ios/PrivacyInfo.xcprivacy": plistlib.dumps({source_guard.PRIVACY_APIS: [
+                self.entry("FileTimestamp", ["0A2A.1", "3B52.1"]),
+                self.entry("DiskSpace", ["E174.1", "85F4.1"])]})}
+        for name, data in filesystem_inputs.items():
+            path = self.filesystem / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.input_files = [(self.dependency / name, data) for name, data in inputs.items()]
+        self.input_files += [(self.filesystem / name, data) for name, data in filesystem_inputs.items()]
+        contract = {"schema": 1, "target": self.config, "packages": {
+            "node_modules/react-native": {"name": "react-native", "version": self.rn_version,
+                "integrity": self.rn_integrity, "files": {name: hashlib.sha256(data).hexdigest() for name, data in inputs.items()}},
+            "node_modules/expo-file-system": {"name": "expo-file-system", "version": "58.0.13",
+                "integrity": "sha512-synthetic-filesystem",
+                "files": {name: hashlib.sha256(data).hexdigest() for name, data in filesystem_inputs.items()}}}}
+        self.pins = patch.object(source_guard, "load_privacy_inputs", return_value=contract)
         self.pins.start()
         self.addCleanup(self.pins.stop)
         self.git("init", "-b", "main")
@@ -162,7 +183,8 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         source_guard.initialize(self.config, self.work, self.root)
         self.prepared = copy.deepcopy(self.original)
         self.prepared[source_guard.PRIVACY_APIS] = [self.entry("UserDefaults", ["CA92.1"]),
-            self.entry("FileTimestamp", ["C617.1", "3B52.1"]), self.entry("SystemBootTime", ["35F9.1"])]
+            self.entry("FileTimestamp", ["C617.1", "0A2A.1", "3B52.1", "ABCD.1"]),
+            self.entry("SystemBootTime", ["35F9.1"]), self.entry("DiskSpace", ["E174.1", "85F4.1"])]
 
     def tearDown(self):
         self.directory.cleanup()
@@ -181,14 +203,14 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         return source_guard.verify(self.config, self.work, self.root, stage=stage,
                                    allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
 
-    def test_only_reviewed_core_aggregation_preserves_existing_declarations_and_is_bound(self):
+    def test_full_reviewed_dependency_aggregation_preserves_existing_declarations_and_is_bound(self):
         self.assertRegex(self.checkpoint(), r"^[a-f0-9]{64}$")
         record = json.loads((self.work / "source-state.json").read_text())
         transform = record["transforms"][-1]
         self.assertEqual(transform["stage"], "pods")
         self.assertEqual(transform["paths"], [self.name])
-        self.assertEqual(transform["privacyAggregation"]["version"], source_guard.REACT_NATIVE_PRIVACY_VERSION)
-        self.assertEqual(len(transform["privacyAggregation"]["inputs"]), 3)
+        self.assertEqual(transform["privacyAggregation"]["packages"][0]["version"], self.rn_version)
+        self.assertEqual(sum(len(package["inputs"]) for package in transform["privacyAggregation"]["packages"]), 5)
         source_guard.verify(self.config, self.work, self.root)
         changed = copy.deepcopy(self.prepared)
         changed[source_guard.PRIVACY_APIS][0]["NSPrivacyAccessedAPITypeReasons"] = ["CA92.2"]
@@ -214,7 +236,7 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
                      lambda value: value[source_guard.PRIVACY_APIS][1].update(NSPrivacyAccessedAPITypeReasons=["C617.1"]),
                      lambda value: value[source_guard.PRIVACY_APIS][1].update(NSPrivacyAccessedAPITypeReasons=["3B52.1"]),
                      lambda value: value[source_guard.PRIVACY_APIS][0].update(NSPrivacyAccessedAPITypeReasons=["CA92.2"]),
-                     lambda value: value[source_guard.PRIVACY_APIS].append(self.entry("DiskSpace", ["E174.1"]))]
+                     lambda value: value[source_guard.PRIVACY_APIS][3].update(NSPrivacyAccessedAPITypeReasons=["E174.2"])]
         for mutate in mutations:
             value = copy.deepcopy(self.prepared)
             mutate(value)
@@ -232,24 +254,24 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
             mutate(value)
             with self.subTest(mutation=mutate), self.assertRaises(ValueError):
                 self.checkpoint(value)
-        self.path.write_text("not a plist")
-        with self.assertRaisesRegex(ValueError, "valid plist"):
-            source_guard.verify(self.config, self.work, self.root, stage="pods",
-                                allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
+        for data in [b"not a plist", plistlib.dumps(self.prepared).replace(
+                b"<dict>", b"<dict><key>NSPrivacyTracking</key><true/>", 1)]:
+            self.path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "valid plist"):
+                source_guard.verify(self.config, self.work, self.root, stage="pods",
+                                    allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
 
     def test_dependency_content_version_and_lock_integrity_must_match_reviewed_inputs(self):
-        for name in source_guard.REACT_NATIVE_PRIVACY_FILES:
-            path = self.dependency / name
-            original = path.read_bytes()
+        for path, original in self.input_files:
             path.write_bytes(original + b"changed")
-            with self.subTest(input=name), self.assertRaisesRegex(ValueError, "reviewed dependency"):
+            with self.subTest(input=path), self.assertRaisesRegex(ValueError, "reviewed dependency"):
                 self.checkpoint()
             path.write_bytes(original)
         path = self.dependency / "package.json"
         path.write_text(json.dumps({"version": "0.88.2"}))
         with self.assertRaisesRegex(ValueError, "renewed source review"):
             self.checkpoint()
-        path.write_text(json.dumps({"version": source_guard.REACT_NATIVE_PRIVACY_VERSION}))
+        path.write_text(json.dumps({"name": "react-native", "version": self.rn_version}))
         path = self.root / "mobile/package-lock.json"
         value = json.loads(path.read_text())
         value["packages"]["node_modules/react-native"]["integrity"] = "sha512-changed"
@@ -272,13 +294,64 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
                                 allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
         self.path.write_bytes(plistlib.dumps(self.prepared))
         self.path.chmod(0o755)
-        with self.assertRaisesRegex(ValueError, "manifest mode"):
+        with self.assertRaisesRegex(ValueError, "non-executable"):
             self.checkpoint()
         self.path.unlink()
         self.path.symlink_to(self.root / "mobile/App.ts")
-        with self.assertRaisesRegex(ValueError, "replace"):
+        with self.assertRaisesRegex(ValueError, "symlinks"):
             source_guard.verify(self.config, self.work, self.root, stage="pods",
                                 allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
+
+    def test_filesystem_version_and_lock_identity_are_pinned_independently(self):
+        metadata = self.filesystem / "package.json"
+        original = metadata.read_bytes()
+        for value in [{"name": "expo-file-system", "version": "58.0.14"},
+                      {"name": "other", "version": "58.0.13"}]:
+            metadata.write_text(json.dumps(value))
+            with self.assertRaisesRegex(ValueError, "renewed source review"):
+                self.checkpoint()
+        metadata.write_bytes(original)
+        lock = self.root / "mobile/package-lock.json"
+        value = json.loads(lock.read_text())
+        value["packages"]["node_modules/expo-file-system"]["integrity"] = "sha512-changed"
+        lock.write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError, "renewed source review"):
+            self.checkpoint()
+
+    def test_react_native_only_output_is_rejected_and_complete_filesystem_union_passes(self):
+        value = copy.deepcopy(self.prepared)
+        value[source_guard.PRIVACY_APIS].pop()
+        value[source_guard.PRIVACY_APIS][1]["NSPrivacyAccessedAPITypeReasons"] = ["C617.1", "ABCD.1"]
+        with self.assertRaisesRegex(ValueError, "reviewed aggregation"):
+            self.checkpoint(value)
+        self.checkpoint()
+
+    def test_dependency_manifest_and_parent_symlinks_are_rejected(self):
+        path = self.filesystem / "ios/PrivacyInfo.xcprivacy"
+        original = path.read_bytes()
+        alternative = self.filesystem / "replacement.xcprivacy"
+        alternative.write_bytes(original)
+        path.unlink()
+        path.symlink_to(alternative)
+        with self.assertRaisesRegex(ValueError, "symlinks"):
+            self.checkpoint()
+
+        path.unlink()
+        path.write_bytes(original)
+        moved = self.filesystem / "original-ios"
+        path.parent.rename(moved)
+        path.parent.symlink_to(moved, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "symlinks"):
+            self.checkpoint()
+
+    def test_tracked_manifest_parent_cannot_be_replaced_after_valid_preparation(self):
+        self.checkpoint()
+        replacement = self.dependency / "manifest-fixture"
+        self.path.parent.rename(replacement)
+        self.path.parent.symlink_to(replacement, target_is_directory=True)
+        (self.root / ".git/info/exclude").write_text(str(self.path.parent.relative_to(self.root)) + "\n")
+        with self.assertRaisesRegex(ValueError, "symlinks"):
+            source_guard.verify(self.config, self.work, self.root)
 
 
 class PackagedPayloadTests(unittest.TestCase):

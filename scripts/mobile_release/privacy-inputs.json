@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "target": {
+    "repository": "DruHustle/smart-farmer",
+    "mobilePath": "smart-farmer-frontend/mobile",
+    "framework": "expo",
+    "scheme": "SmartFarmer",
+    "generatedNative": false
+  },
+  "packages": {
+    "node_modules/react-native": {
+      "name": "react-native",
+      "version": "0.88.1",
+      "integrity": "sha512-wajWcLZ93GCN7k4Uwh4CS4L2Ah8ohcvkOXnvIYmh4Yvuqho5j3APZ9qozK+nQrHWSgauq4h8D3HN5DKK84SrHA==",
+      "files": {
+        "React/Resources/PrivacyInfo.xcprivacy": "7c08969e459621a6ecec043ccdb9012651f185811945f75517c623dae2e11627",
+        "React-Core.podspec": "bf4d11b1c567cc1b7fb7493f1ac5d31e79ee9e5f33923fb02b7aa1afa534f990",
+        "ReactCommon/cxxreact/PrivacyInfo.xcprivacy": "0587d155c56a6f4f0647ebc6b6a0bd026615cd610ee8f209a9786b79a96ad335",
+        "ReactCommon/cxxreact/React-cxxreact.podspec": "76c571a8ffb052af4b16e00ead7fe25503aa208e272b19b5155208fa8c0f583a",
+        "ReactCommon/react/timing/PrivacyInfo.xcprivacy": "23ddfa062a6d4392e65882d151fdececbd29904a227ad8918c0144ebc777ee61",
+        "ReactCommon/react/timing/React-timing.podspec": "b5c2e12756d323f088fed53bae299707d3f0c203b9317142d4d6ee802dfe4ea2",
+        "scripts/cocoapods/privacy_manifest_utils.rb": "907d7427b2bf2f27774ef09739f3241bec2458e89c2d8aa95f0d1277743df823",
+        "third-party-podspecs/RCT-Folly/PrivacyInfo.xcprivacy": "0587d155c56a6f4f0647ebc6b6a0bd026615cd610ee8f209a9786b79a96ad335",
+        "third-party-podspecs/RCT-Folly.podspec": "869c583e9d17c0d3689b70b7b11f772767ceec2d20412f28f147b29b9218f24e",
+        "third-party-podspecs/boost/PrivacyInfo.xcprivacy": "d3559c988dff940d4f758f37a0ba1863208304e33ab0b97c0e3dd5d3762f5f1d",
+        "third-party-podspecs/boost.podspec": "b2e45fe8e2ea15e9a6c9013bb9bf92c094ff0986de0420568a52523b009c177a",
+        "third-party-podspecs/glog/PrivacyInfo.xcprivacy": "0587d155c56a6f4f0647ebc6b6a0bd026615cd610ee8f209a9786b79a96ad335",
+        "third-party-podspecs/glog.podspec": "45d03a6b948bd0d81112b1958bd7a2511c91aebf233e404e05b888648ba49c01"
+      }
+    },
+    "node_modules/expo-application": {
+      "name": "expo-application",
+      "version": "58.1.2",
+      "integrity": "sha512-WYFdNHGaxe/j69oYREhK0cKsKYszuIuz399WXYCP+M1grfO+FCWB/RbuMgaXJsLWlzqhNjA/zLgfJ+33FwrQvw==",
+      "files": {
+        "ios/ExpoApplication.podspec": "0c9d190523cc3e8821c9d43aa859bea7299551d006ebb80edf1c4b319d4874d7",
+        "ios/PrivacyInfo.xcprivacy": "b48763ffd29cbad815125ae56e1073273e418ae086103fc7dff7efbec1675aaa"
+      }
+    },
+    "node_modules/expo-constants": {
+      "name": "expo-constants",
+      "version": "58.0.15",
+      "integrity": "sha512-uokwzsYdjM/ZTEvQJCANhP4eJ4XGGR6keJy/Ac9HntLsQART8o+Y8nTVAXdMaRv6T5wuzJOliJmKUYJlDlamdg==",
+      "files": {
+        "ios/EXConstants.podspec": "66b57bf261032c0fa39c39f155cec8fba8aa1b5707878d7a8b43a94e6632ab48",
+        "ios/PrivacyInfo.xcprivacy": "2b2d8edb71d51c5b1f1ace4cdb28a94baf22fdde9bbf2e2bfc17d187ff7b5f47"
+      }
+    },
+    "node_modules/expo-file-system": {
+      "name": "expo-file-system",
+      "version": "58.0.13",
+      "integrity": "sha512-+/1aFErkawyky5UdWI06zYeO2DeHUnfaWnYHeiI8M8Z/sB6L66gI3WUxqtvUvKJoaM0Ti1CximD3x3JwteLYIg==",
+      "files": {
+        "ios/ExpoFileSystem.podspec": "ea3cd79cfb3d515df0b154a0c7327393fac0e71e142fad9cf1c9ad096e7f9869",
+        "ios/PrivacyInfo.xcprivacy": "33b0e074f273f588a64ba5632909c6a8cf1f16db8e4cd84c6978bd222dfd65bd"
+      }
+    },
+    "node_modules/expo-notifications": {
+      "name": "expo-notifications",
+      "version": "58.1.8",
+      "integrity": "sha512-TbYuNpD+1WKi02PHVI22o5W+FAsVMUfVyeW6YfubmZNM2fwcijoYuiagVj1E2ca6WEi0AxgorUX6TpZ6u4lIXA==",
+      "files": {
+        "ios/ExpoNotifications.podspec": "20d85106721d50f113a0122969556134e06159643a05ccf087e4ed3183bc737c",
+        "ios/PrivacyInfo.xcprivacy": "2b2d8edb71d51c5b1f1ace4cdb28a94baf22fdde9bbf2e2bfc17d187ff7b5f47"
+      }
+    },
+    "node_modules/expo-system-ui": {
+      "name": "expo-system-ui",
+      "version": "58.0.7",
+      "integrity": "sha512-XxrMY93bT8MpZUlc6uRKzkeUoXhBi/Eq8j3qx2pjk0ARCV+0Ed1eqzmgxuAoKZ+10cyOZVSke5Hhi78NVFReuQ==",
+      "files": {
+        "ios/ExpoSystemUI.podspec": "b14fbdf7603a39ccf20c05b97ef524035bb30bde0986f342ef8ebbedf5146cdf",
+        "ios/PrivacyInfo.xcprivacy": "2b2d8edb71d51c5b1f1ace4cdb28a94baf22fdde9bbf2e2bfc17d187ff7b5f47"
+      }
+    }
+  }
+}

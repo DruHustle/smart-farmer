@@ -47,12 +47,33 @@ tracked changes, staged changes and unexpected untracked source block signing or
 upload. The signed receipt binds the prepared-source snapshot digest as well as
 the artifact digest; the previous unconditional dirty-tree exception is absent.
 
-At the CocoaPods checkpoint, Farmer's app privacy manifest may gain only the
-required API reasons from the reviewed React Native 0.88.1 inputs. The helper checks
-their pinned contents, preserves existing reasons and all other privacy fields,
-and records the validated transformation. A dependency update or an additional
-Pod privacy reason requires reviewing this contract; it is not a general
-permission to rewrite the manifest.
+At the CocoaPods checkpoint, Farmer's tracked app privacy manifest may gain only
+the exact required API union from its reviewed installed dependencies, while
+preserving existing app reasons and every collection, tracking and other field.
+The source-state digest binds the resulting file. No new app privacy declaration
+or store label is introduced by this build transformation.
+
+`scripts/mobile_release/privacy-inputs.json` records package versions and lockfile
+integrities plus SHA-256 hashes of the aggregation helper, contributing manifests
+and their resource-bundle podspecs. The complete locked set is React Native 0.88.1,
+Expo Application 58.1.2, Constants 58.0.15, FileSystem 58.0.13,
+Notifications 58.1.8 and System UI 58.0.7: 23 pinned files across six packages.
+Credential-free quality checks validate the actual installed inputs after `npm ci`;
+the CocoaPods checkpoint checks them again and records the input hashes.
+
+| Required API category | Exact dependency reason union |
+| --- | --- |
+| FileTimestamp | `0A2A.1`, `3B52.1`, `C617.1` |
+| DiskSpace | `85F4.1`, `E174.1` |
+| SystemBootTime | `35F9.1` |
+| UserDefaults | `CA92.1` |
+
+Expo FileSystem contributes timestamp and disk-space reasons in addition to
+React Native core. A core-only contract rejects the real CocoaPods aggregate.
+Missing or extra reasons, changed input files, another dependency version,
+symlinks (including parent directories), executable files and duplicate plist
+keys fail closed. Dependency or app privacy changes require a reviewed contract
+update; ordinary native preparation cannot rewrite data-collection declarations.
 
 ## Existing identity
 
