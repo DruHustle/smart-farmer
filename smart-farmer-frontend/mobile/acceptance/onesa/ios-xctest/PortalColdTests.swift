@@ -10,6 +10,7 @@ final class PortalColdTests: XCTestCase {
     }
 
     private var currentCheckpoint: Checkpoint = .fixture
+    private var checkpointClock: TimeInterval?
     private var retainedCancelFrame = false
     private var cancelRevealAttempted = false
 
@@ -17,6 +18,13 @@ final class PortalColdTests: XCTestCase {
     private func checkpoint(_ value: Checkpoint) {
         currentCheckpoint = value
         print("FARMER_XCUI_CHECKPOINT " + value.rawValue)
+        // Only fixed phase names and monotonic elapsed time leave the runner.
+        // No input, field read, per-character event or new wait is introduced.
+        let now = ProcessInfo.processInfo.systemUptime
+        let origin = checkpointClock ?? now
+        checkpointClock = origin
+        let elapsedMilliseconds = Int((now - origin) * 1_000)
+        print("FARMER_XCUI_TIMING \(value.rawValue) \(elapsedMilliseconds)")
     }
 
     private enum ControlPhase: String { case startup, cancel }

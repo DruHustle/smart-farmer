@@ -1,9 +1,67 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,rmSync,mkdirSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync,mkdirSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
+
+test('issuer error diagnostics recognize only exact pinned connection failures', async () => {
+  const {authorizeErrorCategory} = await import('../../../scripts/device-fixture/authorize-error.mjs');
+  assert.equal(authorizeErrorCategory(new Error('timeout exceeded when trying to connect')), 'database-connect-timeout');
+  assert.equal(authorizeErrorCategory(new Error('Connection terminated due to connection timeout')), 'database-connect-timeout');
+  assert.equal(authorizeErrorCategory(new Error('Connection terminated unexpectedly')), 'database-connection-terminated');
+  assert.equal(authorizeErrorCategory(new Error('Connection terminated')), 'database-connection-terminated');
+  const existingCodes = {
+    ECONNRESET: 'connection-reset', ECONNREFUSED: 'connection-refused', ETIMEDOUT: 'connection-timeout',
+    '53300': 'database-capacity', '57014': 'database-statement-cancelled', '57P01': 'database-shutdown',
+  };
+  for (const [code, category] of Object.entries(existingCodes)) {
+    assert.equal(authorizeErrorCategory({code, message: 'private database detail'}), category);
+  }
+});
+
+test('issuer error diagnostics reject near matches and never inspect private stacks or causes', async () => {
+  const {authorizeErrorCategory} = await import('../../../scripts/device-fixture/authorize-error.mjs');
+  const secret = 'private-password-callback-and-database-detail';
+  for (const message of [
+    'Connection terminated due to connection timeout ' + secret,
+    secret + ' Connection terminated unexpectedly',
+    'Connection terminated\n' + secret,
+    'connection terminated', 'Connection terminated ', ' Connection terminated', secret,
+  ]) {
+    const error = {
+      code: secret, message,
+      get stack() { return assert.fail('private stack must not be inspected'); },
+      get cause() { return assert.fail('private cause must not be inspected'); },
+    };
+    assert.equal(authorizeErrorCategory(error), 'unexpected');
+  }
+  for (const code of ['ECONNRESET ' + secret, ' ' + '57014', '57P01\n' + secret]) {
+    assert.equal(authorizeErrorCategory({code, message: secret}), 'unexpected');
+  }
+  assert.equal(authorizeErrorCategory({code: secret, message: secret, cause: {code: 'ETIMEDOUT'}}), 'unexpected');
+});
+
+test('retained issuer diagnostics admit fixed categories only from the current phase', () => {
+  const source = readFileSync('acceptance/onesa/device.sh', 'utf8');
+  const filter = source.match(/awk -v from="\$portal_log_start" '([^']*ONESA_DEVICE_AUTHORIZE_ERROR[^']*)'/)?.[1];
+  assert.ok(filter, 'the device runner must retain its anchored diagnostic filter');
+  const secret = 'private-credential-callback-code';
+  const output = execFileSync('awk', ['-v', 'from=1', filter], {
+    input: [
+      'ONESA_DEVICE_AUTHORIZE_ERROR connection-reset',
+      'ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout',
+      'ONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated',
+      'ONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated ' + secret,
+      'ONESA_DEVICE_AUTHORIZE_ERROR ' + secret,
+      secret + ' ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout',
+      'ONESA_DEVICE_AUTHORIZE_ERROR unexpected',
+    ].join('\n') + '\n',
+    encoding: 'utf8',
+  });
+  assert.equal(output, 'ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout\nONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated\nONESA_DEVICE_AUTHORIZE_ERROR unexpected\n');
+  assert.equal(output.includes(secret), false);
+});
 
 test('split native acceptance diagnostics reveal only fixed phase and landmark labels', () => {
   const directory=mkdtempSync(join(tmpdir(),'farmer-redaction-'));

@@ -27,6 +27,42 @@ INPUT_MISMATCH = re.compile(
     r"^FARMER_XCUI_INPUT mfa (missing-or-empty|masked|length-mismatch|case-only|other)$",
     re.MULTILINE,
 )
+TIMED_CHECKPOINTS = set("fixture signedOut reauthenticate rememberedSession configRetry signInControl consent email password remember firstSubmit mfa secondSubmit returnLink nativeInvitation joinFarm farmWorkspace forumTab forumScreen forumFeed completed".split())
+TIMING_MARKER = re.compile(r"FARMER_XCUI_TIMING ([A-Za-z]+) (0|[1-9][0-9]{0,6})")
+CHECKPOINT_MARKER = re.compile(r"FARMER_XCUI_CHECKPOINT ([A-Za-z]+)")
+
+
+def checkpoint_timings(log, checkpoint):
+    # Never recover numbers or names from arbitrary XCTest messages. Require
+    # one complete, bounded timeline matching the original phase markers.
+    lines = log.splitlines()
+    markers = [line for line in lines if "FARMER_XCUI_TIMING" in line]
+    if not 1 <= len(markers) <= len(TIMED_CHECKPOINTS):
+        return None
+    timeline = []
+    seen = set()
+    previous = -1
+    for line in markers:
+        match = TIMING_MARKER.fullmatch(line)
+        if not match:
+            return None
+        name, number = match.groups()
+        elapsed = int(number)
+        if (name not in TIMED_CHECKPOINTS or name in seen
+                or not previous <= elapsed <= 3_600_000):
+            return None
+        if not timeline and (name != "fixture" or elapsed != 0):
+            return None
+        timeline.append({"checkpoint": name, "elapsedMs": elapsed})
+        seen.add(name)
+        previous = elapsed
+    phases = [match.group(1) for line in lines
+              if (match := CHECKPOINT_MARKER.fullmatch(line))]
+    if phases != [entry["checkpoint"] for entry in timeline]:
+        return None
+    if timeline[-1]["checkpoint"] != checkpoint or "completed" in phases[:-1]:
+        return None
+    return timeline
 
 
 def classify(log, role, checkpoint):
@@ -50,6 +86,9 @@ def classify(log, role, checkpoint):
         # Private values, lengths and arbitrary log descriptions are excluded.
         if len(categories) == 1:
             receipt["inputMismatch"] = categories.pop()
+    timing = checkpoint_timings(log, checkpoint)
+    if timing is not None:
+        receipt["checkpointTimings"] = timing
     return receipt
 
 

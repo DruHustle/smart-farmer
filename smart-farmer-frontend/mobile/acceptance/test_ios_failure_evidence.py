@@ -13,6 +13,86 @@ spec.loader.exec_module(evidence)
 
 
 class FailureEvidence(unittest.TestCase):
+    @staticmethod
+    def timing_marker(checkpoint, milliseconds):
+        return (f"FARMER_XCUI_CHECKPOINT {checkpoint}\n"
+                f"FARMER_XCUI_TIMING {checkpoint} {milliseconds}\n")
+
+    def test_checkpoint_timeline_retains_only_fixed_phase_names_and_elapsed_time(self):
+        secret = "synthetic-private-field-value"
+        log = (self.timing_marker("fixture", 0) + self.timing_marker("signedOut", 0)
+               + self.timing_marker("email", 120_050) + self.timing_marker("password", 250_000)
+               + f"Private XCTest input: {secret}\nTest exceeded its execution time allowance of 330 seconds\n")
+        receipt = evidence.classify(log, "member", "password")
+        self.assertEqual(receipt["checkpointTimings"], [
+            {"checkpoint": "fixture", "elapsedMs": 0},
+            {"checkpoint": "signedOut", "elapsedMs": 0},
+            {"checkpoint": "email", "elapsedMs": 120_050},
+            {"checkpoint": "password", "elapsedMs": 250_000},
+        ])
+        self.assertEqual(receipt["signals"], ["execution-timeout"])
+        self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_checkpoint_timeline_rejects_malformed_or_private_payloads(self):
+        secret = "synthetic-private-factor"
+        prefix = self.timing_marker("fixture", 0)
+        for marker in [
+            f"FARMER_XCUI_TIMING {secret} 1", f"FARMER_XCUI_TIMING password {secret}",
+            f"FARMER_XCUI_TIMING password 1 {secret}", "FARMER_XCUI_TIMING password -1",
+            "FARMER_XCUI_TIMING password 1.0", "FARMER_XCUI_TIMING password 1e3",
+            "FARMER_XCUI_TIMING password +1", "FARMER_XCUI_TIMING password 01",
+            "FARMER_XCUI_TIMING password 1\t", "prefix FARMER_XCUI_TIMING password 1",
+            "FARMER_XCUI_TIMING password 3600001", "FARMER_XCUI_TIMING password 99999999",
+            "FARMER_XCUI_TIMING password 1 length=12", "FARMER_XCUI_TIMING password 1 count=4",
+            "FARMER_XCUI_TIMING password 1 sha256=" + "a" * 64,
+            "FARMER_XCUI_TIMING character 1", "FARMER_XCUI_TIMING test-launch 1",
+        ]:
+            with self.subTest(marker=marker):
+                receipt = evidence.classify(prefix + "FARMER_XCUI_CHECKPOINT password\n" + marker + "\n", "member", "password")
+                self.assertNotIn("checkpointTimings", receipt)
+                self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_checkpoint_timeline_rejects_duplicates_reordering_and_incomplete_context(self):
+        begin = self.timing_marker("fixture", 0)
+        email = self.timing_marker("email", 20)
+        password = self.timing_marker("password", 30)
+        for log in [
+            email + password,
+            self.timing_marker("fixture", 1) + password,
+            begin + password + email,
+            begin + email + email + password,
+            begin + email + self.timing_marker("fixture", 25) + password,
+            begin + "FARMER_XCUI_CHECKPOINT email\n" + password,
+            begin + "FARMER_XCUI_TIMING email 20\n" + password,
+            begin + "FARMER_XCUI_CHECKPOINT password\nFARMER_XCUI_TIMING email 20\n",
+            begin + self.timing_marker("completed", 25) + password,
+            begin + password + "FARMER_XCUI_TIMING password 30\n" * 1000,
+        ]:
+            with self.subTest(log=log):
+                self.assertNotIn("checkpointTimings", evidence.classify(log, "member", "password"))
+        self.assertNotIn("checkpointTimings", evidence.classify(begin + email, "member", "password"))
+
+    def test_absent_timing_markers_do_not_invent_elapsed_time(self):
+        log = "FARMER_XCUI_CHECKPOINT fixture\nFARMER_XCUI_CHECKPOINT password\nTest execution time allowance exceeded\n"
+        self.assertNotIn("checkpointTimings", evidence.classify(log, "member", "password"))
+
+    def test_checkpoint_timing_artifact_keeps_post_input_screenshots_forbidden(self):
+        secret = "synthetic-private-password"
+        with tempfile.TemporaryDirectory() as directory, patch.object(evidence.subprocess, "run") as run:
+            root = Path(directory)
+            private_log = root / "private.log"
+            private_log.write_text(self.timing_marker("fixture", 0)
+                                   + self.timing_marker("password", 250_000)
+                                   + f"Private input: {secret}\nTest execution time allowance exceeded\n")
+            output = root / "evidence"
+            evidence.main([str(private_log), "member", "password", "not-a-device", str(output)])
+            self.assertEqual([path.name for path in output.iterdir()], ["ios-member-failure.json"])
+            receipt = json.loads((output / "ios-member-failure.json").read_text())
+            self.assertEqual(receipt["checkpointTimings"][-1], {"checkpoint": "password", "elapsedMs": 250_000})
+            self.assertEqual(receipt["screenshot"], "not-requested")
+            self.assertNotIn(secret, json.dumps(receipt))
+            run.assert_not_called()
+
     def test_cancel_launch_retry_requires_positive_evidence_and_no_interaction(self):
         counts = dict(totalTestCount=0, passedTests=0, failedTests=0, skippedTests=0)
         reason = evidence.launch_retry_reason

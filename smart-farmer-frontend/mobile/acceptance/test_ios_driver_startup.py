@@ -23,6 +23,8 @@ class DriverStartup(unittest.TestCase):
         (self.trace / "xctest_runner_1.log").write_text(f"-destination platform=iOS Simulator,id:{self.device},\n")
         self.start = f"xcTestDriverStatusCheck: [Start] Perform XCUITest driver status check on {self.device}"
         self.failure = f"xcTestDriverStatusCheck: [Failed] Perform XCUITest driver status check on {self.device}, exception: java.net.ConnectException: Failed to connect to /127.0.0.1:7001"
+        self.logged_start = "20:22:34.000 [ INFO] xcuitest.installer.LocalXCTestInstaller." + self.start
+        self.logged_failure = "20:22:35.000 [ INFO] xcuitest.installer.LocalXCTestInstaller." + self.failure
         (self.trace / "maestro.log").write_text(self.start + "\n" + self.failure + "\n")
 
     def eligible(self):
@@ -40,13 +42,15 @@ class DriverStartup(unittest.TestCase):
             '"Timed out waiting for AX loaded notification"\n'
         )
         driver = (
-            f"INFO Selected device {self.device} using port 7001 with execution plan "
+            "20:22:02.190 [ INFO] maestro.cli.command.TestCommand.runShardSuite: [shard 1] "
+            f"Selected device {self.device} using port 7001 with execution plan "
             "ExecutionPlan(flowsToRun=[/fixture/smart-farmer-frontend/mobile/acceptance/login.yaml], "
             "sequence=FlowSequence(flows=[]))\n"
-            "INFO Running command line operation: [xcodebuild, test-without-building, "
+            "20:22:33.560 [ INFO] util.CommandLineUtils.runCommand: "
+            "Running command line operation: [xcodebuild, test-without-building, "
             f"-xctestrun, /fixture/driver.xctestrun, -destination, id={self.device}, "
-            "-derivedDataPath, /fixture/build]\n"
-            + self.start + "\n" + self.failure + "\n"
+            "-derivedDataPath, /fixture/build] with {TEST_RUNNER_PORT=7001}\n"
+            + self.logged_start + "\n" + self.logged_failure + "\n"
         )
         (folder / "xctest_runner_1.log").write_text(runner)
         (folder / "maestro.log").write_text(driver)
@@ -54,6 +58,123 @@ class DriverStartup(unittest.TestCase):
 
     def tablet_eligible(self):
         return startup.failed_before_test(self.root, "ipad-large-font", self.device)
+
+    def tablet_ax_direct_startup(self):
+        folder, _, driver = self.tablet_ax_startup()
+        runner = ('2026-11-28 20:31:09.259315+0000 maestro-driver-iosUITests-Runner[12345:67890] '
+                  '[Default] Failed to initialize for UI testing: Error Domain=XCTDaemonErrorDomain Code=18 '
+                  '"Timed out waiting for AX loaded notification" '
+                  'UserInfo={NSLocalizedDescription=Timed out waiting for AX loaded notification}\n')
+        (folder / "xctest_runner_1.log").write_text(runner)
+        return folder, runner, driver
+
+    def test_direct_ax_initialization_requires_the_exact_runner_error(self):
+        folder, runner, _ = self.tablet_ax_direct_startup()
+        self.assertTrue(self.tablet_eligible())
+        for value in [runner.replace("Code=18", "Code=19"),
+                      runner.replace("AX loaded notification", "an app response"),
+                      runner.replace("Failed to initialize for UI testing:", "App launch failed:"),
+                      runner.replace("maestro-driver-iosUITests-Runner", "SmartFarmer"),
+                      runner.replace("XCTDaemonErrorDomain", "AnotherErrorDomain"),
+                      "Copied diagnostic: " + runner,
+                      runner.split(" UserInfo=", 1)[0] + "\n"]:
+            with self.subTest(runner=value):
+                (folder / "xctest_runner_1.log").write_text(value)
+                self.assertFalse(self.tablet_eligible())
+
+    def test_initial_read_only_status_timeouts_do_not_release_the_login_flow(self):
+        folder, _, driver = self.tablet_ax_direct_startup()
+        pairs = []
+        for exception in ["java.net.ConnectException: Failed to connect to /127.0.0.1:7001",
+                          "java.net.SocketTimeoutException: Connect timed out",
+                          "java.net.SocketTimeoutException"]:
+            failure = self.logged_failure.split("exception: ", 1)[0] + "exception: " + exception
+            value = driver.replace(self.logged_failure, failure)
+            with self.subTest(exception=exception):
+                (folder / "maestro.log").write_text(value)
+                self.assertTrue(self.tablet_eligible())
+            pairs.extend([self.logged_start, failure])
+        (folder / "maestro.log").write_text("\n".join(driver.splitlines()[:2] + pairs) + "\n")
+        self.assertTrue(self.tablet_eligible())
+
+    def test_status_success_response_and_unreviewed_failures_forbid_ax_recovery(self):
+        folder, _, driver = self.tablet_ax_direct_startup()
+        failed = self.failure.split("exception: ", 1)[0] + "exception: "
+        other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        outcomes = [
+            f"xcTestDriverStatusCheck: [Done] Perform XCUITest driver status check on {self.device}",
+            "xcTestDriverStatusCheck: [Success] driver answered",
+            failed + "java.net.SocketTimeoutException: Read timed out",
+            failed + "java.io.EOFException",
+            failed + "java.io.IOException",
+            self.failure.replace("7001", "7002"),
+            self.failure.replace(self.device, other),
+            self.failure + " unexpected suffix",
+        ]
+        for result in outcomes:
+            with self.subTest(result=result):
+                (folder / "maestro.log").write_text(driver.replace(self.failure, result))
+                self.assertFalse(self.tablet_eligible())
+        # A non-2xx response logs Done too; any subsequent failure must not
+        # hide that returned response or make an answered driver recoverable.
+        answered = outcomes[0]
+        (folder / "maestro.log").write_text(driver.replace(self.failure, answered) +
+                                           self.logged_start + "\n" + self.logged_failure + "\n")
+        self.assertFalse(self.tablet_eligible())
+
+    def test_status_probe_pairs_are_complete_ordered_and_owned_by_initial_startup(self):
+        folder, _, driver = self.tablet_ax_direct_startup()
+        plan, command, opened, closed = driver.splitlines()
+        valid = [plan, opened, closed, command, opened, closed]
+        (folder / "maestro.log").write_text("\n".join(valid) + "\n")
+        self.assertTrue(self.tablet_eligible())
+        for lines in [
+            [plan, command, opened], [plan, command, closed],
+            [plan, command, closed, opened], [plan, command, opened, opened, closed, closed],
+            [plan, opened, command, closed], [opened, closed, plan, command, opened, closed],
+            [plan, opened, closed, command],
+            [plan, command, opened, closed, opened],
+            [plan, command, opened, closed, "xcTestDriverStatusCheck unknown outcome"],
+            [plan, command, opened.replace("LocalXCTestInstaller", "AnotherInstaller"), closed],
+        ]:
+            with self.subTest(lines=lines):
+                (folder / "maestro.log").write_text("\n".join(lines) + "\n")
+                self.assertFalse(self.tablet_eligible())
+
+    def test_ax_startup_binds_the_actual_xcodebuild_environment_and_initial_plan(self):
+        folder, _, driver = self.tablet_ax_direct_startup()
+        for value in [
+            driver.replace(" with {TEST_RUNNER_PORT=7001}", ""),
+            driver.replace("TEST_RUNNER_PORT=7001", "TEST_RUNNER_PORT=7002"),
+            driver.replace("{TEST_RUNNER_PORT=7001}", "{TEST_RUNNER_PORT=7001, OTHER=true}"),
+            driver.replace("7001", "0"), driver.replace("7001", "65536"),
+            driver.replace("test-without-building,", "build-for-testing,"),
+            driver.replace("[shard 1]", "[shard 2]"),
+            driver.replace("sequence=FlowSequence(flows=[])", "sequence=FlowSequence(flows=[credentials])"),
+            driver + driver.splitlines()[1].replace("test-without-building", "build-for-testing") + "\n",
+        ]:
+            with self.subTest(driver=value):
+                (folder / "maestro.log").write_text(value)
+                self.assertFalse(self.tablet_eligible())
+
+    def test_ax_startup_refuses_any_additional_flow_evidence(self):
+        folder, _, _ = self.tablet_ax_direct_startup()
+        for name in ["commands.json", "manifest.json", "screen.png", "screen-hierarchy", "flow.xml", "other.log"]:
+            with self.subTest(name=name):
+                path = folder / name
+                path.write_text("observed")
+                self.assertFalse(self.tablet_eligible())
+                path.unlink()
+        (folder / "nested").mkdir()
+        (folder / "nested" / "flow.xml").write_text("observed")
+        self.assertFalse(self.tablet_eligible())
+
+    def test_socket_timeouts_do_not_broaden_the_generic_refusal_path(self):
+        timeout = self.failure.split("exception: ", 1)[0] + "exception: java.net.SocketTimeoutException"
+        (self.trace / "maestro.log").write_text(self.start + "\n" + timeout + "\n")
+        self.assertFalse(self.eligible())
+        self.trace.rename(self.root / "ipad-large-font")
+        self.assertFalse(self.tablet_eligible())
 
     def test_tablet_ax_loaded_timeout_is_recoverable_before_the_first_command(self):
         folder, _, _ = self.tablet_ax_startup()
