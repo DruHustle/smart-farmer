@@ -23,12 +23,16 @@ CONTROL_FACT = re.compile(
     r"(absent|present|enabled|disabled|visible-frame|not-visible-frame|hittable-query|hittable|not-hittable)$",
     re.MULTILINE,
 )
+INPUT_MISMATCH = re.compile(
+    r"^FARMER_XCUI_INPUT mfa (missing-or-empty|masked|length-mismatch|case-only|other)$",
+    re.MULTILINE,
+)
 
 
 def classify(log, role, checkpoint):
     if role not in {"cancel", "member", "admin"} or checkpoint not in CHECKPOINTS:
         raise ValueError("Invalid diagnostic identity")
-    return {
+    receipt = {
         "version": 1,
         "role": role,
         "checkpoint": checkpoint,
@@ -40,6 +44,13 @@ def classify(log, role, checkpoint):
         "controls": [dict(zip(("phase", "owner", "control", "fact"), fact))
                      for fact in list(dict.fromkeys(CONTROL_FACT.findall(log)))[:64]],
     }
+    if role == "admin" and checkpoint == "mfa":
+        categories = set(INPUT_MISMATCH.findall(log))
+        # Only an unambiguous, fixed category belongs to this failed field.
+        # Private values, lengths and arbitrary log descriptions are excluded.
+        if len(categories) == 1:
+            receipt["inputMismatch"] = categories.pop()
+    return receipt
 
 
 def capture(device, evidence, role, checkpoint):

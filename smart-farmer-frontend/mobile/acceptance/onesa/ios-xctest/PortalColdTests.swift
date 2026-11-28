@@ -29,6 +29,18 @@ final class PortalColdTests: XCTestCase {
         case visibleFrame = "visible-frame", hiddenFrame = "not-visible-frame"
         case hitQuery = "hittable-query", notHittable = "not-hittable"
     }
+    private enum MFAInputMismatch: String {
+        case missingOrEmpty = "missing-or-empty", masked
+        case lengthMismatch = "length-mismatch", caseOnly = "case-only", other
+
+        static func classify(_ actual: String?, expected: String) -> Self {
+            guard let actual, !actual.isEmpty else { return .missingOrEmpty }
+            if actual.allSatisfy({ $0 == "•" || $0 == "●" }) { return .masked }
+            if actual.count != expected.count { return .lengthMismatch }
+            if actual != expected && actual.lowercased() == expected.lowercased() { return .caseOnly }
+            return .other
+        }
+    }
     private var recordedControls = Set<String>()
 
     @discardableResult private func controlFact(_ phase: ControlPhase, _ owner: ControlOwner,
@@ -267,15 +279,23 @@ final class PortalColdTests: XCTestCase {
         // field. Dispatch each key separately so the remote keyboard completes
         // one event before the next. Never submit or retry a mismatched value.
         for character in value { keyboardTarget.typeText(String(character)) }
+        var lastFactorReadback: String?
         let received = waitFor({
             let current = self.field(label, in: web)
-            guard let actual = current.value as? String else { return false }
+            let snapshot = current.value as? String
+            if label == "Authenticator or recovery code" { lastFactorReadback = snapshot }
+            guard let actual = snapshot else { return false }
             if label == "Password" {
                 return current.elementType == .secureTextField && actual.count == value.count &&
                     actual.allSatisfy { $0 == "•" || $0 == "●" }
             }
             return actual == value
         }, seconds: 5)
+        if !received && label == "Authenticator or recovery code" {
+            // Classify only the last value from the unchanged equality poll.
+            // No new field read, input retry, value, length or hash leaves here.
+            print("FARMER_XCUI_INPUT mfa " + MFAInputMismatch.classify(lastFactorReadback, expected: value).rawValue)
+        }
         _ = try XCTUnwrap(received ? true : nil, "Named browser input received the fixture value")
     }
 

@@ -107,6 +107,61 @@ class FailureEvidence(unittest.TestCase):
                 self.assertEqual(evidence.capture("ignored", Path("/tmp"), "admin", checkpoint), "not-requested")
             run.assert_not_called()
 
+    def test_mfa_receipt_exports_only_one_fixed_mismatch_category(self):
+        secret = "synthetic-private-recovery-value"
+        for category in ["missing-or-empty", "masked", "length-mismatch", "case-only", "other"]:
+            with self.subTest(category=category):
+                log = (f"Private input value: {secret}\n"
+                       f"FARMER_XCUI_INPUT mfa {category}\n"
+                       f"FARMER_XCUI_INPUT mfa {category}\n"
+                       f"PortalColdTests.swift:279: error: XCTUnwrap failed: {secret}\n")
+                receipt = evidence.classify(log, "admin", "mfa")
+                baseline = evidence.classify("PortalColdTests.swift:279: error: XCTUnwrap failed\n", "admin", "mfa")
+                self.assertEqual(receipt, {**baseline, "inputMismatch": category})
+                self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_mfa_receipt_rejects_payloads_unknown_categories_and_ambiguous_markers(self):
+        secret = "synthetic-private-recovery-value"
+        for marker in [
+            f"FARMER_XCUI_INPUT mfa {secret}",
+            f"FARMER_XCUI_INPUT mfa other {secret}",
+            "FARMER_XCUI_INPUT mfa length-mismatch 36 35",
+            "FARMER_XCUI_INPUT mfa case-only prefix=a",
+            "FARMER_XCUI_INPUT mfa other sha256=" + "a" * 64,
+            f"FARMER_XCUI_INPUT {secret} other",
+            "FARMER_XCUI_INPUT mfa other\t",
+            "prefix FARMER_XCUI_INPUT mfa other",
+            "FARMER_XCUI_INPUT mfa other\nFARMER_XCUI_INPUT mfa case-only",
+        ]:
+            with self.subTest(marker=marker):
+                receipt = evidence.classify(marker + "\n", "admin", "mfa")
+                self.assertNotIn("inputMismatch", receipt)
+                self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_mfa_marker_cannot_be_attributed_to_another_role_or_checkpoint(self):
+        log = "FARMER_XCUI_INPUT mfa case-only\n"
+        for role in ["cancel", "member", "admin"]:
+            for checkpoint in ["consent", "email", "password", "mfa", "secondSubmit", "returnLink", "completed"]:
+                receipt = evidence.classify(log, role, checkpoint)
+                self.assertEqual("inputMismatch" in receipt, role == "admin" and checkpoint == "mfa")
+
+    def test_mfa_failure_artifact_contains_no_input_or_screenshot(self):
+        secret = "synthetic-private-factor-must-stay-local"
+        with tempfile.TemporaryDirectory() as directory, patch.object(evidence.subprocess, "run") as run:
+            root = Path(directory)
+            private_log = root / "private.log"
+            private_log.write_text(f"private input {secret}\nFARMER_XCUI_INPUT mfa case-only\n"
+                                   f"PortalColdTests.swift:279: error: XCTUnwrap failed: {secret}\n")
+            output = root / "evidence"
+            evidence.main([str(private_log), "admin", "mfa", "not-a-device", str(output)])
+            self.assertEqual([path.name for path in output.iterdir()], ["ios-admin-failure.json"])
+            receipt = json.loads((output / "ios-admin-failure.json").read_text())
+            self.assertEqual(receipt["inputMismatch"], "case-only")
+            self.assertEqual(receipt["screenshot"], "not-requested")
+            self.assertEqual(receipt["signals"], ["assertion-failure"])
+            self.assertNotIn(secret, json.dumps(receipt))
+            run.assert_not_called()
+
     def test_pre_input_capture_has_a_deadline_and_does_not_copy_command_output(self):
         device = "11111111-2222-3333-4444-555555555555"
         with tempfile.TemporaryDirectory() as directory, patch.object(evidence.subprocess, "run", side_effect=subprocess.TimeoutExpired("private-command", 20)) as run:
