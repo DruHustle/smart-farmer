@@ -355,7 +355,7 @@ class SimulatorControls(unittest.TestCase):
     def test_observer_echoes_purpose_and_does_not_reuse_one_uuid_for_another_purpose(self):
         request = "11111111-2222-3333-4444-555555555555"
         with tempfile.TemporaryDirectory() as private:
-            root = Path(private)
+            root = Path(private).resolve()
             folder = root / "Library/Caches/farmer-ocr-session"
             folder.mkdir(parents=True)
             (folder / "request").write_text("cold-form " + request)
