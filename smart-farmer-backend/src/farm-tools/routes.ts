@@ -10,7 +10,7 @@ const source=z.string().trim().min(1).max(500);
 const https=z.url().max(2000).refine(value=>{
   const url=new URL(value); return url.protocol==='https:'&&!url.username&&!url.password;
 },'Use a public HTTPS source URL without credentials');
-const date=z.iso.date().refine(value=>value<=new Date().toISOString().slice(0,10),'Date cannot be in the future');
+const date=z.iso.date();
 const observers=['owner','manager','worker','adviser'];
 const present=(row:any)=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='payload_hash'));
 type Actor={farmId:string;userId:string};
@@ -32,6 +32,11 @@ function createRoute(app:FastifyInstance,ctx:Context,path:string,table:Table,sch
       if(previous){
         if(previous.farm_id!==a.farmId||previous.created_by!==a.userId||previous.payload_hash!==payloadHash)throw new ApiError('idempotency_conflict',409);
         return present(previous);
+      }
+      const calendarFields=['verifiedOn','reviewedOn','startedOn'].filter(key=>typeof b[key]==='string');
+      if(calendarFields.length){
+        const {today}=requireRow((await c.query("SELECT (clock_timestamp() AT TIME ZONE timezone)::date::text AS today FROM farms WHERE id=$1",[a.farmId])).rows[0]);
+        if(calendarFields.some(key=>b[key]>today))throw new ApiError('date_in_future');
       }
       const extra=await validate?.(c,b,a,req.params)??{};
       const values:Record<string,unknown>={id:b.id,farm_id:a.farmId,created_by:a.userId,payload_hash:payloadHash};
@@ -69,7 +74,7 @@ export function summarizeTrial(trial:any,rows:{arm:string;value:number|string}[]
 export function registerFarmTools(app:FastifyInstance,ctx:Context){
   listRoute(app,ctx,'/market-prices','farm_market_prices',{commodity:'commodity',market:'market'});
   createRoute(app,ctx,'/market-prices','farm_market_prices',z.object({
-    id:uuid,commodity:label,market:label,price:z.number().finite().positive().max(1e12),currency:z.string().regex(/^[A-Z]{3}$/),unit:label,
+    id:uuid,commodity:label,market:label,price:z.number().finite().min(0.000001).max(1e12).refine(value=>(String(value).split('.')[1]?.length??0)<=6,'At most six fractional digits'),currency:z.string().regex(/^[A-Z]{3}$/),unit:label,
     observedAt:instant,source,sourceUrl:https.nullable().optional(),note,
   }).strict(),{commodity:'commodity',market:'market',price:'price',currency:'currency',unit:'unit',observedAt:'observed_at',source:'source',sourceUrl:'source_url',note:'note'},managers,async(_c,b)=>{validateInstant(b.observedAt);});
 
@@ -130,8 +135,8 @@ export function registerFarmTools(app:FastifyInstance,ctx:Context){
   });
   createRoute(app,ctx,'/trials/:id/observations','farm_trial_observations',z.object({id:uuid,arm:z.enum(['control','treatment']),value:z.number().finite().min(-1e12).max(1e12),observedAt:instant,source,note,mediaIds:z.array(uuid).max(8).default([])}).strict(),{arm:'arm',value:'value',observedAt:'observed_at',source:'source',note:'note',mediaIds:'media_ids'},observers,async(c,b,a,params)=>{
     const {id}=z.object({id:uuid}).parse(params);validateInstant(b.observedAt);
-    const trial=requireRow((await c.query('SELECT id,project_id,started_on FROM farm_trials WHERE farm_id=$1 AND id=$2',[a.farmId,id])).rows[0]);
-    if(Date.parse(b.observedAt)<Date.parse(trial.started_on))throw new ApiError('observation_before_trial');
+    const trial=requireRow((await c.query('SELECT t.id,t.project_id,($3::timestamptz AT TIME ZONE f.timezone)::date<t.started_on AS before_start FROM farm_trials t JOIN farms f ON f.id=t.farm_id WHERE t.farm_id=$1 AND t.id=$2',[a.farmId,id,b.observedAt])).rows[0]);
+    if(trial.before_start)throw new ApiError('observation_before_trial');
     if(b.mediaIds.length){const media=await c.query(`SELECT m.id FROM private_media m JOIN activities a ON a.farm_id=m.farm_id AND a.id=m.activity_id
       WHERE m.farm_id=$1 AND m.id=ANY($2::uuid[]) AND a.project_id=$3 AND NOT m.financial AND a.kind<>'cost'
       AND NOT EXISTS(SELECT 1 FROM financial_entries f WHERE f.farm_id=a.farm_id AND f.receipt_activity_id=a.id)

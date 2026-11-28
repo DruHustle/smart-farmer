@@ -50,6 +50,10 @@ test('market prices retain unit, source and currency; require current management
   assert.equal((await f.send('POST','/market-prices',{...p,price:13})).statusCode,409);
   assert.equal((await f.send('POST','/market-prices',{...price(),observedAt:new Date(Date.now()+86400000).toISOString()})).statusCode,400);
   assert.equal((await f.send('POST','/market-prices',{...price(),sourceUrl:'javascript:alert(1)'})).statusCode,400);
+  await f.post('/market-prices',{...price(),price:0.000001});
+  assert.equal((await f.send('POST','/market-prices',{...price(),price:0.0000001})).statusCode,400,'unsupported precision cannot silently become zero');
+  assert.equal((await f.send('POST','/market-prices',{...price(),price:1e9+0.0000001})).statusCode,400,'precision is not relaxed for large prices');
+  assert.equal((await f.send('POST','/market-prices',{...price(),price:1e12+1})).statusCode,400,'reject values beyond the supported bound before persistence');
   assert.equal((await f.db.query('SELECT count(*)::int AS n FROM financial_entries')).rows[0].n,0);
 });
 
@@ -99,6 +103,21 @@ test('trial comparisons use all samples, preserve evidence and avoid zero-baseli
   assert.equal((await f.send('POST',path,{...sample,id:randomUUID(),mediaIds:[receiptId]})).statusCode,404);
   assert.equal((await f.send('POST',path,{...sample,id:randomUUID(),mediaIds:[documentId]})).statusCode,404);
   assert.equal((await f.db.query('SELECT count(*)::int AS n FROM forum_entries')).rows[0].n,0,'comparison never auto-publishes');
+});
+
+test('farm-tool calendar dates and trial midnight observations use the farm timezone',async t=>{
+  const f=await fixture(t);
+  await f.db.query("UPDATE farms SET timezone='Africa/Harare' WHERE id=$1",[f.owner.farmId]);
+  const saved=await f.post('/trials',{...trial(f.crop.id),startedOn:'2020-01-02'});
+  const sample={id:randomUUID(),arm:'control',value:1,observedAt:'2020-01-01T22:30:00Z',source:'Synthetic local-midnight measurement'};
+  await f.post('/trials/'+saved.id+'/observations',sample);
+  assert.equal((await f.send('POST','/trials/'+saved.id+'/observations',{...sample,id:randomUUID(),observedAt:'2020-01-01T21:59:00Z'})).statusCode,400);
+  // At every UTC hour one of these zones has a different local calendar day.
+  const zone=new Date().getUTCHours()>=10?'Pacific/Kiritimati':'Etc/GMT+12';
+  await f.db.query('UPDATE farms SET timezone=$2 WHERE id=$1',[f.owner.farmId,zone]);
+  const days=(await f.db.query("SELECT (clock_timestamp() AT TIME ZONE timezone)::date::text AS today,((clock_timestamp() AT TIME ZONE timezone)::date+1)::text AS tomorrow FROM farms WHERE id=$1",[f.owner.farmId])).rows[0];
+  await f.post('/support/centres',{...centre(),verifiedOn:days.today});
+  assert.equal((await f.send('POST','/support/centres',{...centre(),verifiedOn:days.tomorrow})).statusCode,400,'future checks follow the farm day');
 });
 
 test('hydroponic and aquaponic systems validate farm projects and preserve zero-valued water logs',async t=>{

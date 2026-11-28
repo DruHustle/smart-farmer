@@ -26,6 +26,8 @@ fields use camelCase; persisted record fields use snake_case. POST creates need
 a caller-generated UUID `id`; retry the identical payload and ID after an
 uncertain response. Reusing an ID for another payload, actor or farm returns
 409. Creation audit records preserve provenance.
+Calendar dates use the farm's configured timezone, including future-date checks
+and the first local day of a trial. Observation timestamps remain exact instants.
 
 Owners/managers create prices, directories, guides, trials and growing systems.
 Owners, managers, workers and advisers can request support visits, add trial
@@ -53,7 +55,8 @@ case-insensitive exact matching. `POST /market-prices` accepts:
 ```
 
 These are sourced observations, not executable offers or automatic market
-settlements. Currencies and unit bases stay separate. The application does not
+settlements. Prices retain up to six fractional digits; finer precision and
+overflow are rejected before persistence. Currencies and unit bases stay separate. The application does not
 claim that a live exchange feed is connected, infer a missing date/source, or
 turn a historical quote into today's price. Managers can add verified current
 quotes through the interface.
