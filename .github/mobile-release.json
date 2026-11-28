@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "repository": "DruHustle/smart-farmer",
+  "mobilePath": "smart-farmer-frontend/mobile",
+  "framework": "expo",
+  "appId": "eu.onesa.smartfarmer",
+  "scheme": "SmartFarmer",
+  "xcodeKind": "workspace",
+  "xcodeContainer": "ios/SmartFarmer.xcworkspace",
+  "generatedNative": false,
+  "requiredChecks": [
+    "workflows",
+    "native",
+    "storage",
+    "web-container",
+    "arm64-release",
+    "android (farm)",
+    "android (onesa)",
+    "ios (farm)",
+    "ios (onesa)",
+    "ios (tablet)"
+  ]
+}
