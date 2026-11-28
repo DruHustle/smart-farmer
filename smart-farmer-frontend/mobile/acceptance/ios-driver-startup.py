@@ -27,11 +27,35 @@ def failed_before_test(evidence, label, device=None):
     if device and re.fullmatch(r"[0-9a-fA-F-]{36}", device):
         probes = [line for line in driver if "xcTestDriverStatusCheck:" in line]
         failure = f"[Failed] Perform XCUITest driver status check on {device}, exception: java.net.ConnectException: Failed to connect to /127.0.0.1:"
-        transport_only = f"id:{device}," in runner and bool(probes) and failure in probes[-1] and all(
+        refused_only = bool(probes) and failure in probes[-1] and all(
             f"[Start] Perform XCUITest driver status check on {device}" in line or failure in line
             for line in probes
         )
-        if transport_only:
+        if f"id:{device}," in runner and refused_only:
+            return (evidence / "proxy.log").read_text().strip() == "Native acceptance network proxy ready."
+        # Xcode 26.6 can fail iPad accessibility initialization before the
+        # driver answers. Its runner log omits the destination UUID, so bind
+        # this exact failure to Maestro's one initial login plan and actual
+        # xcodebuild command instead. A later flow, answered probe or any UI
+        # or API activity must never authorize a reset.
+        plans = [line for line in driver if "Selected device " in line]
+        commands = [line for line in driver if "Running command line operation: [xcodebuild, test-without-building," in line]
+        plan = re.search(
+            r"Selected device " + re.escape(device)
+            + r" using port ([0-9]+) with execution plan ExecutionPlan\(flowsToRun=\[([^\]\r\n,]+)\]",
+            plans[0],
+        ) if len(plans) == 1 else None
+        ax_timeout = ("The test runner failed to initialize for UI testing. "
+                      "(Underlying Error: Timed out waiting for AX loaded notification)")
+        if (label == "ipad-large-font" and ax_timeout in runner
+                and 'Error Domain=XCTDaemonErrorDomain Code=18 ' in runner
+                and "** TEST EXECUTE FAILED **" in runner
+                and plan and plan.group(2).endswith("/smart-farmer-frontend/mobile/acceptance/login.yaml")
+                and len(commands) == 1 and f"-destination, id={device}, -derivedDataPath," in commands[0]
+                and refused_only and all(
+                    line.endswith(f"[Start] Perform XCUITest driver status check on {device}")
+                    or line.endswith(failure + plan.group(1)) for line in probes
+                )):
             return (evidence / "proxy.log").read_text().strip() == "Native acceptance network proxy ready."
     if label == "ipad-large-font":
         # The driver cannot send even its first UI command when Xcode does not

@@ -28,6 +28,88 @@ class DriverStartup(unittest.TestCase):
     def eligible(self):
         return startup.failed_before_test(self.root, "ios-login", self.device)
 
+    def tablet_ax_startup(self):
+        folder = self.root / "ipad-large-font"
+        folder.mkdir(exist_ok=True)
+        runner = (
+            "maestro-driver-iosUITests-Runner encountered an error "
+            "(The test runner failed to initialize for UI testing. "
+            "(Underlying Error: Timed out waiting for AX loaded notification))\n"
+            '** TEST EXECUTE FAILED **\n'
+            'Failed to initialize for UI testing: Error Domain=XCTDaemonErrorDomain Code=18 '
+            '"Timed out waiting for AX loaded notification"\n'
+        )
+        driver = (
+            f"INFO Selected device {self.device} using port 7001 with execution plan "
+            "ExecutionPlan(flowsToRun=[/fixture/smart-farmer-frontend/mobile/acceptance/login.yaml], "
+            "sequence=FlowSequence(flows=[]))\n"
+            "INFO Running command line operation: [xcodebuild, test-without-building, "
+            f"-xctestrun, /fixture/driver.xctestrun, -destination, id={self.device}, "
+            "-derivedDataPath, /fixture/build]\n"
+            + self.start + "\n" + self.failure + "\n"
+        )
+        (folder / "xctest_runner_1.log").write_text(runner)
+        (folder / "maestro.log").write_text(driver)
+        return folder, runner, driver
+
+    def tablet_eligible(self):
+        return startup.failed_before_test(self.root, "ipad-large-font", self.device)
+
+    def test_tablet_ax_loaded_timeout_is_recoverable_before_the_first_command(self):
+        folder, _, _ = self.tablet_ax_startup()
+        self.assertTrue(self.tablet_eligible())
+        self.assertFalse(startup.failed_before_test(self.root, "ipad-large-font"))
+        self.assertFalse(startup.failed_before_test(self.root, "ios-reconcile-login", self.device))
+        (self.trace / "xctest_runner_1.log").unlink()
+        (self.trace / "maestro.log").unlink()
+        self.trace.rmdir()
+        folder.rename(self.trace)
+        self.assertFalse(self.eligible())
+
+    def test_tablet_ax_loaded_timeout_requires_the_same_initial_plan_and_transport(self):
+        folder, _, driver = self.tablet_ax_startup()
+        other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        alternatives = [
+            driver.replace(f"Selected device {self.device}", f"Selected device {other}"),
+            driver.replace(f"id={self.device}", f"id={other}"),
+            driver.replace("/acceptance/login.yaml", "/acceptance/credentials.yaml"),
+            driver.replace("login.yaml]", "login.yaml,/fixture/credentials.yaml]"),
+            driver.replace("Selected device", "Another device"),
+            driver.replace("-destination,", "-other-option,"),
+            driver.replace("using port 7001", "using port 7002"),
+            driver.replace(self.failure, self.failure.replace("7001", "7002")),
+            driver + driver.splitlines()[0] + "\n",
+            driver + driver.splitlines()[1] + "\n",
+            driver + "xcTestDriverStatusCheck: [Success] driver answered\n" + self.failure + "\n",
+        ]
+        for value in alternatives:
+            with self.subTest(driver=value):
+                (folder / "maestro.log").write_text(value)
+                self.assertFalse(self.tablet_eligible())
+
+    def test_tablet_ax_loaded_timeout_requires_the_exact_xctest_failure(self):
+        folder, runner, _ = self.tablet_ax_startup()
+        for value in [runner.replace("Code=18", "Code=19"),
+                      runner.replace("AX loaded notification", "an app response"),
+                      runner.replace("The test runner failed to initialize for UI testing.", "App launch failed."),
+                      runner.replace("** TEST EXECUTE FAILED **", "** TEST SUCCEEDED **")]:
+            with self.subTest(runner=value):
+                (folder / "xctest_runner_1.log").write_text(value)
+                self.assertFalse(self.tablet_eligible())
+
+    def test_tablet_ax_loaded_timeout_never_replays_ui_or_api_activity(self):
+        folder, _, _ = self.tablet_ax_startup()
+        for path in [folder / "commands.json", folder / "manifest.json", folder / "screen.png",
+                     self.root / "ipad-large-font.xml"]:
+            with self.subTest(path=path.name):
+                path.write_text("observed")
+                self.assertFalse(self.tablet_eligible())
+                path.unlink()
+        for request in ['{"method":"GET","route":"other"}',
+                        '{"method":"POST","route":"/v1/sessions"}']:
+            (self.root / "proxy.log").write_text("Native acceptance network proxy ready.\n[native-proxy] " + request + "\n")
+            self.assertFalse(self.tablet_eligible())
+
     def test_connection_refused_before_any_ui_is_eligible(self):
         self.assertTrue(self.eligible())
         self.trace.rename(self.root / "ipad-large-font")
