@@ -7,6 +7,9 @@ explicit text sharing and replies, author edits/removal, private reporting and
 source-farm-owner moderation. It does not attach private farm data or media, and
 it does not queue or replay publication offline. Unsent composer text stays in
 memory only while the form is open. See the [sharing and authority model](../../smart-farmer-backend/docs/forum.md).
+Connection loss clears displayed forum data but retains the selected discussion ID
+in memory for a fresh authorized read on reconnect. Changing account, API origin,
+farm, role or filters, or closing the workspace clears that selection.
 
 Successful device archive and Android package workflows retain review binaries for three days under their Actions run. `ios-unsigned-validation-archive` contains the inspected unsigned ARM64 Xcode archive. `android-disposable-validation-bundle` contains the AAB whose generated APK was installed and relaunched. The workflow deletes its APKs and temporary signing key after the checks. Each review artifact includes its tested Git revision, tree, app version and SHA-256 digest. Store builds require the operator’s production policy URLs and signing identities.
 

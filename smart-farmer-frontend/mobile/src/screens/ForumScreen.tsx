@@ -8,6 +8,7 @@ import type {Workspace} from '../use-workspace';
 import {Button, Card, Choice, Field, Notice, Sheet, Toggle, styles} from '../ui';
 import {PolicyLink} from '../PolicyLink';
 import {communityPolicyUrl} from '../policies';
+import {createForumNavigation} from '../forum-navigation';
 import {forumText, type BlockedAuthor, forumTopics, reportReasons, type ForumComposer, type ForumEntry, type ForumPage, type ForumReport, type ForumThread, type ForumTopic} from '../forum';
 
 type Mode='all'|'mine'|'reports'|'hidden'|'blocked';
@@ -20,38 +21,41 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
   const [blocked,setBlocked]=useState<BlockedAuthor[]>([]);
   const [thread,setThread]=useState<ForumThread|null>(null),[composer,setComposer]=useState<ForumComposer|null>(null),[action,setAction]=useState<ForumAction|null>(null);
   const [loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false);
-  const alive=useRef(true),generation=useRef(0),saving=useRef(false);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;};},[]);
+  const alive=useRef(true),navigation=useRef(createForumNavigation()),saving=useRef(false);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;navigation.current.dispose();};},[]);
   const available=work.online&&Boolean(work.farmId),disabled=!available||work.busy||loading||nativeBusy;
+  const scope=JSON.stringify([work.session.origin,work.session.userId,work.farmId,work.selectedFarm?.role,mode,topic,search]);
   async function loadFeed(cursor?:string) {
-    if(!available)return;
-    const current=generation.current;setLoading(true);
+    if(!available||!navigation.current.online||!navigation.current.matches(scope))return;
+    const current=navigation.current.revision;setLoading(true);
     const q=new URLSearchParams({limit:'20'});if(cursor)q.set('cursor',cursor);
     if(mode==='all'||mode==='mine'){if(topic)q.set('topic',topic);if(search)q.set('search',search);q.set('mine',String(mode==='mine'));}
     try {
       if(mode==='blocked') {
         const page=await work.api.request<ForumPage<BlockedAuthor>>(`${base}/blocked-authors?${q}`);
-        if(alive.current&&current===generation.current){setBlocked(previous=>cursor?[...previous,...page.items]:page.items);setNext(page.nextCursor);setLoaded(true);}
+        if(alive.current&&navigation.current.accepts(current)){setBlocked(previous=>cursor?[...previous,...page.items]:page.items);setNext(page.nextCursor);setLoaded(true);}
       } else if(mode==='reports') {
         const page=await work.api.request<ForumPage<ForumReport>>(`${base}/reports?${q}`);
-        if(alive.current&&current===generation.current){setReports(previous=>cursor?[...previous,...page.items]:page.items);setNext(page.nextCursor);setLoaded(true);}
+        if(alive.current&&navigation.current.accepts(current)){setReports(previous=>cursor?[...previous,...page.items]:page.items);setNext(page.nextCursor);setLoaded(true);}
       } else {
         const page=await work.api.request<ForumPage<ForumEntry>>(`${base}/${mode==='hidden'?'hidden':'discussions'}?${q}`);
-        if(alive.current&&current===generation.current){setItems(previous=>cursor?[...new Map([...previous,...page.items].map(item=>[item.id,item])).values()]:page.items);setNext(page.nextCursor);setLoaded(true);}
+        if(alive.current&&navigation.current.accepts(current)){setItems(previous=>cursor?[...new Map([...previous,...page.items].map(item=>[item.id,item])).values()]:page.items);setNext(page.nextCursor);setLoaded(true);}
       }
-    } finally {if(alive.current&&current===generation.current)setLoading(false);}
+    } finally {if(alive.current&&navigation.current.accepts(current))setLoading(false);}
   }
   useEffect(()=>{
-    generation.current++;setItems([]);setReports([]);setBlocked([]);setThread(null);setNext(null);setLoaded(false);setLoading(false);
-    if(available)void work.onlineAction(()=>loadFeed());
-  },[work.farmId,work.selectedFarm?.role,available,mode,topic,search]);
+    const next=navigation.current.transition(scope,available);
+    setItems([]);setReports([]);setBlocked([]);setThread(null);setNext(null);setLoaded(false);setLoading(false);
+    if(next.scopeChanged){setComposer(null);setAction(null);}
+    if(available)void work.onlineAction(()=>next.discussionId?openThread(next.discussionId):loadFeed());
+  },[scope,available]);
   async function openThread(id:string,cursor?:string) {
-    if(!available)return;
-    const current=generation.current;setLoading(true);
+    if(!navigation.current.select(id,scope)||!available||!navigation.current.online)return;
+    const current=navigation.current.revision;setLoading(true);
     try {
       const page=await work.api.request<ForumThread>(`${base}/discussions/${id}${cursor?`?cursor=${encodeURIComponent(cursor)}`:''}`);
-      if(alive.current&&current===generation.current)setThread(previous=>cursor&&previous?.discussion.id===id?{...page,replies:{...page.replies,items:[...previous.replies.items,...page.replies.items]}}:page);
-    } finally {if(alive.current&&current===generation.current)setLoading(false);}
+      if(alive.current&&navigation.current.accepts(current))setThread(previous=>cursor&&previous?.discussion.id===id?{...page,replies:{...page.replies,items:[...previous.replies.items,...page.replies.items]}}:page);
+    } finally {if(alive.current&&navigation.current.accepts(current))setLoading(false);}
   }
   function start(kind:ForumComposer['kind'],entry?:ForumEntry){work.setError(null);setComposer({kind,id:Crypto.randomUUID(),entry,discussionId:thread?.discussion.id});}
   function act(kind:ForumAction['kind'],entry:ForumEntry,reportId?:string){work.setError(null);setAction({kind,entry,id:Crypto.randomUUID(),reportId});}
@@ -67,7 +71,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       const success=await work.onlineAction(async()=>{
         const path=current.kind==='edit'?`/entries/${current.entry!.id}`:current.kind==='reply'?`/discussions/${current.discussionId}/replies`:'/discussions';
         const entry=await work.api.request<ForumEntry>(base+path,current.kind==='edit'?'PATCH':'POST',{...values,shareWithCommunity:true,...(current.kind==='edit'?{version:current.entry!.version}:{id:current.id})});
-        if(!alive.current)return;setComposer(null);await refreshAfterWrite(entry);
+        if(!alive.current||!navigation.current.matches(scope))return;setComposer(null);await refreshAfterWrite(entry);
       });
       if(success&&alive.current)work.setNotice('forum_shared');
     } finally {saving.current=false;}
@@ -82,8 +86,8 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
         else if(current.kind==='report')await work.api.request(`${base}/entries/${current.entry.id}/reports`,'POST',{id:current.id,version,target:values.target,reason:values.reason,details:values.details});
         else if(current.kind==='dismiss')await work.api.request(`${base}/reports/${current.reportId}/dismiss`,'POST',{version,reason:values.reason});
         else await work.api.request(`${base}/entries/${current.entry.id}/moderation`,'POST',{version,status:current.kind==='hide'?'hidden':'visible',reason:values.reason});
-        if(!alive.current)return;setAction(null);
-        if(current.kind==='block'||current.kind==='delete'&&current.entry.kind==='discussion'){setThread(null);await loadFeed();}
+        if(!alive.current||!navigation.current.matches(scope))return;setAction(null);
+        if(current.kind==='block'||current.kind==='delete'&&current.entry.kind==='discussion'){navigation.current.select(null,scope);setThread(null);await loadFeed();}
         else if(mode==='reports'||mode==='hidden')await loadFeed();
         else await refreshAfterWrite();
       });
@@ -116,7 +120,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
     <Notice text={f.audience}/><Button testID="forum-new" title={f.newDiscussion} disabled={disabled} onPress={()=>start('discussion')}/>
     {!available?<Notice text={f.offline}/>:null}
     {thread&&available?<>
-      <Button testID="forum-back" title={f.back} secondary disabled={disabled} onPress={()=>{setThread(null);void work.onlineAction(()=>loadFeed());}}/>
+      <Button testID="forum-back" title={f.back} secondary disabled={disabled} onPress={()=>{navigation.current.select(null,scope);setThread(null);void work.onlineAction(()=>loadFeed());}}/>
       {entryCard(thread.discussion)}<Text style={styles.heading} accessibilityRole="header">{f.replies}</Text>
       {thread.discussion.status==='visible'?<Button testID="forum-reply" title={f.reply} disabled={disabled} onPress={()=>start('reply')}/>:null}
       {thread.replies.items.map(entry=>entryCard(entry))}{!thread.replies.items.length?<Text style={styles.muted}>{f.noReplies}</Text>:null}

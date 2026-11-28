@@ -93,24 +93,64 @@ export function normalizeMetNo(data: any, latitude: number, longitude: number): 
       precipitation: rows.map(x => x.data.next_1_hours?.details.precipitation_amount ?? null),
       wind_speed_10m: rows.map(x => x.data.instant.details.wind_speed === undefined ? null : x.data.instant.details.wind_speed * 3.6)}, units};
 }
-async function metResponse(url: URL, lastModified: string | null) {
-  let response: Response;
-  try { response = await fetch(url, {redirect: 'error', signal: AbortSignal.timeout(10_000), headers: {
-    'User-Agent': process.env.MET_WEATHER_USER_AGENT!, Accept: 'application/json', ...(lastModified ? {'If-Modified-Since': lastModified} : {}),
-  }}); } catch { throw new ApiError('provider_unavailable', 503); }
-  if (response.status === 304) return {data: null, expires: response.headers.get('expires'), lastModified};
-  if (!response.ok) throw new ApiError(response.status === 429 ? 'provider_rate_limited' : 'provider_unavailable', 503);
-  const reader = response.body?.getReader(), chunks: Uint8Array[] = [];
-  let length = 0;
-  if (reader) try { while (true) {
-    const part = await reader.read(); if (part.done) break;
-    length += part.value.byteLength;
-    if (length > 2_000_000) { await reader.cancel(); throw new ApiError('invalid_provider_response', 502); }
-    chunks.push(part.value);
-  }} finally { reader.releaseLock(); }
-  let data: unknown;
-  try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ApiError('invalid_provider_response', 502); }
-  return {data, expires: response.headers.get('expires'), lastModified: response.headers.get('last-modified')};
+const metRedirectStatuses = new Set([301, 302, 303, 307, 308]);
+const metMaxRedirects = 3;
+function metRedirect(location: string | null, current: URL) {
+  let next: URL;
+  try {
+    if (!location) throw new Error();
+    next = new URL(location, current);
+  } catch { throw new ApiError('provider_unavailable', 503); }
+  // Do not follow an operator-selected endpoint or MET response to an unrelated
+  // host, private service, alternate port or insecure connection. A new MET
+  // origin needs an explicit review, not a wildcard or automatic allowlist.
+  if (next.origin !== 'https://api.met.no' || next.username || next.password || next.hash)
+    throw new ApiError('provider_unavailable', 503);
+  return next;
+}
+export async function metResponse(url: URL, lastModified: string | null) {
+  const signal = AbortSignal.timeout(10_000), visited = new Set([url.href]);
+  const headers = {
+    'User-Agent': process.env.MET_WEATHER_USER_AGENT!, Accept: 'application/json', 'Accept-Encoding': 'gzip',
+    ...(lastModified ? {'If-Modified-Since': lastModified} : {}),
+  };
+  let target = url, response: Response;
+  try {
+    for (let redirects = 0; ; redirects++) {
+      // One deadline covers all hops and the response body. Fetch must not
+      // forward cookies, credentials or a redirect before we inspect its URL.
+      response = await fetch(target, {method: 'GET', redirect: 'manual', credentials: 'omit', signal, headers});
+      if (!metRedirectStatuses.has(response.status)) break;
+      await response.body?.cancel();
+      if (redirects >= metMaxRedirects) throw new ApiError('provider_unavailable', 503);
+      const next = metRedirect(response.headers.get('location'), target);
+      if (visited.has(next.href)) throw new ApiError('provider_unavailable', 503);
+      visited.add(next.href); target = next;
+    }
+    if (response.status === 203) console.warn(JSON.stringify({
+      event: 'weather_provider_deprecated', provider: 'met-no', status: 203,
+      message: 'MET Norway marked this forecast API version as deprecated; review the Locationforecast endpoint.',
+    }));
+    if (response.status === 304) return {data: null, expires: response.headers.get('expires'), lastModified};
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new ApiError(response.status === 429 ? 'provider_rate_limited' : 'provider_unavailable', 503);
+    }
+    const reader = response.body?.getReader(), chunks: Uint8Array[] = [];
+    let length = 0;
+    if (reader) try { while (true) {
+      const part = await reader.read(); if (part.done) break;
+      length += part.value.byteLength;
+      if (length > 2_000_000) { await reader.cancel(); throw new ApiError('invalid_provider_response', 502); }
+      chunks.push(part.value);
+    }} finally { reader.releaseLock(); }
+    let data: unknown;
+    try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ApiError('invalid_provider_response', 502); }
+    return {data, expires: response.headers.get('expires'), lastModified: response.headers.get('last-modified')};
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError('provider_unavailable', 503);
+  }
 }
 /** One serialized refresh per farm, with the farm opt-in checked again before persistence. */
 export async function refreshWeather(db: Pool, farmId: string, actorId?: string, automatic = false) {

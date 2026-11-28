@@ -4,6 +4,11 @@ An independent React/TypeScript client for the Smart Farmer HTTP API. It does no
 
 The [Forum](../../smart-farmer-backend/docs/forum.md) lets signed-in farmers deliberately share plain-text discussions and replies under a chosen display name. It includes topics/search, author edits and removal, reports and source-farm-owner moderation. Private records/media are not attached automatically, and Forum publication never joins the offline record queue. `npm run test:forum` runs its focused real-PostgreSQL/browser journeys; the ordinary browser suite includes those same checks.
 
+On connection loss, Forum clears loaded discussion/feed content and retains only
+the selected discussion ID in memory for a fresh authorized read on reconnect.
+Account, farm, role, filter and authentication changes, Back and removal clear
+that selection. Reconnection never publishes a draft or replays a forum write.
+
 ## Farm accounting
 
 Owners and managers open **More → Accounting**. First enter the business identity, supported default currency, invoice numbering and applicable tax rates. These values are supplied by the person setting up the farm; the app does not infer a legal identity, tax registration or tax rate from the farm display name.
