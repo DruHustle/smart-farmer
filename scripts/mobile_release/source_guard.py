@@ -118,24 +118,131 @@ def reviewed_privacy_inputs(config, root):
     return required, evidence
 
 
+def reviewed_privacy_profile(config, root, *, selected=False):
+    """Qualify the locked precompiled profile, never infer it from available files."""
+    profile = load_privacy_inputs()["profile"]
+    require(profile["id"] == "expo-filesystem-precompiled-58.0.13",
+            "Unsupported privacy aggregation profile needs source review")
+    for name in ("EXPO_USE_PRECOMPILED_MODULES", "RCT_USE_PREBUILT_RNCORE", "RCT_USE_RN_DEP"):
+        require(os.environ.get(name) in (None, "1"),
+                "Source or fallback privacy profile is not qualified: " + name)
+    for name in ("EXPO_PRECOMPILED_MODULES_PATH", "EXPO_PRECOMPILED_MODULES_BASE_URL", "EXPO_USE_SOURCE_MODULES"):
+        require(name not in os.environ, "Custom privacy build profile is not qualified: " + name)
+    require(os.environ.get("EXPO_PRECOMPILED_FLAVOR") in (None, "debug"),
+            "Custom initial precompiled flavor needs source review")
+
+    mobile = config["mobilePath"] + "/"
+
+    def pinned(name, expected):
+        path = regular_privacy_file(root, mobile + name)
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == expected,
+                "Precompiled privacy profile input differs from source review: " + name)
+
+    for name, expected in profile["configurationFiles"].items():
+        pinned(name, expected)
+    autolinking = profile["autolinking"]
+    package = autolinking["package"]
+    metadata = json.loads(regular_privacy_file(root, mobile + package + "/package.json").read_text())
+    locked = json.loads(regular_privacy_file(root, mobile + "package-lock.json").read_text())["packages"]
+    require(metadata.get("name") == autolinking["name"]
+            and metadata.get("version") == locked.get(package, {}).get("version") == autolinking["version"]
+            and locked.get(package, {}).get("integrity") == autolinking["integrity"],
+            "Precompiled autolinker identity needs renewed source review")
+    for name, expected in autolinking["files"].items():
+        pinned(package + "/" + name, expected)
+    for name, expected in profile["framework"]["archives"].items():
+        pinned(name, expected)
+    evidence = {"id": profile["id"], "configurationFiles": profile["configurationFiles"],
+                "autolinking": autolinking, "archives": profile["framework"]["archives"]}
+    if selected:
+        evidence["selectedPods"] = selected_privacy_profile(config, root, profile)
+    return profile, evidence
+
+
+def cocoa_lock_section(lines, heading, indentation):
+    """Read one exact ordinary CocoaPods lock section; reject ambiguous metadata."""
+    starts = [index for index, line in enumerate(lines) if line == heading]
+    require(len(starts) == 1, "Ambiguous or missing selected CocoaPods privacy profile")
+    result = []
+    for line in lines[starts[0] + 1:]:
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip(" ")) <= indentation:
+            break
+        result.append(line)
+    return result
+
+
+def selected_privacy_profile(config, root, profile):
+    """Bind actual resolved pod selection and extracted resources to the profile."""
+    mobile = config["mobilePath"] + "/"
+    lock = regular_privacy_file(root, mobile + "ios/Podfile.lock").read_bytes()
+    installed = regular_privacy_file(root, mobile + "ios/Pods/Manifest.lock").read_bytes()
+    require(lock == installed and 0 < len(lock) <= 2 * 1024 * 1024,
+            "Installed CocoaPods metadata does not match the selected lock")
+    lines = lock.decode("utf-8").splitlines()
+    require(all("\t" not in line and (not line or line.startswith(" ")
+                or re.fullmatch(r"[A-Z][A-Z ]*:(?: .*)?", line)) for line in lines),
+            "Unsupported CocoaPods lock serialization needs source review")
+    podfile = regular_privacy_file(root, mobile + "ios/Podfile").read_bytes()
+    checksums = [line for line in lines if line.startswith("PODFILE CHECKSUM:")]
+    require(checksums == ["PODFILE CHECKSUM: " + hashlib.sha1(podfile).hexdigest()],
+            "Selected CocoaPods profile does not match the reviewed Podfile")
+    framework = profile["framework"]
+    sources = cocoa_lock_section(lines, "EXTERNAL SOURCES:", 0)
+    source_headers = [line for line in sources if line.startswith("  ") and not line.startswith("   ")]
+    require(len(source_headers) == len(set(source_headers))
+            and all(re.fullmatch(r"  [A-Za-z0-9_.+-]+:", line) for line in source_headers),
+            "Ambiguous selected CocoaPods external sources")
+    selected = cocoa_lock_section(sources, "  " + framework["pod"] + ":", 2)
+    value = framework["podspec"]
+    require(len(selected) == 1 and selected[0] in ["    :podspec: " + quoting + value + quoting
+                                                  for quoting in ("", "'", '"')],
+            "FileSystem source or fallback pod is not qualified; require the selected precompiled podspec")
+    pods = cocoa_lock_section(lines, "PODS:", 0)
+    require(all(re.fullmatch(r"  - [A-Za-z0-9_./+-]+ \([^)]+\):?", line)
+                for line in pods if line.startswith("  - ")),
+            "Unsupported CocoaPods pod serialization needs source review")
+    versions = [line for line in pods if re.match(r"  - ExpoFileSystem(?: |/)", line)]
+    require(versions in (["  - ExpoFileSystem (58.0.13):"], ["  - ExpoFileSystem (58.0.13)"]),
+            "Selected FileSystem pod version is not qualified")
+    base = mobile + "ios/Pods/" + framework["pod"] + "/"
+    root_manifest = root / (base + "PrivacyInfo.xcprivacy")
+    require(not root_manifest.exists() and not root_manifest.is_symlink(),
+            "Unexpected source privacy resource in the precompiled pod")
+    for name, expected in framework["members"].items():
+        data = regular_privacy_file(root, base + name).read_bytes()
+        require(hashlib.sha256(data).hexdigest() == expected,
+                "Selected precompiled framework privacy metadata differs from source review: " + name)
+    return {"lockSha256": hashlib.sha256(lock).hexdigest(), "pod": framework["pod"],
+            "podspec": framework["podspec"], "frameworkMembers": framework["members"]}
+
+
+def validate_privacy_contents(original, prepared, required):
+    """Preserve app declarations while checking the already-proven profile's APIs."""
+    def unchanged(value):
+        return plistlib.dumps({key: item for key, item in value.items() if key != PRIVACY_APIS},
+                              fmt=plistlib.FMT_BINARY, sort_keys=True)
+    require(unchanged(original) == unchanged(prepared),
+            "CocoaPods may not change app privacy collection, tracking or other declarations")
+    expected = {kind: set(reasons) for kind, reasons in required.items()}
+    for kind, reasons in privacy_apis(original).items():
+        expected.setdefault(kind, set()).update(reasons)
+    require(privacy_apis(prepared) == expected,
+            "Prepared privacy API reasons must preserve existing declarations and equal the reviewed aggregation")
+    return sorted(expected)
+
+
 def validate_privacy_aggregation(config, root, expected, actual, path):
     before, after = expected["files"].get(path), actual["files"].get(path)
     require(before and after and before["mode"] == after["mode"] == "100644",
             "Privacy preparation may not delete, replace or change the manifest mode")
     original = privacy_plist(git(root, "show", expected["sourceSha"] + ":" + path))
     prepared = privacy_plist(regular_privacy_file(root, path).read_bytes())
-    # Preserve every non-API value and type, including bool versus int.
-    def unchanged(value):
-        return plistlib.dumps({key: item for key, item in value.items() if key != PRIVACY_APIS},
-                              fmt=plistlib.FMT_BINARY, sort_keys=True)
-    require(unchanged(original) == unchanged(prepared),
-            "CocoaPods may not change app privacy collection, tracking or other declarations")
-    required, inputs = reviewed_privacy_inputs(config, root)
-    for kind, reasons in privacy_apis(original).items():
-        required.setdefault(kind, set()).update(reasons)
-    require(privacy_apis(prepared) == required,
-            "Prepared privacy API reasons must preserve existing declarations and equal the reviewed aggregation")
-    return {"packages": inputs, "apiTypes": sorted(required)}
+    _, inputs = reviewed_privacy_inputs(config, root)
+    profile, proof = reviewed_privacy_profile(config, root, selected=True)
+    api_types = validate_privacy_contents(original, prepared, profile["appAPIs"])
+    return {"packages": inputs, "profile": proof, "apiTypes": api_types}
 
 
 def inspect_prepared_privacy(config, root):
@@ -201,6 +308,10 @@ def verify(config, work, root, *, stage=None, allowed=()):
     privacy_recorded = any("privacyAggregation" in transform for transform in expected.get("transforms", []))
     if privacy_recorded:
         reviewed_privacy_inputs(config, root)
+        _, profile = reviewed_privacy_profile(config, root, selected=True)
+        require(all(transform["privacyAggregation"].get("profile") == profile
+                    for transform in expected["transforms"] if "privacyAggregation" in transform),
+                "Selected CocoaPods privacy profile changed after preparation")
     actual = snapshot(config, root)
     require(expected.get("schema") == 1 and expected.get("sourceSha") == actual["sourceSha"]
             and set(expected.get("files", {})) == set(actual["files"]), "Prepared source identity changed")
@@ -256,6 +367,8 @@ if __name__ == "__main__":
         print(json.dumps(inspect_prepared_privacy(config, root), sort_keys=True))
     else:
         required, packages = reviewed_privacy_inputs(config, root)
+        profile, _ = reviewed_privacy_profile(config, root)
         print(json.dumps({"privacyPackages": len(packages),
                           "pinnedFiles": sum(len(package["inputs"]) for package in packages),
-                          "requiredAPIs": {kind: sorted(reasons) for kind, reasons in sorted(required.items())}}, sort_keys=True))
+                          "profile": profile["id"], "requiredAppAPIs": profile["appAPIs"],
+                          "sourceDependencyAPIs": {kind: sorted(reasons) for kind, reasons in sorted(required.items())}}, sort_keys=True))

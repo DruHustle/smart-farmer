@@ -16,6 +16,23 @@ import source_guard
 import upload
 
 
+def write_selected_pod_fixture(root, mobile, profile, members):
+    """Explicit lock/layout fixture; real macOS serialization is separately gated."""
+    ios = root / mobile / "ios"
+    podfile = (ios / "Podfile").read_bytes()
+    framework = profile["framework"]
+    lock = ("PODS:\n  - ExpoFileSystem (58.0.13):\n    - ExpoModulesCore\n\n"
+            "EXTERNAL SOURCES:\n  ExpoFileSystem:\n    :podspec: \"" + framework["podspec"] + "\"\n\n"
+            "PODFILE CHECKSUM: " + hashlib.sha1(podfile).hexdigest() + "\n\nCOCOAPODS: 1.16.2\n")
+    (ios / "Pods").mkdir(parents=True, exist_ok=True)
+    (ios / "Podfile.lock").write_text(lock)
+    (ios / "Pods/Manifest.lock").write_text(lock)
+    for name, data in members.items():
+        path = ios / "Pods" / framework["pod"] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
 class SourceGuardTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -131,7 +148,7 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
                                                           "NSPrivacyCollectedDataTypeLinked": True}],
                          source_guard.PRIVACY_APIS: [self.entry("FileTimestamp", ["ABCD.1"])]}
         self.path.write_bytes(plistlib.dumps(self.original))
-        (self.root / ".gitignore").write_text("mobile/node_modules/\n")
+        (self.root / ".gitignore").write_text("mobile/node_modules/\nmobile/ios/Pods/\nmobile/ios/Podfile.lock\n")
         (self.root / "mobile/App.ts").write_text("export const synthetic = true;\n")
         locked = {"packages": {"node_modules/react-native": {
             "version": self.rn_version,
@@ -172,6 +189,33 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
             "node_modules/expo-file-system": {"name": "expo-file-system", "version": "58.0.13",
                 "integrity": "sha512-synthetic-filesystem",
                 "files": {name: hashlib.sha256(data).hexdigest() for name, data in filesystem_inputs.items()}}}}
+        podfile = self.root / "mobile/ios/Podfile"
+        podfile.write_text("# synthetic reviewed precompiled Podfile\n")
+        autolinking = self.root / "mobile/node_modules/expo-modules-autolinking"
+        autolinking.mkdir()
+        (autolinking / "package.json").write_text(json.dumps({"name": "expo-modules-autolinking", "version": "58.0.17"}))
+        (autolinking / "selection.rb").write_bytes(b"# synthetic pinned selector\n")
+        locked["packages"]["node_modules/expo-modules-autolinking"] = {
+            "version": "58.0.17", "integrity": "sha512-synthetic-autolinker"}
+        (self.root / "mobile/package-lock.json").write_text(json.dumps(locked))
+        archive = self.filesystem / "precompiled.tar.gz"
+        archive.write_bytes(b"synthetic pinned tarball")
+        members = {"ExpoFileSystem.xcframework/Info.plist": b"synthetic pinned framework info",
+                   "ExpoFileSystem.xcframework/ios-arm64/ExpoFileSystem.framework/PrivacyInfo.xcprivacy":
+                       filesystem_inputs["ios/PrivacyInfo.xcprivacy"]}
+        self.profile = {"id": "expo-filesystem-precompiled-58.0.13",
+            "configurationFiles": {"ios/Podfile": hashlib.sha256(podfile.read_bytes()).hexdigest()},
+            "autolinking": {"package": "node_modules/expo-modules-autolinking", "name": "expo-modules-autolinking",
+                "version": "58.0.17", "integrity": "sha512-synthetic-autolinker",
+                "files": {"selection.rb": hashlib.sha256((autolinking / "selection.rb").read_bytes()).hexdigest()}},
+            "framework": {"pod": "ExpoFileSystem", "podspec": "../node_modules/expo-file-system/ios/ExpoFileSystem.podspec",
+                "archives": {"node_modules/expo-file-system/precompiled.tar.gz": hashlib.sha256(archive.read_bytes()).hexdigest()},
+                "members": {name: hashlib.sha256(data).hexdigest() for name, data in members.items()}},
+            "appAPIs": {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
+                        "NSPrivacyAccessedAPICategoryFileTimestamp": ["C617.1"],
+                        "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"]}}
+        contract["profile"] = self.profile
+        write_selected_pod_fixture(self.root, "mobile", self.profile, members)
         self.pins = patch.object(source_guard, "load_privacy_inputs", return_value=contract)
         self.pins.start()
         self.addCleanup(self.pins.stop)
@@ -183,8 +227,7 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         source_guard.initialize(self.config, self.work, self.root)
         self.prepared = copy.deepcopy(self.original)
         self.prepared[source_guard.PRIVACY_APIS] = [self.entry("UserDefaults", ["CA92.1"]),
-            self.entry("FileTimestamp", ["C617.1", "0A2A.1", "3B52.1", "ABCD.1"]),
-            self.entry("SystemBootTime", ["35F9.1"]), self.entry("DiskSpace", ["E174.1", "85F4.1"])]
+            self.entry("FileTimestamp", ["C617.1", "ABCD.1"]), self.entry("SystemBootTime", ["35F9.1"])]
 
     def tearDown(self):
         self.directory.cleanup()
@@ -203,7 +246,7 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         return source_guard.verify(self.config, self.work, self.root, stage=stage,
                                    allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
 
-    def test_full_reviewed_dependency_aggregation_preserves_existing_declarations_and_is_bound(self):
+    def test_selected_precompiled_aggregation_preserves_existing_declarations_and_is_bound(self):
         self.assertRegex(self.checkpoint(), r"^[a-f0-9]{64}$")
         record = json.loads((self.work / "source-state.json").read_text())
         transform = record["transforms"][-1]
@@ -211,6 +254,7 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         self.assertEqual(transform["paths"], [self.name])
         self.assertEqual(transform["privacyAggregation"]["packages"][0]["version"], self.rn_version)
         self.assertEqual(sum(len(package["inputs"]) for package in transform["privacyAggregation"]["packages"]), 5)
+        self.assertEqual(transform["privacyAggregation"]["profile"]["id"], self.profile["id"])
         source_guard.verify(self.config, self.work, self.root)
         changed = copy.deepcopy(self.prepared)
         changed[source_guard.PRIVACY_APIS][0]["NSPrivacyAccessedAPITypeReasons"] = ["CA92.2"]
@@ -236,7 +280,7 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
                      lambda value: value[source_guard.PRIVACY_APIS][1].update(NSPrivacyAccessedAPITypeReasons=["C617.1"]),
                      lambda value: value[source_guard.PRIVACY_APIS][1].update(NSPrivacyAccessedAPITypeReasons=["3B52.1"]),
                      lambda value: value[source_guard.PRIVACY_APIS][0].update(NSPrivacyAccessedAPITypeReasons=["CA92.2"]),
-                     lambda value: value[source_guard.PRIVACY_APIS][3].update(NSPrivacyAccessedAPITypeReasons=["E174.2"])]
+                     lambda value: value[source_guard.PRIVACY_APIS].append(self.entry("DiskSpace", ["E174.1"]))]
         for mutate in mutations:
             value = copy.deepcopy(self.prepared)
             mutate(value)
@@ -357,13 +401,60 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reviewed dependency"):
             source_guard.verify(self.config, self.work, self.root)
 
-    def test_react_native_only_output_is_rejected_and_complete_filesystem_union_passes(self):
+    def test_source_union_is_rejected_in_the_proven_precompiled_profile(self):
         value = copy.deepcopy(self.prepared)
-        value[source_guard.PRIVACY_APIS].pop()
-        value[source_guard.PRIVACY_APIS][1]["NSPrivacyAccessedAPITypeReasons"] = ["C617.1", "ABCD.1"]
+        value[source_guard.PRIVACY_APIS].append(self.entry("DiskSpace", ["E174.1", "85F4.1"]))
+        value[source_guard.PRIVACY_APIS][1]["NSPrivacyAccessedAPITypeReasons"] += ["0A2A.1", "3B52.1"]
         with self.assertRaisesRegex(ValueError, "reviewed aggregation"):
             self.checkpoint(value)
         self.checkpoint()
+
+    def test_source_fallback_and_environment_overrides_are_not_qualified(self):
+        overrides = {"EXPO_USE_PRECOMPILED_MODULES": "0", "RCT_USE_PREBUILT_RNCORE": "0",
+                     "RCT_USE_RN_DEP": "0", "EXPO_PRECOMPILED_MODULES_PATH": "/synthetic",
+                     "EXPO_PRECOMPILED_MODULES_BASE_URL": "https://synthetic.invalid",
+                     "EXPO_USE_SOURCE_MODULES": "1", "EXPO_PRECOMPILED_FLAVOR": "release"}
+        for name, value in overrides.items():
+            with self.subTest(name=name), patch.dict(os.environ, {name: value}), self.assertRaises(ValueError):
+                self.checkpoint()
+        self.checkpoint()
+
+    def test_profile_configuration_selector_and_tarball_are_pinned(self):
+        paths = [self.root / "mobile/ios/Podfile",
+                 self.root / "mobile/node_modules/expo-modules-autolinking/selection.rb",
+                 self.filesystem / "precompiled.tar.gz"]
+        for path in paths:
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed profile")
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "profile input"):
+                self.checkpoint()
+            path.write_bytes(original)
+        metadata = self.root / "mobile/node_modules/expo-modules-autolinking/package.json"
+        value = json.loads(metadata.read_text())
+        value["version"] = "58.0.18"
+        metadata.write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError, "autolinker identity"):
+            self.checkpoint()
+
+    def test_selected_lock_and_framework_remain_bound_after_preparation(self):
+        digest = self.checkpoint()
+        manifest = self.root / "mobile/ios/Pods/Manifest.lock"
+        lock = self.root / "mobile/ios/Podfile.lock"
+        original = lock.read_bytes()
+        lock.write_bytes(original.replace(b"COCOAPODS: 1.16.2", b"COCOAPODS: 1.16.3"))
+        manifest.write_bytes(lock.read_bytes())
+        with self.assertRaisesRegex(ValueError, "profile changed after preparation"):
+            source_guard.verify(self.config, self.work, self.root)
+        lock.write_bytes(original)
+        manifest.write_bytes(original)
+        member = next(iter(self.profile["framework"]["members"]))
+        path = self.root / "mobile/ios/Pods/ExpoFileSystem" / member
+        original = path.read_bytes()
+        path.write_bytes(original + b"changed")
+        with self.assertRaisesRegex(ValueError, "framework privacy metadata"):
+            source_guard.verify(self.config, self.work, self.root)
+        path.write_bytes(original)
+        self.assertEqual(source_guard.verify(self.config, self.work, self.root), digest)
 
     def test_unsigned_archive_inspects_actual_postpods_manifest_against_git(self):
         with self.assertRaisesRegex(ValueError, "reviewed aggregation"):
@@ -404,6 +495,96 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         (self.root / ".git/info/exclude").write_text(str(self.path.parent.relative_to(self.root)) + "\n")
         with self.assertRaisesRegex(ValueError, "symlinks"):
             source_guard.verify(self.config, self.work, self.root)
+
+
+class RetainedPrecompiledPrivacyTests(unittest.TestCase):
+    """Real archive/dependency bytes, with explicit synthetic lock serialization."""
+
+    def setUp(self):
+        self.fixtures = Path(__file__).with_name("fixtures") / "privacy"
+        self.provenance = json.loads((self.fixtures / "provenance.json").read_text())
+        for name, expected in self.provenance["files"].items():
+            self.assertEqual(hashlib.sha256((self.fixtures / name).read_bytes()).hexdigest(), expected)
+        self.original = source_guard.privacy_plist((self.fixtures / "app-original.xcprivacy").read_bytes())
+        self.prepared = source_guard.privacy_plist((self.fixtures / "app-precompiled.xcprivacy").read_bytes())
+        self.profile = source_guard.load_privacy_inputs()["profile"]
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.config = {"mobilePath": "mobile"}
+        (self.root / "mobile/ios").mkdir(parents=True)
+        # Selection parsing is tested independently from the pinned profile inputs.
+        (self.root / "mobile/ios/Podfile").write_bytes(b"# synthetic lock serialization fixture\n")
+        members = {name: (self.fixtures / ("framework-info.plist" if name.endswith("Info.plist")
+                                           else "filesystem.xcprivacy")).read_bytes()
+                   for name in self.profile["framework"]["members"]}
+        write_selected_pod_fixture(self.root, "mobile", self.profile, members)
+
+    def test_real_081_and_836_app_manifest_matches_only_the_proven_precompiled_profile(self):
+        self.assertEqual(self.provenance["app"]["manifestSha256"],
+                         "23decadbb267f1ab336f7e0ac14b8384568cc7c866a043c3ccc01eba2d7247f5")
+        proof = source_guard.selected_privacy_profile(self.config, self.root, self.profile)
+        self.assertEqual(proof["frameworkMembers"], self.profile["framework"]["members"])
+        self.assertEqual(source_guard.validate_privacy_contents(self.original, self.prepared, self.profile["appAPIs"]),
+                         sorted(self.profile["appAPIs"]))
+        filesystem = source_guard.privacy_plist((self.fixtures / "filesystem.xcprivacy").read_bytes())
+        self.assertIn("NSPrivacyAccessedAPICategoryDiskSpace", source_guard.privacy_apis(filesystem))
+        self.assertNotIn("NSPrivacyAccessedAPICategoryDiskSpace", source_guard.privacy_apis(self.prepared))
+
+    def test_real_app_wrong_missing_or_extra_reasons_are_rejected(self):
+        mutations = [lambda value: value[source_guard.PRIVACY_APIS].pop(),
+                     lambda value: value[source_guard.PRIVACY_APIS][0].update(NSPrivacyAccessedAPITypeReasons=["CA92.2"]),
+                     lambda value: value[source_guard.PRIVACY_APIS].extend(
+                         source_guard.privacy_plist((self.fixtures / "filesystem.xcprivacy").read_bytes())[source_guard.PRIVACY_APIS])]
+        for mutate in mutations:
+            value = copy.deepcopy(self.prepared)
+            mutate(value)
+            with self.subTest(mutation=mutate), self.assertRaises(ValueError):
+                source_guard.validate_privacy_contents(self.original, value, self.profile["appAPIs"])
+
+    def test_real_app_tracking_collection_and_types_remain_unchanged(self):
+        for key, value in [("NSPrivacyTracking", True), ("NSPrivacyTracking", 0),
+                           ("NSPrivacyCollectedDataTypes", []), ("NSPrivacyTrackingDomains", ["synthetic.invalid"])]:
+            changed = plistlib.loads(plistlib.dumps(self.prepared))
+            changed[key] = value
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "privacy collection"):
+                source_guard.validate_privacy_contents(self.original, changed, self.profile["appAPIs"])
+
+    def test_source_fallback_stale_or_ambiguous_selection_is_rejected(self):
+        lock = self.root / "mobile/ios/Podfile.lock"
+        installed = self.root / "mobile/ios/Pods/Manifest.lock"
+        original = lock.read_text()
+        mutations = [lambda text: text.replace(":podspec:", ":path:"),
+                     lambda text: text.replace("58.0.13", "58.0.14"),
+                     lambda text: text.replace("PODFILE CHECKSUM: ", "PODFILE CHECKSUM: 0"),
+                     lambda text: text.replace("  ExpoFileSystem:\n", "  ExpoFileSystem:\n    :path: stale\n"),
+                     lambda text: text.replace("PODFILE CHECKSUM:", "  'ExpoFileSystem':\n    :path: stale\n\nPODFILE CHECKSUM:"),
+                     lambda text: text + "\nEXTERNAL SOURCES:\n  ExpoFileSystem:\n    :path: stale\n"]
+        for mutate in mutations:
+            lock.write_text(mutate(original))
+            installed.write_bytes(lock.read_bytes())
+            with self.subTest(mutation=mutate), self.assertRaises(ValueError):
+                source_guard.selected_privacy_profile(self.config, self.root, self.profile)
+        lock.write_text(original)
+        with self.assertRaisesRegex(ValueError, "selected lock"):
+            source_guard.selected_privacy_profile(self.config, self.root, self.profile)
+
+    def test_actual_framework_resources_cannot_change_or_gain_a_root_source_manifest(self):
+        base = self.root / "mobile/ios/Pods/ExpoFileSystem"
+        for name in self.profile["framework"]["members"]:
+            path = base / name
+            original = path.read_bytes()
+            path.write_bytes(original + b"changed")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "framework privacy metadata"):
+                source_guard.selected_privacy_profile(self.config, self.root, self.profile)
+            path.write_bytes(original)
+            path.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "non-executable"):
+                source_guard.selected_privacy_profile(self.config, self.root, self.profile)
+            path.chmod(0o644)
+        (base / "PrivacyInfo.xcprivacy").write_bytes((self.fixtures / "filesystem.xcprivacy").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Unexpected source privacy"):
+            source_guard.selected_privacy_profile(self.config, self.root, self.profile)
 
 
 class PackagedPayloadTests(unittest.TestCase):

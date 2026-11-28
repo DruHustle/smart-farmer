@@ -29,7 +29,7 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: more-finance
 - scrollUntilVisible:
-    centerElement: true
+    centerElement: false
     element:
       id: finance-tabs
     direction: UP

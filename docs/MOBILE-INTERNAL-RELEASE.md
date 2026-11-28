@@ -48,7 +48,7 @@ upload. The signed receipt binds the prepared-source snapshot digest as well as
 the artifact digest; the previous unconditional dirty-tree exception is absent.
 
 At the CocoaPods checkpoint, Farmer's tracked app privacy manifest may gain only
-the exact required API union from its reviewed installed dependencies, while
+the exact required APIs of its proven, reviewed build profile, while
 preserving existing app reasons and every collection, tracking and other field.
 The source-state digest binds the resulting file. No new app privacy declaration
 or store label is introduced by this build transformation.
@@ -58,11 +58,20 @@ integrities plus SHA-256 hashes of the aggregation helper, contributing manifest
 and their resource-bundle podspecs. The complete locked set is React Native 0.88.1,
 Expo Application 58.1.2, Constants 58.0.15, FileSystem 58.0.13,
 Notifications 58.1.8 and System UI 58.0.7: 23 pinned files across six packages.
+That complete source inventory is retained independently of where CocoaPods
+places each declaration. The current profile additionally pins the app package,
+Podfile and properties, Expo's 58.0.17 selection/patching code, and both locked
+FileSystem precompiled archives. Configuration or environment overrides that
+select source, fallback or custom precompiled inputs require a new review.
 Credential-free quality checks validate the actual installed inputs after `npm ci`;
 the CocoaPods checkpoint checks them again and records the input hashes.
-Every later source verification rechecks the pinned dependency inputs before
-build/sign/upload steps, so a changed ignored Pod privacy resource cannot retain
-the same valid prepared-source receipt.
+The selected `ExpoFileSystem` external source must be its exact `:podspec` entry,
+with matching generated `Podfile.lock` and `Pods/Manifest.lock`, a current Podfile
+checksum, and the expected installed XCFramework metadata and privacy resources.
+Its source fallback uses `:path` and is refused. Framework files alone do not prove
+selection. Every later source verification rechecks these inputs and the recorded
+selection before build/sign/upload, so changed ignored Pod resources or resolved
+metadata cannot retain the same valid prepared-source receipt.
 The existing credential-free `iOS device archive` job also calls
 `source_guard.py --prepared-manifest` immediately after its real `pod install`,
 compares the output with the committed app declarations, and retains sanitized
@@ -70,15 +79,23 @@ manifest/input hashes alongside the unsigned archive. Dependency fixture tests
 and Linux input checks do not establish that this macOS step has passed; inspect
 the exact workflow result before claiming real CocoaPods qualification.
 
-| Required API category | Exact dependency reason union |
-| --- | --- |
-| FileTimestamp | `0A2A.1`, `3B52.1`, `C617.1` |
-| DiskSpace | `85F4.1`, `E174.1` |
-| SystemBootTime | `35F9.1` |
-| UserDefaults | `CA92.1` |
+| Required API category | Current app aggregate | FileSystem framework bundle |
+| --- | --- | --- |
+| FileTimestamp | `C617.1` | `0A2A.1`, `3B52.1` |
+| DiskSpace | — | `85F4.1`, `E174.1` |
+| SystemBootTime | `35F9.1` | — |
+| UserDefaults | `CA92.1` | — |
 
-Expo FileSystem contributes timestamp and disk-space reasons in addition to
-React Native core. A core-only contract rejects the real CocoaPods aggregate.
+Both independently retained `08194e2` and `8364db0` iPhone archives contain the
+three-category app aggregate above and a separate FileSystem privacy bundle
+inside its precompiled framework. React Native scans resolved resource-bundle
+files, not every manifest nested inside vendored frameworks. The current
+precompiled FileSystem tarballs have no root manifest matching the source
+podspec's resource-bundle glob. Requiring the full source-manifest union in the
+app would therefore reject this legitimate output. The gate accepts only the
+aggregate matching the proven current profile; it does not accept either union
+based on whichever manifest happens to exist. Exact retained app and dependency
+bytes are included as regression fixtures with their provenance and hashes.
 Missing or extra reasons, changed input files, another dependency version,
 symlinks (including parent directories), executable files and duplicate plist
 keys fail closed. Dependency or app privacy changes require a reviewed contract

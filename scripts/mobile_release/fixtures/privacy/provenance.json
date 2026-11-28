@@ -1,0 +1,30 @@
+{
+  "app": {
+    "source": "GitHub Actions iOS device archive run46166133790; identical app manifest independently retained from run46162739246 (8364db0).",
+    "sourceSha": "08194e2008ea771fa4932ea8b8d608f0562fad17",
+    "outerArchiveSha256": "2eb0b32fe3bf680b3bac53860d18348b36266674672808d986783f900e96f7ba",
+    "innerArchiveSha256": "b1984651512b35b3311d63701913c63e4841b328e42c5eb0a9dbf9d87b7c54a1",
+    "manifestSha256": "23decadbb267f1ab336f7e0ac14b8384568cc7c866a043c3ccc01eba2d7247f5",
+    "purpose": "Exact retained app bytes, not a reconstructed aggregation.",
+    "sourceUrls": [
+      "https://github.com/DruHustle/smart-farmer/actions/runs/46166133790",
+      "https://github.com/DruHustle/smart-farmer/actions/runs/46162739246"
+    ]
+  },
+  "filesystem": {
+    "package": "expo-file-system",
+    "version": "58.0.13",
+    "manifestSha256": "33b0e074f273f588a64ba5632909c6a8cf1f16db8e4cd84c6978bd222dfd65bd",
+    "frameworkMembers": {
+      "ExpoFileSystem.xcframework/Info.plist": "adb6cfb92e6fe9f643a4b99c7d8a5758afa68d31f351a39c420a763fe787c41c",
+      "ExpoFileSystem.xcframework/ios-arm64/ExpoFileSystem.framework/expo-file-system_ExpoFileSystem.bundle/PrivacyInfo.xcprivacy": "33b0e074f273f588a64ba5632909c6a8cf1f16db8e4cd84c6978bd222dfd65bd",
+      "ExpoFileSystem.xcframework/ios-arm64_x86_64-simulator/ExpoFileSystem.framework/expo-file-system_ExpoFileSystem.bundle/PrivacyInfo.xcprivacy": "33b0e074f273f588a64ba5632909c6a8cf1f16db8e4cd84c6978bd222dfd65bd"
+    }
+  },
+  "files": {
+    "app-original.xcprivacy": "805dcef927108720b65ab5ed673050d97e6b4f39b50dab8fd8c56b60684cd94b",
+    "app-precompiled.xcprivacy": "23decadbb267f1ab336f7e0ac14b8384568cc7c866a043c3ccc01eba2d7247f5",
+    "filesystem.xcprivacy": "33b0e074f273f588a64ba5632909c6a8cf1f16db8e4cd84c6978bd222dfd65bd",
+    "framework-info.plist": "adb6cfb92e6fe9f643a4b99c7d8a5758afa68d31f351a39c420a763fe787c41c"
+  }
+}
