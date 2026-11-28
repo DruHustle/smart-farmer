@@ -157,7 +157,8 @@ final class PortalColdTests: XCTestCase {
         try? data.write(to: destination, options: .atomic)
     }
 
-    @MainActor private func awaitBrowser(captureFailure: Bool = true, _ ready: @escaping () -> Bool) -> Bool {
+    @MainActor private func awaitBrowser(captureFailure: Bool = true, purpose: RenderPurpose = .controls,
+                                         _ ready: @escaping () -> Bool) -> Bool {
         var lastConsentTap: Date?
         var retriedConsent = false
         let visible = waitFor({
@@ -177,7 +178,7 @@ final class PortalColdTests: XCTestCase {
             }
             // When SpringBoard cannot publish the control, use the observed
             // frame (or an actual browser surface) instead of guessing a tap.
-            let screen = self.renderedScreen()
+            let screen = self.renderedScreen(purpose: purpose)
             var consent: BrowserAction?
             // Prefer the actual verified operating-system Continue control.
             // A compositor frame can describe a real consent prompt while a
@@ -388,6 +389,7 @@ final class PortalColdTests: XCTestCase {
         let rows: [(text: String, box: CGRect)]
         let display: CGRect
         let owners: [XCUIApplication]
+        let coldFormReady: Bool
 
         var words: Set<String> { Set(rows.map { $0.text }) }
         let titleBottom: CGFloat?
@@ -431,6 +433,8 @@ final class PortalColdTests: XCTestCase {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
     }
 
+    private enum RenderPurpose: String, Decodable { case controls, coldForm = "cold-form" }
+
     private struct ControlResponse: Decodable {
         struct Screen: Decodable {
             struct Row: Decodable {
@@ -441,12 +445,19 @@ final class PortalColdTests: XCTestCase {
             let height: Int
             let titleBottom: CGFloat?
             let rows: [Row]
+            let coldFormReady: Bool
         }
         let id: String
+        let purpose: RenderPurpose
         let screen: Screen?
     }
 
-    @MainActor private func renderedScreen() -> RenderedScreen? {
+    @MainActor private func renderedScreen(purpose: RenderPurpose = .controls) -> RenderedScreen? {
+        if purpose == .coldForm {
+            guard currentCheckpoint == .consent,
+                  ["member", "admin"].contains(ProcessInfo.processInfo.environment["FARMER_ROLE"] ?? "")
+            else { return nil }
+        }
         guard let session = ProcessInfo.processInfo.environment["FARMER_OCR_SESSION"],
               let uuid = UUID(uuidString: session) else { return nil }
         guard let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
@@ -466,7 +477,8 @@ final class PortalColdTests: XCTestCase {
                                                      attributes: [.posixPermissions: 0o700])
             try png.write(to: frame, options: .atomic)
             renderObserved(.frameWritten)
-            try request.write(to: directory.appendingPathComponent("request"), atomically: true, encoding: .utf8)
+            let observation = purpose == .coldForm ? "cold-form " + request : request
+            try observation.write(to: directory.appendingPathComponent("request"), atomically: true, encoding: .utf8)
             // xcodebuild output stays private on the Mac. The observer validates
             // this directory inside the booted device; published receipts exclude it.
             print("FARMER_PRIVATE_OCR_DIRECTORY " + directory.path)
@@ -475,7 +487,7 @@ final class PortalColdTests: XCTestCase {
         let received = waitFor({
             guard let data = try? Data(contentsOf: directory.appendingPathComponent("response.json")),
                   let response = try? JSONDecoder().decode(ControlResponse.self, from: data),
-                  response.id == request else { return false }
+                  response.id == request, response.purpose == purpose else { return false }
             screen = response.screen
             return true
         }, seconds: 45)
@@ -518,7 +530,25 @@ final class PortalColdTests: XCTestCase {
                   box[1] + box[3] <= 1.000001 else { return nil }
             return (row.text, CGRect(x: box[0], y: box[1], width: box[2], height: box[3]))
         }
-        return RenderedScreen(rows: rows, display: display, owners: owners, titleBottom: screen.titleBottom)
+        return RenderedScreen(rows: rows, display: display, owners: owners,
+                              coldFormReady: purpose == .coldForm && screen.coldFormReady && rows.count == screen.rows.count,
+                              titleBottom: screen.titleBottom)
+    }
+
+    @MainActor private func renderedColdFormReady() -> Bool {
+        guard currentCheckpoint == .consent,
+              ["member", "admin"].contains(ProcessInfo.processInfo.environment["FARMER_ROLE"] ?? ""),
+              let screen = renderedScreen(purpose: .coldForm), screen.coldFormReady,
+              screen.unique("Sign in to Onesa") != nil, screen.unique("Email address") != nil,
+              screen.unique("Remember this browser") != nil else { return false }
+        // The observer proves ordered public form geometry on this exact frame.
+        // Recheck its landmark points against the live owners; readiness never taps.
+        let landmarks: Set<String> = ["Sign in to Onesa", "Email address", "Password",
+                                      "Remember this browser", "Email and password"]
+        let controls = screen.rows.filter { landmarks.contains($0.text) }
+        return controls.contains(where: { $0.text == "Password" }) && controls.allSatisfy {
+            screen.point(at: CGPoint(x: $0.box.midX, y: $0.box.midY)) != nil
+        }
     }
 
     // Embedded WebKit can render the issuer without publishing its DOM nodes
@@ -802,9 +832,9 @@ final class PortalColdTests: XCTestCase {
         try startOnesaSignIn()
         checkpoint(.consent)
         var surface: XCUIElement?
-        let visible = awaitBrowser {
+        let visible = awaitBrowser(purpose: .coldForm) {
             surface = self.portalWeb() ?? self.embeddedIssuer()
-            return surface != nil || self.renderedFormAction("Cancel sign-in") != nil
+            return surface != nil || self.renderedColdFormReady()
         }
         try XCTUnwrap(visible ? true : nil, "System browser owns the issuer form")
         let email = try XCTUnwrap(env["FARMER_EMAIL"], "Synthetic email exists")
