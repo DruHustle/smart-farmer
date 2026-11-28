@@ -6,6 +6,7 @@ import {createApi} from './api';
 import {PendingOnesaTransactions, type PendingOnesa} from './onesa-callback';
 import type {Language,Session} from './types';
 import {accountManagementUrl} from './account-origin';
+import {accountLanguage} from './language';
 
 export type OnesaConfig = {audience?: string; nativeClientId?:string; issuer:string;clientId:string;callback:string};
 const pendingKey = 'smart-farmer.onesa-pending.v1';
@@ -29,7 +30,7 @@ export async function openOnesa(origin:string, config:OnesaConfig, language:Lang
   const challenge=digest.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   const params = new URLSearchParams({response_type:'code',scope:config.audience ? 'openid profile email' : 'openid email profile onesa', ...(config.audience && {audience:config.audience}),client_id:config.nativeClientId ?? config.clientId,
     redirect_uri:config.callback,code_challenge_method:'S256',code_challenge:challenge,state,nonce});
-  const pending:PendingOnesa={state,verifier,nonce:config.audience ? nonce : undefined,issuer:config.issuer,origin,language,expires:Date.now()+300_000};
+  const pending:PendingOnesa={state,verifier,nonce:config.audience ? nonce : undefined,issuer:config.issuer,origin,language:accountLanguage(language),expires:Date.now()+300_000};
   await transactions.save(pending);
   try {
     const response = await openAuthSessionAsync(target.href + '?' + params, 'smartfarmer://onesa/callback');

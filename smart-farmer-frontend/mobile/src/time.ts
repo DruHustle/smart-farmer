@@ -1,3 +1,5 @@
+import type { Language } from './types';
+
 function localParts(instant: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -27,7 +29,7 @@ export function farmTimeToIso(value: string, timeZone: string): string {
   return new Date(candidate).toISOString();
 }
 
-export function formatFarmTime(instant: string, timeZone: string, language: 'sn' | 'nd'): string {
+export function formatFarmTime(instant: string, timeZone: string, language: Language): string {
   const date = new Date(instant);
   if (!Number.isFinite(date.valueOf())) return '—';
   // Numeric farm dates avoid an English month-name fallback on devices without sn/nd ICU data.

@@ -10,7 +10,7 @@ appId: eu.onesa.smartfarmer
       true: ${FLOW_STATE === 'cancel'}
     commands:
       - extendedWaitUntil:
-          visible: '^(Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.])$'
+          visible: '^(Onesa did not grant access to Smart Farmer[.]|Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.])$'
           timeout: 30000
       - assertVisible: {id: auth-onesa}
       - assertNotVisible: {id: tab-forum}
@@ -33,6 +33,9 @@ appId: eu.onesa.smartfarmer
           visible: {id: tab-forum}
           timeout: 45000
       - assertVisible: ${FARM_NAME}
+      - assertVisible: {id: tab-today, text: '^Today$'}
+      - assertVisible: {id: tab-record, text: '^Record$'}
+      - assertVisible: {id: tab-forum, text: '^Forum$'}
       - runFlow: ../forum-open.yaml
       - scrollUntilVisible:
           element:
@@ -47,6 +50,9 @@ appId: eu.onesa.smartfarmer
           visible: {id: tab-forum, selected: true}
           timeout: 45000
       - assertVisible: {id: tab-forum, selected: true}
+      - assertVisible: {id: tab-today, text: '^Today$'}
+      - assertVisible: {id: tab-record, text: '^Record$'}
+      - assertVisible: {id: tab-forum, text: '^Forum$'}
       # Preserve the protected return assertion before any navigation. On a
       # compact display, the localized audience notice pushes forum-new below
       # the viewport; scroll the already-selected forum to inspect its content.

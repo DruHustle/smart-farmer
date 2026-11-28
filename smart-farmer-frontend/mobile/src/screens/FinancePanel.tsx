@@ -4,6 +4,7 @@ import { c, dateField, Facts, farmPath, Form, numericField, options, projectOpti
 import { allPages, object, rows, string, type FormField, type Row } from '../product';
 import { sharePrivateReport } from '../exports';
 import { textFor } from '../i18n';
+import { accountLanguage } from '../language';
 import { farmNow } from '../time';
 import { stockUnits, type Language, type Project, type Stock } from '../types';
 import { Button, Card, Choice, Notice, Sheet, styles } from '../ui';
@@ -17,7 +18,7 @@ export function FinancePanel({ work, language, project, onNativePrompt, initialI
   const [tab, setTab] = useState(initialInvoiceId ? 'accounting' : 'reports'); const t = textFor(language); const timezone = work.snapshot?.farm.timezone || 'Africa/Harare';
   const [accountingInvoiceId, setAccountingInvoiceId] = useState<string | undefined>(initialInvoiceId);
   const [filters, setFilters] = useState<Row>({ period: 'season' });
-  const query = new URLSearchParams({ language, ...Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, string(value)])), ...(project ? { projectId: project.id } : {}) }).toString();
+  const query = new URLSearchParams({ language: accountLanguage(language, work.session.language), ...Object.fromEntries(Object.entries(filters).map(([key, value]) => [key, string(value)])), ...(project ? { projectId: project.id } : {}) }).toString();
   const report = usePanel(work, `summary:${query}`, () => work.api.request<Row>(farmPath(work, `/reports/summary?${query}`)));
   const data = usePanel(work, `finance:${project?.id || 'all'}`, async () => {
     const [expenses, budgets, opening, ledger] = await Promise.all([allPages<Row>(work.api, farmPath(work, '/expenses')), project ? allPages<Row>(work.api, farmPath(work, `/projects/${project.id}/budgets`)) : Promise.resolve([]), project ? allPages<Row>(work.api, farmPath(work, `/projects/${project.id}/opening-balances`)) : Promise.resolve([]), project ? allPages<Row>(work.api, farmPath(work, `/projects/${project.id}/ledger`)) : Promise.resolve([])]);

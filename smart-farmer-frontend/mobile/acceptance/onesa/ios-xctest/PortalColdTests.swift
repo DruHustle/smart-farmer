@@ -109,6 +109,7 @@ final class PortalColdTests: XCTestCase {
             return false
         }, seconds: 60)
         let button = try XCTUnwrap(ready ? start : nil, "Installed release Farmer offers Onesa sign-in")
+        XCTAssertEqual(button.label, "Sign in with Onesa", "English UI survives startup and reauthentication")
         checkpoint(.signInControl)
         button.tap()
     }
@@ -395,7 +396,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, ambiguousAction, outsideOwner, actionReady }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -486,6 +487,11 @@ final class PortalColdTests: XCTestCase {
     @MainActor private func renderedAction(labels: Set<String>, landmarks: Set<String>,
                                           onPasswordSheet: ((XCUICoordinate) -> Void)? = nil) -> BrowserAction? {
         guard let screen = renderedScreen() else { return nil }
+        return renderedAction(in: screen, labels: labels, landmarks: landmarks, onPasswordSheet: onPasswordSheet)
+    }
+
+    @MainActor private func renderedAction(in screen: RenderedScreen, labels: Set<String>, landmarks: Set<String>,
+                                           onPasswordSheet: ((XCUICoordinate) -> Void)? = nil) -> BrowserAction? {
         if screen.words.contains("Save Password?"), screen.words.contains("Save") {
             if let decline = screen.unique("Not Now"),
                let point = screen.point(at: CGPoint(x: decline.midX, y: decline.midY)) {
@@ -570,22 +576,25 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
+    @MainActor private func tapVisiblePasswordDecline(in owner: XCUIApplication) -> Bool {
+        let notice = owner.staticTexts["Securely store your password so it’s filled automatically the next time you need it."].firstMatch
+        let decline = owner.buttons["Not Now"].firstMatch
+        guard app.state == .runningForeground, notice.exists, decline.exists, decline.isEnabled else { return false }
+        let screen = app.frame
+        let frame = decline.frame
+        // Apple's remote AutoFill alert can report a hittable button with an
+        // invalid activation point. Touch the exact control's live frame.
+        guard !frame.isEmpty, frame.intersection(screen) == frame,
+              notice.frame.intersects(screen) else { return false }
+        let point = CGVector(dx: frame.midX - screen.minX, dy: frame.midY - screen.minY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+        return true
+    }
+
     @MainActor private func returnLink(checkPasswordSheet: Bool = true) -> XCUIElement? {
         let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
         for owner in browserOwners + [springboard] {
-            let notice = owner.staticTexts["Securely store your password so it’s filled automatically the next time you need it."].firstMatch
-            let notNow = owner.buttons["Not Now"].firstMatch
-            if checkPasswordSheet && app.state == .runningForeground && notice.exists && notNow.exists && notNow.isEnabled {
-                let frame = notNow.frame
-                // Apple's remote AutoFill alert can report a hittable button
-                // with an invalid activation point. Use the exact identified
-                // button's live, fully visible frame in the foreground app.
-                if !frame.isEmpty && frame.intersection(app.frame) == frame && notice.frame.intersects(app.frame) {
-                    let point = CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY)
-                    app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
-                    return nil
-                }
-            }
+            if checkPasswordSheet && tapVisiblePasswordDecline(in: owner) { return nil }
             // SafariViewService can expose the real callback link beneath a
             // secondary web view or directly in its embedded accessibility
             // hierarchy. Requiring the first web view to own it produced a
@@ -627,13 +636,27 @@ final class PortalColdTests: XCTestCase {
         try XCTUnwrap(found ? action : nil, "Real browser return link").tap()
     }
 
-    @MainActor private func rememberedAccount(_ email: String) -> BrowserAction? {
+    @MainActor private func rememberedSessionActions(_ email: String) -> (callback: BrowserAction?, account: BrowserAction?) {
+        if let link = returnLink() { return (.element(link), nil) }
         for owner in browserOwners {
             let button = owner.buttons["Continue as " + email].firstMatch
-            if button.exists && button.isEnabled && button.isHittable { return .element(button) }
+            if button.exists && button.isEnabled && button.isHittable { return (nil, .element(button)) }
         }
-        // The observer only emits this label for the full expected account button.
-        return renderedAction(labels: ["rememberedAccount"], landmarks: ["Sign in to Onesa"])
+        // The issuer can redirect between observations. Evaluate both permitted
+        // outcomes against one fresh frame: a callback captured by a second
+        // account-only observation must not be discarded as the wrong page.
+        // Each OCR observation has its own bound; keep one observation per poll.
+        guard let screen = renderedScreen() else { return (nil, nil) }
+        let callbackLabels: Set<String> = ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"]
+        if screen.hasLoopbackChrome, screen.words.contains("Smart Farmer"),
+           !screen.words.isDisjoint(with: callbackLabels) { renderObserved(.callbackPage) }
+        if let callback = renderedAction(in: screen, labels: callbackLabels, landmarks: ["Smart Farmer"]) {
+            return (callback, nil)
+        }
+        // The observer emits this fixed label only for the full expected account button.
+        if screen.hasLoopbackChrome, screen.words.contains("Sign in to Onesa"),
+           screen.words.contains("rememberedAccount") { renderObserved(.rememberedAccountPage) }
+        return (nil, renderedAction(in: screen, labels: ["rememberedAccount"], landmarks: ["Sign in to Onesa"]))
     }
 
     @MainActor private func portalCancel() -> BrowserAction? {
@@ -687,6 +710,7 @@ final class PortalColdTests: XCTestCase {
         // browser link. Merely observing an HTTP 200 is not sufficient.
         try returnToFarmer(afterCancellation: true)
         let denied = NSPredicate(format: "label IN %@", [
+            "Onesa did not grant access to Smart Farmer.",
             "Onesa haina kupa mvumo yekupinda muSmart Farmer.",
             "I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer."
         ])
@@ -794,6 +818,7 @@ final class PortalColdTests: XCTestCase {
         // a still-mounting tab on the slowest clean macOS simulator.
         XCTAssertTrue(waitFor({ farm.exists }, seconds: 90), "Joined farm becomes visible")
         XCTAssertTrue(waitFor({ forum.exists && forum.isHittable }, seconds: 45), "Forum becomes actionable")
+        assertEnglishWorkspace()
         checkpoint(.forumTab)
         forum.tap()
         checkpoint(.forumScreen)
@@ -801,6 +826,13 @@ final class PortalColdTests: XCTestCase {
         XCTAssertTrue(newDiscussion.waitForExistence(timeout: 30), "Forum opened")
         try assertSeededDiscussion()
         checkpoint(.completed)
+    }
+
+    @MainActor private func assertEnglishWorkspace() {
+        for (identifier, title) in [("tab-today", "Today"), ("tab-farm", "Farm"), ("tab-record", "Record"), ("tab-forum", "Forum"), ("tab-more", "More")] {
+            XCTAssertEqual(app.descendants(matching: .any)[identifier].firstMatch.label, title,
+                           "English workspace labels survive sign-in and a persisted-session restart")
+        }
     }
 
     @MainActor private func assertSeededDiscussion() throws {
@@ -828,8 +860,9 @@ final class PortalColdTests: XCTestCase {
         // A remembered browser may return immediately or ask which account to
         // continue as. Neither path enters credentials or joins a farm again.
         let ready = awaitBrowser(captureFailure: false) {
-            callback = self.callbackAction()
-            if callback == nil { account = self.rememberedAccount(email) }
+            let actions = self.rememberedSessionActions(email)
+            callback = actions.callback
+            account = actions.account
             return callback != nil || account != nil
         }
         try XCTUnwrap(ready ? true : nil, "Issuer restored the existing browser session")
@@ -848,6 +881,7 @@ final class PortalColdTests: XCTestCase {
             self.app.state == .runningForeground && forum.exists && forum.isSelected &&
                 composer.exists && farm.exists
         }), "Same farm and previously selected Forum restored after reauthentication")
+        assertEnglishWorkspace()
         try assertSeededDiscussion()
         checkpoint(.completed)
     }
@@ -860,13 +894,20 @@ final class PortalColdTests: XCTestCase {
         let record = app.descendants(matching: .any)["tab-record"].firstMatch
         for owner in [springboard, app] {
             let title = owner.staticTexts["Save Password?"].firstMatch
+            guard title.exists else { continue }
             let decline = owner.buttons["Not Now"].firstMatch
-            if title.exists && decline.exists && decline.isEnabled && decline.isHittable {
+            if !tapVisiblePasswordDecline(in: owner) {
+                // The app can be behind a SpringBoard-owned alert. Use the
+                // native control when there is no verified foreground frame.
+                guard decline.exists, decline.isEnabled, decline.isHittable else { continue }
                 decline.tap()
-                XCTAssertTrue(title.waitForNonExistence(timeout: 15),
-                              "The observed Apple system password dialog must close")
-                break
             }
+            if !title.waitForNonExistence(timeout: 6), title.exists {
+                _ = tapVisiblePasswordDecline(in: owner)
+            }
+            XCTAssertTrue(title.waitForNonExistence(timeout: 15),
+                          "The observed Apple system password dialog must close")
+            break
         }
         // Starting a separate XCTest runner can itself put Farmer in the
         // background or dismiss the transient OS sheet. Restore only the

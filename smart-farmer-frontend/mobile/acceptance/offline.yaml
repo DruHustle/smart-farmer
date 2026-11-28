@@ -78,4 +78,7 @@ appId: eu.onesa.smartfarmer
     timeout: 60000
 - assertVisible:
     id: device-unlock
+- assertVisible:
+    id: device-reauthenticate
+    text: '^Pinda zvakare paindaneti$'
 - takeScreenshot: restart-keeps-private-workspace-locked

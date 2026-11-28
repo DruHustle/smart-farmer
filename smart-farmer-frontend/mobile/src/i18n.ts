@@ -1,5 +1,6 @@
 import type { Language } from './types';
 import { completionText } from './completion-i18n';
+import { coreEnglish } from './english';
 
 const sn = {
   forum: 'Dare', forum_already_reported: 'Watotumira chichemo chemashoko aya.', forum_content_removed: 'Mashoko aya akabviswa. Vandudza dare.',
@@ -189,8 +190,9 @@ const nd: Record<keyof typeof sn, string> = {
   rate_limited: 'Linda kancane uphinde uzame.', request_failed: 'Kwehlulekile. Khangela okufakileyo kumbe ukuxhumana.',
 };
 
-export const catalogues = { sn, nd };
 export type TextKey = keyof typeof sn;
+const en: Record<TextKey, string> = coreEnglish;
+export const catalogues = { en, sn, nd };
 export function textFor(language: Language) { return catalogues[language]; }
 export function label(language: Language, value: string): string {
   const aliases: Record<string, string> = { planting_date: 'plantingDate', area_ha: 'area', as_of_date: 'asOfDate', current_count: 'currentCount', projectId: 'project', assigneeId: 'assignee', taskId: 'task', damId: 'dam', sireId: 'sire', observedAt: 'when', animalId: 'animal', costAllocations: 'allocations', animal: 'animals', unitCost: 'unitCost' };

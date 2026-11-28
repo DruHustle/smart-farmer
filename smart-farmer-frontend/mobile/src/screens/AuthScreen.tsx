@@ -5,6 +5,7 @@ import { openOnesa, redeemOnesa, registerOnesa, registrationReturn, resumeRegist
 import { PolicyLink } from '../PolicyLink';
 import { createApi, isLocalApiHost } from '../api';
 import { errorText, textFor } from '../i18n';
+import { accountLanguage, languageOptions } from '../language';
 import type { Language, Session } from '../types';
 import { Button, Card, Choice, Field, KeyboardDismissButton, Notice, styles } from '../ui';
 
@@ -79,8 +80,8 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
       if (receipt?.session) { await onSession(receipt.session); return; }
       if (!receipt && (mode === 'register' || mode === 'join')) {
         const account = mode === 'register'
-          ? await api.request<{ recoveryCode: string }>('/v1/register', 'POST', { username: username.trim(), password, farmName: farmName.trim(), language })
-          : await api.request<{ recoveryCode: string }>('/v1/invitations/accept', 'POST', { token: code.trim(), username: username.trim(), password, language });
+          ? await api.request<{ recoveryCode: string }>('/v1/register', 'POST', { username: username.trim(), password, farmName: farmName.trim(), language: accountLanguage(language) })
+          : await api.request<{ recoveryCode: string }>('/v1/invitations/accept', 'POST', { token: code.trim(), username: username.trim(), password, language: accountLanguage(language) });
         // The account exists now. Show the single-use credential even if the next request fails.
         setUsername(username.trim()); setPassword(password); setMode('signIn'); setRecoveringUsername('');
         setReceipt({ code: account.recoveryCode }); setCode('');
@@ -102,7 +103,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
   }
 
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
-    <View style={styles.between}><Text style={styles.brand}>Smart Farmer</Text><Choice label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={[{ value: 'sn', label: 'Shona' }, { value: 'nd', label: 'isiNdebele' }]} /></View>
+    <View style={styles.between}><Text style={styles.brand}>Smart Farmer</Text><Choice testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
     <Text style={styles.title} accessibilityRole="header">{t.welcome}</Text><Text style={styles.muted}>{t.intro}</Text>
     {!configFailed && !onesa && !allowLocal && <Text style={styles.muted} accessibilityRole="text">{t.loading}</Text>}
     {configFailed && <Card>

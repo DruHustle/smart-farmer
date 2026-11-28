@@ -1,5 +1,7 @@
+import type { AccountLanguage } from './types';
+
 export type PendingOnesa = {
-  state: string; nonce?:string; verifier: string; issuer: string; origin: string; language: 'sn' | 'nd'; expires: number;
+  state: string; nonce?:string; verifier: string; issuer: string; origin: string; language: AccountLanguage; expires: number;
 };
 
 export function nativeCode(incoming: string, pending: PendingOnesa, origin: string, now = Date.now()): string {

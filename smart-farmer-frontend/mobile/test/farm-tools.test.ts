@@ -34,7 +34,7 @@ test('trial evidence excludes receipt-linked, unclassified, foreign-project, ass
 });
 
 test('market price display preserves six decimals and distinguishes zero from missing data', () => {
-  for (const language of ['sn', 'nd'] as const) {
+  for (const language of ['en', 'sn', 'nd'] as const) {
     assert.equal(marketPriceText(0.000001, language), '0.000001');
     assert.equal(marketPriceText('1.123456', language), '1.123456');
     assert.equal(marketPriceText(0, language), '0');

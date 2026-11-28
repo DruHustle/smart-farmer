@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { LocalRepository } from './repository';
+import { storedLanguage } from './language';
 import type { Language, Session } from './types';
 
 const SESSION_KEY = 'smart-farmer.current-session.v1';
@@ -30,7 +31,7 @@ export async function forgetSession(): Promise<void> { await SecureStore.deleteI
 
 export async function readLanguage(): Promise<Language> {
   const value = await SecureStore.getItemAsync('smart-farmer.language');
-  return value === 'nd' ? 'nd' : 'sn';
+  return storedLanguage(value);
 }
 export async function saveLanguage(language: Language): Promise<void> { await SecureStore.setItemAsync('smart-farmer.language', language, OPTIONS); }
 

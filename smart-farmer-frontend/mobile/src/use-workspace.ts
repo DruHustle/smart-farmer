@@ -6,6 +6,7 @@ import { allPages } from './product';
 import { LocalRepository } from './repository';
 import { Synchronizer } from './sync';
 import { clearReminders, enableReminders, scheduleTaskReminders } from './reminders';
+import { isAccountLanguage } from './language';
 import type { Activity, Asset, Attachment, Farm, FarmSnapshot, Language, Member, Mutation, Project, Session, Stock, Task } from './types';
 
 type Items<T> = { items: T[] };
@@ -100,8 +101,9 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
           if (!selected) { currentFarm.current = ''; setFarmId(''); setSnapshot(null); return; }
           currentFarm.current = selected.id; setFarmId(selected.id);
           await repository.setPreference('selectedFarm', selected.id);
-          const pendingLanguage = await repository.preference<Language>('languageToSync');
-          if (pendingLanguage) { await api.request('/v1/me', 'PATCH', { language: pendingLanguage }); await repository.setPreference('languageToSync', null); }
+          const pendingLanguage = await repository.preference<unknown>('languageToSync');
+          if (isAccountLanguage(pendingLanguage)) await api.request('/v1/me', 'PATCH', { language: pendingLanguage });
+          if (pendingLanguage !== null) await repository.setPreference('languageToSync', null);
           const resultSync = await flush(selected.id);
           if (resultSync?.unauthorized || !alive.current) return;
           await download(selected);
@@ -183,6 +185,8 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
 
   useEffect(() => { if (online && ready.current) void refresh(); }, [online]);
   useEffect(() => {
+    // English affects this device's UI; it must not overwrite the account's content language.
+    if (!isAccountLanguage(language)) return;
     void repository.setPreference('languageToSync', language).then(async () => {
       if (settings.current.online && alive.current) {
         await api.request('/v1/me', 'PATCH', { language });

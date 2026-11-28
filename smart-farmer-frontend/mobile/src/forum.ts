@@ -1,3 +1,6 @@
+import type { Language } from './types';
+import { forumEnglish } from './english';
+
 export const forumTopics = ['crops','livestock','soil','irrigation','equipment','markets','general'] as const;
 export type ForumTopic = typeof forumTopics[number];
 export const reportReasons = ['spam','abuse','unsafe_advice','privacy','other'] as const;
@@ -61,7 +64,8 @@ export const forumPhrases = {
   spam:['Kushambadza kunovhiringidza','Ukukhangisa okuphazamisayo'], abuse:['Kutuka kana kushungurudza','Ukuthuka kumbe ukuhlukuluza'],
   unsafe_advice:['Zano ringakuvadza','Iseluleko esingalimaza'], privacy:['Mashoko akavanzika','Ulwazi oluyimfihlo'], other:['Chimwe chikonzero','Esinye isizatho'],
 } as const;
-export function forumText(language:'sn'|'nd') {
+export function forumText(language: Language): Record<keyof typeof forumPhrases, string> {
+  if (language === 'en') return forumEnglish;
   const index=language==='sn'?0:1;
   return Object.fromEntries(Object.entries(forumPhrases).map(([key,value])=>[key,value[index]])) as Record<keyof typeof forumPhrases,string>;
 }

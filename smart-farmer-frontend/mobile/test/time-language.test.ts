@@ -2,7 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { apiOrigin } from '../src/api';
 import { catalogues } from '../src/i18n';
-import { farmNow, farmTimeToIso, optionalNumber } from '../src/time';
+import { completionMessages, completionText } from '../src/completion-i18n';
+import { completionEnglish, coreEnglish, forumEnglish } from '../src/english';
+import { forumPhrases, forumText } from '../src/forum';
+import { accountLanguage, defaultLanguage, isAccountLanguage, storedLanguage } from '../src/language';
+import { farmNow, farmTimeToIso, formatFarmTime, optionalNumber } from '../src/time';
 
 test('farm observations remain in Harare time when the owner travels', () => {
   const previous = process.env.TZ;
@@ -27,10 +31,44 @@ test('unknown numbers stay unknown and non-finite/negative values cannot become 
   for (const invalid of ['NaN', 'Infinity', '-1', '1e10000', '3 kg']) assert.throws(() => optionalNumber(invalid), /invalid_number/);
 });
 
-test('both supported offline language catalogs have complete nonempty keys', () => {
-  assert.deepEqual(Object.keys(catalogues).sort(), ['nd', 'sn']);
-  assert.deepEqual(Object.keys(catalogues.sn).sort(), Object.keys(catalogues.nd).sort());
+test('all three offline catalogs cover core, extended workflows and forum without a fallback language', () => {
+  assert.deepEqual(Object.keys(catalogues).sort(), ['en', 'nd', 'sn']);
+  for (const catalog of Object.values(catalogues)) assert.deepEqual(Object.keys(catalog).sort(), Object.keys(catalogues.sn).sort());
+  assert.deepEqual(Object.keys(coreEnglish).sort(), Object.keys(catalogues.sn).sort());
+  assert.deepEqual(Object.keys(completionEnglish).sort(), Object.keys(completionMessages).sort());
+  assert.deepEqual(Object.keys(forumEnglish).sort(), Object.keys(forumPhrases).sort());
   for (const language of Object.values(catalogues)) for (const [key, value] of Object.entries(language)) assert.ok(value.trim(), key);
+  for (const language of ['en', 'sn', 'nd'] as const) {
+    for (const key of Object.keys(completionMessages)) assert.ok(completionText(language, key)?.trim(), `${language}: ${key}`);
+    for (const [key, value] of Object.entries(forumText(language))) assert.ok(value.trim(), `${language}: forum ${key}`);
+  }
+  assert.equal(completionText('en', 'farm_tools'), 'Farm tools');
+  assert.equal(completionText('en', 'sensorDashboard'), 'Sensors and gateways');
+  assert.equal(completionText('en', 'invoiceAccountType'), completionEnglish.invoice_account_type);
+});
+
+test('a new installation uses English while every explicit saved language is preserved', () => {
+  assert.equal(defaultLanguage, 'en');
+  for (const missing of [null, undefined, '', 'fr', 'EN', {}, 0]) assert.equal(storedLanguage(missing), 'en');
+  for (const saved of ['en', 'sn', 'nd'] as const) assert.equal(storedLanguage(saved), saved);
+});
+
+test('English UI keeps an existing account content language and cannot enter the legacy language sync queue', () => {
+  assert.equal(accountLanguage('en'), 'sn', 'New accounts use the existing supported server default');
+  assert.equal(accountLanguage('en', 'nd'), 'nd', 'English UI does not replace a Ndebele account preference');
+  assert.equal(accountLanguage('en', 'sn'), 'sn');
+  assert.equal(accountLanguage('nd', 'sn'), 'nd');
+  assert.equal(accountLanguage('sn', 'nd'), 'sn');
+  for (const value of ['en', null, undefined, '', 'fr', {}]) assert.equal(isAccountLanguage(value), false);
+  assert.equal(isAccountLanguage('sn'), true);
+  assert.equal(isAccountLanguage('nd'), true);
+});
+
+test('English and the existing languages display the same farm-zone date without changing an observation', () => {
+  for (const language of ['en', 'sn', 'nd'] as const) {
+    assert.equal(formatFarmTime('2026-11-28T23:30:00Z', 'Africa/Harare', language), '29/11/2026 01:30');
+    assert.equal(formatFarmTime('invalid', 'Africa/Harare', language), '—');
+  }
 });
 
 test('production API configuration requires HTTPS and refuses embedded credentials and URL paths', () => {
