@@ -6,6 +6,7 @@ import { allPages, numberText, object, rows, string, type FormField, type Row } 
 import { farmNow, formatFarmTime } from '../time';
 import type { Language, Project } from '../types';
 import { textFor } from '../i18n';
+import { accountLanguage } from '../language';
 import { Button, Card, Choice, Notice, Sheet, styles } from '../ui';
 import type { Workspace } from '../use-workspace';
 import type { AnimalIdentity } from './AnimalEventForm';
@@ -52,8 +53,8 @@ function PlanningPanel({ work, language, project }: Props) {
       <Notice text={c(language, 'immutable')} /><Records items={templates} language={language} timezone={zone(work)} titleKey="name" fields={['version', 'source', 'source_date']}>
         {template => <><Records items={rows(template.steps)} language={language} timezone={zone(work)} fields={['instructions', 'offsetDays', 'requiredEvidence']} /><Button secondary title={c(language, 'history')} onPress={() => { void work.onlineAction(async () => setVersions(await allPages<Row>(work.api, farmPath(work, `/templates/${template.id}/versions`)))); }} />{work.canManage ? <Button secondary title={t.edit} onPress={() => setEditTemplate(template)} /> : null}</>}
       </Records>
-      {work.canManage ? <Form work={work} language={language} title={c(language, 'add')} fields={templateFields} submit={body => work.api.request(farmPath(work, '/templates'), 'POST', { ...body, enterpriseType: project.enterprise_type, language })} onSaved={data.reload} /> : null}
-      <Sheet title={t.edit} visible={Boolean(editTemplate)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={() => setEditTemplate(null)}>{editTemplate ? <Form work={work} language={language} fields={[...templateFields, textField('reason', true)]} initial={{ ...editTemplate, sourceDate: string(editTemplate.source_date).slice(0, 10) }} includeId={false} submit={body => work.api.request(farmPath(work, `/templates/${editTemplate.id}`), 'PATCH', { ...body, version: editTemplate.version, language })} onSaved={async () => { setEditTemplate(null); await data.reload(); }} /> : null}</Sheet>
+      {work.canManage ? <Form work={work} language={language} title={c(language, 'add')} fields={templateFields} submit={body => work.api.request(farmPath(work, '/templates'), 'POST', { ...body, enterpriseType: project.enterprise_type, language: accountLanguage(language, work.session.language) })} onSaved={data.reload} /> : null}
+      <Sheet title={t.edit} visible={Boolean(editTemplate)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={() => setEditTemplate(null)}>{editTemplate ? <Form work={work} language={language} fields={[...templateFields, textField('reason', true)]} initial={{ ...editTemplate, sourceDate: string(editTemplate.source_date).slice(0, 10) }} includeId={false} submit={body => work.api.request(farmPath(work, `/templates/${editTemplate.id}`), 'PATCH', { ...body, version: editTemplate.version, language: accountLanguage(language, work.session.language) })} onSaved={async () => { setEditTemplate(null); await data.reload(); }} /> : null}</Sheet>
       {versions.length ? <Card title={c(language, 'history')}><Records items={versions.map(item => ({ ...object(item.snapshot), id: `${item.template_id}:${item.version}`, reason: item.reason }))} language={language} timezone={zone(work)} titleKey="name" fields={['version', 'reason', 'source', 'source_date']} /></Card> : null}
     </> : null}
     {mode === 'comparisons' ? <>

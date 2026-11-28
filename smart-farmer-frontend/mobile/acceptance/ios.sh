@@ -59,6 +59,24 @@ run_native_login() {
   if maestro --device "$device" test --format junit --output "$report" --debug-output "$EVIDENCE/$label" --flatten-debug-output --test-output-dir "$EVIDENCE/$label" "$NATIVE_DIR/acceptance/$flow.yaml"; then
     return 0
   fi
+  # Observed iPhone initial sign-in, iPhone reconciliation and clean iPad
+  # initial sign-in can lose the same username character before password entry.
+  # Require the exact original UI receipt; never replay an auth submission.
+  if { [[ "$layout" == iphone && "$label" == ios-login && "$flow" == login ]] ||
+       [[ "$layout" == iphone && "$label" == ios-reconcile-login && "$flow" == reconcile-signin ]] ||
+       [[ "$layout" == ipad && "$label" == ipad-large-font && "$flow" == login ]]; } &&
+     python3 "$NATIVE_DIR/acceptance/ios-reconcile-username.py" "$report" \
+       "$EVIDENCE/$label/$flow/commands.json" "$EVIDENCE/$label/$flow/screen-hierarchy"; then
+    mv "$report" "$EVIDENCE/$label-before-username-retry.xml" || return 1
+    maestro --device "$device" test --no-reinstall-driver --format junit \
+      --output "$EVIDENCE/$label-username-retry.xml" \
+      --test-output-dir "$EVIDENCE/$label-username-retry" \
+      "$NATIVE_DIR/acceptance/credentials.yaml" || return 1
+    maestro --device "$device" test --no-reinstall-driver --format junit \
+      --output "$report" --test-output-dir "$EVIDENCE/$label-recovered-session" \
+      "$NATIVE_DIR/acceptance/record-after-login.yaml"
+    return $?
+  fi
   if [[ "$flow" == login ]] &&
      python3 "$NATIVE_DIR/acceptance/ios-driver-startup.py" "$EVIDENCE" "$label" "$device"; then
     # Before credentials, retry the complete startup once with its original evidence.
@@ -206,6 +224,24 @@ run_tablet() {
       --test-output-dir "$EVIDENCE/ipad-products-after-password-sheet" "$flow"
 }
 
+run_offline_restart() {
+  local report="$EVIDENCE/ios-offline-restart.xml"
+  local out="$EVIDENCE/ios-offline-restart"
+  local flow="$NATIVE_DIR/acceptance/offline-restart.yaml"
+  local driver=(maestro --device "$NATIVE_PHONE" test --format junit --output "$report")
+  if "${driver[@]}" --no-reinstall-driver --test-output-dir "$out" "$flow"; then
+    return 0
+  fi
+  if ! grep -Fq 'maestro.DeviceUnreachableException: Device became unreachable during deviceInfo' "$report"; then
+    return 1
+  fi
+  # Only restart and verify the locked workspace again. The completed save
+  # and the offline flag are untouched, so a driver recovery cannot replay a write.
+  mv "$report" "$EVIDENCE/ios-offline-restart-interrupted.xml"
+  echo 'Retrying the offline restart with a fresh XCTest driver.'
+  "${driver[@]}" --test-output-dir "$EVIDENCE/ios-offline-restart-retry" "$flow"
+}
+
 # The iPad uses its own clean install, accessible text size and the preseeded
 # project/forum records. Its UI verification does not consume iPhone mutations.
 if [[ "$NATIVE_SUITE" == tablet ]]; then
@@ -226,6 +262,13 @@ printf '%s\n' 'Apple Simulator imported the synthetic invoice into Photos before
 xcrun simctl install "$NATIVE_PHONE" "$NATIVE_APP"
 start_native_log "$NATIVE_PHONE" ios-phone
 run_native_login "$NATIVE_PHONE" iphone ios-login
+if [[ "$NATIVE_SUITE" == farm ]]; then
+  # CI run 44905808303 demonstrated a native Apple Save Password? sheet
+  # covering the Forum tab after login. Maestro could not see the overlay.
+  # XCTest dismisses ONLY the exact Apple sheet, then verifies the existing
+  # authenticated tab-record before any offline/private mutation occurs.
+  bash "$NATIVE_DIR/acceptance/ios-dismiss-native-password-sheet.sh" "$NATIVE_PHONE" iphone
+fi
 if [[ "$NATIVE_SUITE" == invoice ]]; then
   # Independent clean install and seeded API. The full farm suite below keeps
   # its original order, including all product and accounting assertions.
@@ -235,7 +278,9 @@ if [[ "$NATIVE_SUITE" == invoice ]]; then
   exit 0
 fi
 touch "$NATIVE_OFFLINE_FLAG"
-maestro --device "$NATIVE_PHONE" test --format junit --output "$EVIDENCE/ios-offline.xml" --test-output-dir "$EVIDENCE/ios-offline" "$NATIVE_DIR/acceptance/offline.yaml"
+maestro --device "$NATIVE_PHONE" test --format junit --output "$EVIDENCE/ios-offline-save.xml" \
+  --test-output-dir "$EVIDENCE/ios-offline-save" "$NATIVE_DIR/acceptance/offline-save.yaml"
+run_offline_restart
 NATIVE_CONTAINER=$(xcrun simctl get_app_container "$NATIVE_PHONE" eu.onesa.smartfarmer data)
 python3 "$NATIVE_DIR/acceptance/assert-encrypted.py" "$NATIVE_CONTAINER" > "$EVIDENCE/ios-encryption.txt"
 rm "$NATIVE_OFFLINE_FLAG"

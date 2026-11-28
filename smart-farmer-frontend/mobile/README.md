@@ -7,6 +7,9 @@ explicit text sharing and replies, author edits/removal, private reporting and
 source-farm-owner moderation. It does not attach private farm data or media, and
 it does not queue or replay publication offline. Unsent composer text stays in
 memory only while the form is open. See the [sharing and authority model](../../smart-farmer-backend/docs/forum.md).
+Connection loss clears displayed forum data but retains the selected discussion ID
+in memory for a fresh authorized read on reconnect. Changing account, API origin,
+farm, role or filters, or closing the workspace clears that selection.
 
 Successful device archive and Android package workflows retain review binaries for three days under their Actions run. `ios-unsigned-validation-archive` contains the inspected unsigned ARM64 Xcode archive. `android-disposable-validation-bundle` contains the AAB whose generated APK was installed and relaunched. The workflow deletes its APKs and temporary signing key after the checks. Each review artifact includes its tested Git revision, tree, app version and SHA-256 digest. Store builds require the operator’s production policy URLs and signing identities.
 
@@ -62,7 +65,7 @@ Expo SDK 58 regeneration replaces generated native output by default. Keep durab
 | Area | Native implementation |
 | --- | --- |
 | Account, people and farm | Registration, sign-in, invitation acceptance/creation/revocation, recovery codes, account sessions, farm switching, member role administration, locations and settings. Scoped advisers can record permitted observations without managerial stock/money/control powers. |
-| Shona and Ndebele | Independent `sn` and Zimbabwean Northern Ndebele `nd` catalogs, offline selector, typed form labels/validation, errors, reminders, provider/inbox states and farm-zone formatting. User preference synchronizes when connected. Original notes and units remain unchanged. |
+| English, Shona and Ndebele | Complete native-owned `en`, `sn` and Zimbabwean Northern Ndebele `nd` UI catalogs, offline selector, typed form labels/validation, errors, reminders, provider/inbox states and farm-zone formatting. New installations start in English; explicit saved choices survive sign-in and restart. Original notes and units remain unchanged. |
 | Today and tasks | Urgent incidents/alerts, downloaded tasks and recent records, task creation/assignment, progress/evidence and version-conflict review. Role/assignment determines available actions. |
 | Crops and planning | Existing irrigated-maize and new seasons; unknown facts and reasoned edits; assessment/soil/husbandry records; eight-criterion crop comparisons; sourced versioned templates; reviewed draft/approval; reschedule impact/confirmation; history/performance/closure. |
 | Chickens, rabbits and fish | Complete species-specific lifecycle forms, optional fish breeding/hatchery/nursery, opening counts/estimates and balances, sourced pre-opening history, birth/litter cohorts and identities, parents/lineage, losses/transfers, feed and sampled measurements, output stock/sales, restrictions and reconciliation. |
@@ -224,6 +227,27 @@ Before distributing a signed farm release, use the approved API and isolated tes
 The source includes the necessary provider/permission/configuration paths. Actual push credentials/device registration, HTTPS deployment, signing identities/distribution, hardware mappings and fluent language approval remain explicit external inputs. Speech recognition/text-to-speech are not claimed. No real farm device has been commissioned by these tests.
 
 ## Language review and technical references
+
+English is the default for installations without a saved language. The selector
+is available before and after sign-in, including configuration errors. Explicit
+saved Shona and Ndebele preferences are preserved. Authentication retains the
+device UI choice instead of replacing it with the account language.
+
+The native English catalog covers core navigation/authentication, all extended
+forms (including accounting, tracking and farm tools), and the forum. It is
+bundled locally and does not import another client's implementation. The account
+notification language, legacy report exports and plan-template metadata still
+use the backend's supported `sn`/`nd` contract. Selecting English retains the
+account's existing content language; it does not translate farm-authored records
+or send an unsupported account-language update. The advisor, reference and
+learning-guide endpoints already support English content independently.
+
+Native acceptance explicitly checks the new-install English screen before
+selecting Shona for the existing farm/offline journeys, exercises all three
+workspace languages, and requires English after the Onesa cold and remembered
+session paths. The locked offline restart also asserts the persisted Shona
+choice. These assertions require a new exact-source native run; prior binaries
+do not establish acceptance of this language change.
 
 Catalog completeness and form-key checks pass for Shona and Zimbabwean Northern Ndebele. **No fluent agricultural reviewer has signed off either language.** The shared review record and draft glossary are in [language-review.md](../../smart-farmer-backend/docs/language-review.md). Corrections must be applied independently to both client catalogs and any backend notification/report wording.
 

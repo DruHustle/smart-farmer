@@ -10,6 +10,18 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: "workspace-language"
 - tapOn:
+    id: "workspace-language-option-en"
+- assertVisible: '^Today$'
+- assertVisible: '^Record$'
+- assertVisible: '^Forum$'
+- assertVisible: '^More$'
+- assertVisible:
+    id: "workspace-language"
+    text: '^English$'
+- takeScreenshot: english-native-workspace
+- tapOn:
+    id: "workspace-language"
+- tapOn:
     id: "workspace-language-option-nd"
 - assertVisible: Lamuhla
 - assertVisible: Bhala

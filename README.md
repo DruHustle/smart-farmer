@@ -23,6 +23,8 @@ Field records and attachments use separate encrypted durable queues. Commercial 
 
 Farm tools add sourced market prices, local support directories and visit requests, reviewed training guides, control/treatment field trials, and hydroponic/aquaponic water logs. Weather forecasts and sensor dashboards show freshness, source and missing data explicitly; threshold alerts use existing verified notification channels. The farm advisor and basic-phone gateway require the documented provider setup before live use. New Shona/Ndebele text remains pending fluent human approval.
 
+Owners and managers can invite farm viewers. Viewer access is limited to a read-only overview of project names, tasks, stock quantities and incident summaries on web and mobile.
+
 ## Verification and release preparation
 
 - [Complete Codex brief](smart-farmer-backend/docs/product-brief.txt)

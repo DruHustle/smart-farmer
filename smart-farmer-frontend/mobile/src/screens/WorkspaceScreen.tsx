@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorText, label, textFor } from '../i18n';
+import { languageOptions } from '../language';
 import { LocalRepository } from '../repository';
 import { traceSession } from '../session-transition';
 import { formatFarmTime } from '../time';
@@ -16,6 +17,7 @@ import { MoreScreen } from './MoreScreen';
 import { RecordScreen } from './RecordScreen';
 import { TodayScreen } from './TodayScreen';
 import { ForumScreen } from './ForumScreen';
+import { ViewerOverview } from './ViewerOverview';
 
 export function WorkspaceScreen({ session, repository, language, onLanguage, onExpired, onLogout, onLock, nativeBusy, onNativePrompt }: { session: Session; repository: LocalRepository; language: Language; onLanguage: (value: Language) => void; onExpired: () => void; onLogout: () => void; onLock: () => void; nativeBusy: boolean; onNativePrompt: (value: boolean) => void }) {
   const [invitation, setInvitation] = useState('');
@@ -33,24 +35,25 @@ export function WorkspaceScreen({ session, repository, language, onLanguage, onE
     });
     if (joined) { setInvitation(''); await work.refresh(); }
   }
+  const invitationCard = <Card title={t.join}><Text style={styles.muted}>{t.invitationHint}</Text>
+    <Field testID="first-farm-invitation" label={t.invitationCode} value={invitation} onChangeText={setInvitation} secureTextEntry autoCapitalize="none" autoCorrect={false}/>
+    <Button testID="first-farm-join" title={t.join} disabled={!invitation.trim() || !work.online || nativeBusy} busy={work.busy} onPress={() => { void joinFarm(); }}/>
+  </Card>;
 
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets.top}>
     <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={work.busy} onRefresh={() => { if (!nativeBusy) void work.refresh(); }} tintColor={colors.green} />}>
-      <View style={styles.between}><View><Text style={styles.brand}>Smart Farmer</Text><Text style={styles.caption}>{session.username} · {label(language, work.selectedFarm?.role || '')}</Text></View><Choice testID="workspace-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={[{ value: 'sn', label: 'Shona' }, { value: 'nd', label: 'isiNdebele' }]} /></View>
+      <View style={styles.between}><View><Text style={styles.brand}>Smart Farmer</Text><Text style={styles.caption}>{session.username} · {label(language, work.selectedFarm?.role || '')}</Text></View><Choice testID="workspace-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
       {work.farms.length > 1 ? <Choice label={t.farm} value={work.farmId} onChange={id => { if (!nativeBusy) void work.selectFarm(id).catch(work.setError); }} closeLabel={t.close} options={work.farms.map(farm => ({ value: farm.id, label: farm.name }))} /> : <Text style={styles.label}>{work.selectedFarm?.name || (work.farmsLoaded ? t.noFarm : t.checking)}</Text>}
       <View style={styles.between}><View style={[styles.pill, !work.online && styles.warning]}><Text style={styles.caption}>{work.online ? t.online : t.offline}{pending ? ` · ${pending} ${t.pending}` : ''}</Text></View><Button testID="workspace-sync" secondary title={t.sync} disabled={nativeBusy} busy={work.busy} onPress={() => { void work.sync(); }} /></View>
       {stale && work.snapshot ? <Text style={styles.caption}>{t.stale} · {t.lastSync}: {formatFarmTime(work.snapshot.syncedAt, work.snapshot.farm.timezone, language)}</Text> : null}
       {work.error ? <Notice error text={errorText(language, work.error)} /> : null}
       {work.notice ? <Notice text={label(language, work.notice)} /> : null}
       {!work.farms.length ? <>
-        {work.farmsLoaded ? <Card title={t.join}><Text style={styles.muted}>{t.invitationHint}</Text>
-          <Field testID="first-farm-invitation" label={t.invitationCode} value={invitation} onChangeText={setInvitation} secureTextEntry autoCapitalize="none" autoCorrect={false}/>
-          <Button testID="first-farm-join" title={t.join} disabled={!invitation.trim() || !work.online} busy={work.busy} onPress={() => { void joinFarm(); }}/>
-        </Card> : <Text style={styles.muted}>{work.busy ? t.loading : t.neverSynced}</Text>}
+        {work.farmsLoaded ? invitationCard : <Text style={styles.muted}>{work.busy ? t.loading : t.neverSynced}</Text>}
         {work.farmsLoaded && <CreateFirstFarm work={work} language={language}/>}
         <AccountDeletion work={work} language={language}/>
         <Button secondary title={t.logout} onPress={onLogout}/>
-      </> : <React.Fragment key={`${work.farmId}:${work.selectedFarm?.role}`}>
+      </> : work.selectedFarm?.role === 'viewer' ? <ViewerOverview key={work.farmId} work={work} language={language} logout={onLogout} lock={onLock}>{invitationCard}</ViewerOverview> : <React.Fragment key={`${work.farmId}:${work.selectedFarm?.role}`}>
       {tab === 'today' ? <TodayScreen work={work} language={language} onRecord={() => setTab('record')} /> : null}
       {tab === 'farm' ? <FarmScreen work={work} language={language} onNativePrompt={onNativePrompt} /> : null}
       {tab === 'record' ? <RecordScreen work={work} language={language} nativeBusy={nativeBusy} onNativePrompt={onNativePrompt} /> : null}
@@ -59,7 +62,7 @@ export function WorkspaceScreen({ session, repository, language, onLanguage, onE
       </React.Fragment>}
     </ScrollView>
     <KeyboardDismissButton label={t.hideKeyboard} />
-    {work.farms.length > 0 && <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: colors.white }}>
+    {work.farms.length > 0 && work.selectedFarm?.role !== 'viewer' && <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: colors.white }}>
       {/* These observers never claim a responder or retain the native event payload. */}
       {(['today', 'farm', 'record', 'forum', 'more'] as const).map(value => <Pressable key={value} testID={`tab-${value}`} disabled={nativeBusy} accessibilityRole="tab" accessibilityState={{ selected: tab === value, disabled: nativeBusy }} accessibilityLabel={t[value]}
         onTouchStart={value === 'farm' ? () => traceSession('farm_touch', 'start') : undefined}

@@ -43,6 +43,21 @@ test('a lost server response retries the same ID; metadata completes before inde
   assert.equal(uploads.length, 1); assert.equal(restarted.snapshot().outbox.length, 0);
 });
 
+test('a viewer role pauses queued records and preserves encrypted drafts and media through restart', async () => {
+  const store = storage(); const vault = await Vault.unlock(origin, 'worker-one', password, fixture(), store);
+  const attachment = {mimeType: 'image/jpeg', dataBase64: 'cHJpdmF0ZQ==', filename: 'evidence.jpg'};
+  await vault.storeAttachment('photo', attachment);
+  const drafts = [entry(), {...entry('photo'), path: '/v1/farms/farm-one/media', payload: {id: 'photo', activityId: 'activity-one'}, mediaId: 'photo'}];
+  await vault.mutate(next => {next.outbox.push(...drafts); next.farms[0].role = 'viewer';});
+  let sends = 0;
+  await drainOutbox(vault, async () => {sends++;}, true);
+  const restarted = await Vault.unlock(origin, 'worker-one', password, undefined, store);
+  await drainOutbox(restarted, async () => {sends++;}, true);
+  assert.equal(sends, 0);
+  assert.deepEqual(restarted.snapshot().outbox, drafts);
+  assert.deepEqual(await restarted.readAttachment('photo'), attachment);
+});
+
 test('material conflicts stop retrying, revoked access is explicit, equipment never enters outbox', async () => {
   for (const path of ['/v1/farms/a/assets/pump/commands', '/v1/market/listings/a/orders', '/v1/services/tractor/bookings', '/v1/me']) assert.equal(isQueueable(path, 'POST'), false, path);
   const store = storage(); const vault = await Vault.unlock(origin, 'worker-one', password, fixture(), store);

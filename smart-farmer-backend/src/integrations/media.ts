@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ApiError, audit } from "../context.js";
 import {
   authorize,
+  lockFarmMembership,
   managers,
   recorders,
   requireRow,
@@ -79,7 +80,7 @@ export function registerMedia(app: FastifyInstance, ctx: Context) {
     return requireRow(
       (
         await client.query(
-          "SELECT a.id FROM assets a JOIN memberships m ON m.farm_id=a.farm_id AND m.user_id=$3 WHERE a.farm_id=$1 AND a.id=$2 AND (a.category<>'camera' OR m.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM camera_access ca WHERE ca.asset_id=a.id AND ca.user_id=$3))",
+          "SELECT a.id FROM assets a JOIN memberships m ON m.farm_id=a.farm_id AND m.user_id=$3 AND m.role<>'viewer' WHERE a.farm_id=$1 AND a.id=$2 AND (a.category<>'camera' OR m.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM camera_access ca WHERE ca.asset_id=a.id AND ca.user_id=$3))",
           [farmId, assetId, userId],
         )
       ).rows[0],
@@ -125,14 +126,13 @@ export function registerMedia(app: FastifyInstance, ctx: Context) {
         throw new ApiError("invalid_media");
       const fingerprint = createHash("sha256").update(bytes).digest("hex");
       const replayed = await ctx.transaction(async (client) => {
-        await client.query("SELECT id FROM farms WHERE id=$1 FOR UPDATE", [
-          auth.farmId,
-        ]);
-        const financialAccess = await ctx.member(
+        const role = await lockFarmMembership(
+          client,
           auth.farmId,
           auth.userId,
-          managers,
+          [...recorders, "adviser"],
         );
+        const financialAccess = managers.includes(role);
         if (data.financial && !financialAccess)
           throw new ApiError("not_found", 404);
         if (data.activityId) {

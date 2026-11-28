@@ -13,6 +13,7 @@ import {farmToolJourneys} from './browser-farm-tools.mjs';
 import {accountingJourneys} from './browser-accounting.mjs';
 import {forumJourneys} from './browser-forum.mjs';
 import {trackingJourneys} from './browser-tracking.mjs';
+import {viewerJourney} from './browser-viewer.mjs';
 import {nodeRedJourneys} from './browser-node-red.mjs';
 import {catalog} from '../src/locales.ts';
 import { registrationJourney } from './browser-registration.mjs';
@@ -126,8 +127,11 @@ try {
     }
   }
   pass('Localized return links have a 44px touch target and open the native callback on phones');
-  await registrationJourney(browser, ui, api, sn.createOnesaAccount,'user');
-  await registrationJourney(browser, ui, api, sn.requestOnesaAdmin,'admin');
+  checkpoint('Ordinary account registration returns and configured direct signup');
+  await registrationJourney(browser, ui, api, catalog, {language:'sn'});
+  await registrationJourney(browser, ui, api, catalog, {language:'nd',newTab:true});
+  await registrationJourney(browser, ui, api, catalog, {language:'en',directSignup:true});
+  pass('One ordinary signup entry preserves same-tab and new-tab registration returns; configured direct signup retains PKCE, nonce and account-language mapping');
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
   pass('Signed-out visitors see six labelled feature samples without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px)');
@@ -263,6 +267,10 @@ try {
   checkpoint('Guests browse public market and service offers, then sign in to buy');
   await guestJourney(browser, ui, api, catalog);
   pass('Guests browse real market listings (shared link, search) and service offers without credentials or errors; buying signs in and returns to the same listing (nd desktop, sn 320px)');
+
+  checkpoint('Viewer invitation and read-only farm overview');
+  await viewerJourney({browser, ui, apiCall, farm, token, sn, unique});
+  pass('A separately invited viewer can open the farm summary without operational controls at 320px');
 
   checkpoint('Phone and desktop notifications evidence');
   await more('notifications');

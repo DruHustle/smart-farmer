@@ -8,6 +8,7 @@ const api = 'https://farmer-api.onesa.eu';
 test('the hosted site sends exactly the API-owned paths to the Farmer API origin', () => {
   const external = config.rewrites.filter(rule => /^https?:/.test(rule.destination));
   assert.deepEqual(external, [
+    {source:'/v1', destination:`${api}/v1`},
     {source:'/v1/:path*', destination:`${api}/v1/:path*`},
     {source:'/health', destination:`${api}/health`},
     {source:'/ready', destination:`${api}/ready`},

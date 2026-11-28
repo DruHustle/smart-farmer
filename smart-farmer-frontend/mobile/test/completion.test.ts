@@ -87,7 +87,7 @@ test('new append-only offline observations do not add any commerce, payment, app
   }
 });
 
-test('every static native form label and completion navigation label has Shona and Northern Ndebele text', async () => {
+test('every static native form and navigation label has English, Shona and Northern Ndebele text', async () => {
   const directory = new NodeURL('../src/screens/', import.meta.url); const files = (await readdir(directory)).filter(file => file.endsWith('.tsx'));
   const required = new Set<string>(); const add = (value: string, field = false) => required.add(field ? value.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase()) : value);
   for (const file of files) {
@@ -105,8 +105,8 @@ test('every static native form label and completion navigation label has Shona a
       ts.forEachChild(node, visit);
     }; visit(source);
   }
-  for (const language of ['sn', 'nd'] as const) {
+  for (const language of ['en', 'sn', 'nd'] as const) {
     for (const key of required) if (key !== 'unknown') assert.notEqual(label(language, key), textFor(language).unknown, `Missing ${language} label: ${key}`);
-    for (const [key, values] of Object.entries(completionMessages)) { assert.equal(values.length, 2, key); assert.ok(values[language === 'sn' ? 0 : 1].trim(), key); }
   }
+  for (const [key, values] of Object.entries(completionMessages)) { assert.equal(values.length, 2, key); for (const value of values) assert.ok(value.trim(), key); }
 });

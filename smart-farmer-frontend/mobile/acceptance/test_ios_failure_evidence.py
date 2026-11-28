@@ -43,6 +43,25 @@ class FailureEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             evidence.classify("", "cancel", "synthetic-secret")
 
+    def test_remembered_session_page_facts_never_export_account_or_callback_values(self):
+        private_account = "synthetic-private-account@example.invalid"
+        private_callback = "smartfarmer://onesa/callback?code=synthetic-private-code"
+        log = "\n".join([
+            "FARMER_RENDER callbackPage",
+            "FARMER_RENDER rememberedAccountPage",
+            "FARMER_RENDER callbackPage",
+            f"FARMER_RENDER callbackPage {private_callback}",
+            f"FARMER_RENDER rememberedAccountPage {private_account}",
+            f"FARMER_RENDER {private_account}",
+        ])
+        receipt = evidence.classify(log, "member", "rememberedSession")
+        self.assertEqual(receipt["renderObservations"], ["callbackPage", "rememberedAccountPage"])
+        self.assertNotIn(private_account, json.dumps(receipt))
+        self.assertNotIn(private_callback, json.dumps(receipt))
+        with patch.object(evidence.subprocess, "run") as run:
+            self.assertEqual(evidence.capture("ignored", Path("/tmp"), "member", "rememberedSession"), "not-requested")
+            run.assert_not_called()
+
     def test_pre_input_hit_query_facts_identify_the_exact_control_without_private_text(self):
         secret = "synthetic-private-element-value"
         log = "\n".join([

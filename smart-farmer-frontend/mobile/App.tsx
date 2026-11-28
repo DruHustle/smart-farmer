@@ -5,6 +5,7 @@ import * as ScreenCapture from 'expo-screen-capture';
 import { useFonts } from 'expo-font';
 import { apiOrigin, createApi } from './src/api';
 import { errorText, textFor } from './src/i18n';
+import { accountLanguage, defaultLanguage, languageOptions } from './src/language';
 import { deviceUnlock, forgetSession, openRepository, readLanguage, readSession, saveLanguage, saveSession } from './src/native-storage';
 import { clearReminders, endDeviceNotifications } from './src/reminders';
 import { clearLocalSession, createSessionGate, traceSession } from './src/session-transition';
@@ -22,7 +23,9 @@ function Root() {
   // Runtime loading also updates existing development builds without waiting for
   // another native prebuild. Release builds additionally embed the same file.
   useFonts({ 'LeagueSpartan-Bold': require('./assets/fonts/LeagueSpartan-Bold.ttf') });
-  const [language, setLanguage] = useState<Language>('sn');
+  const [language, setLanguage] = useState<Language>(defaultLanguage);
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const [session, setSession] = useState<Session | null>(null);
   const [repository, setRepository] = useState<LocalRepository | null>(null);
   const [locked, setLocked] = useState(true);
@@ -91,14 +94,17 @@ function Root() {
   function changeLanguage(value: Language) {
     setLanguage(value);
     void saveLanguage(value).catch(setError);
-    if (session) { const next = { ...session, language: value }; setSession(next); void saveSession(next).catch(setError); }
+    if (session) { const next = { ...session, language: accountLanguage(value, session.language) }; setSession(next); void saveSession(next).catch(setError); }
   }
 
   async function authenticated(value: Session) {
     const local = await getRepository(value);
-    await saveLanguage(value.language); await saveSession(value);
+    const next = { ...value, language: accountLanguage(languageRef.current, value.language) };
+    // Only the language selector writes the UI preference. A slow sign-in must
+    // not overwrite a choice made while the encrypted repository was opening.
+    await saveSession(next);
     accessInvalidated.current = false;
-    setSession(value); setRepository(local); setLanguage(value.language); setExpired(false); setLocked(false); setError(null);
+    setSession(next); setRepository(local); setExpired(false); setLocked(false); setError(null);
   }
 
   async function unlock() {
@@ -160,7 +166,7 @@ function Root() {
   function nativeBusy(value: boolean) { nativePromptRef.current = value; setNativePrompt(value); }
 
   if (starting) return <View style={[styles.content, { paddingTop: 32 }]}><Text style={styles.brand}>Smart Farmer</Text><Text style={styles.text}>{t.loading}</Text></View>;
-  if (configurationError) return <ScrollView contentContainerStyle={styles.content}><Text style={styles.brand}>Smart Farmer</Text><Choice label={t.language} closeLabel={t.close} value={language} onChange={changeLanguage} options={[{ value: 'sn', label: 'Shona' }, { value: 'nd', label: 'isiNdebele' }]} /><Notice text={errorText(language, configurationError)} error /></ScrollView>;
+  if (configurationError) return <ScrollView contentContainerStyle={styles.content}><Text style={styles.brand}>Smart Farmer</Text><Choice label={t.language} closeLabel={t.close} value={language} onChange={changeLanguage} options={languageOptions} /><Notice text={errorText(language, configurationError)} error /></ScrollView>;
   if (!session) return <AuthScreen origin={origin} language={language} onLanguage={changeLanguage} onSession={authenticated} />;
   return <View style={styles.page}>
     {repository && !locked && !expired ? <WorkspaceScreen key={`${session.origin}:${session.userId}`} session={session} repository={repository} language={language} onLanguage={changeLanguage} onExpired={expire} onLogout={requestSignOut} onLock={() => setLocked(true)} nativeBusy={nativePrompt} onNativePrompt={nativeBusy} /> : <View style={styles.content}><Text style={styles.brand}>Smart Farmer</Text></View>}

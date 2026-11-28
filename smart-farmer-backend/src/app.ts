@@ -12,6 +12,7 @@ import { signingKeysExpireWithin } from "./managed-identity.js";
 import { sha256 } from "./security.js";
 import { registerAccountDeletion } from "./account-deletion.js";
 import { registerIdentity } from "./identity.js";
+import { registerViewerOverview } from "./viewer-overview.js";
 import { registerCore } from "./core.js";
 import { registerFarmEdgeRoutes } from "./edge.js";
 import { registerNodeRedPackages, type NodeRedOptions } from "./node-red/routes.js";
@@ -145,8 +146,11 @@ export function buildApp(
     }));
     app.get("/ready", async (_req, reply) => {
       try {
+        // Deparse only the selected constraints. A function in the catalog
+        // WHERE clause may run on unrelated rows before the relation filter,
+        // including a relation concurrently removed in another schema.
         const r = await db.query(
-          "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='sessions' AND column_name='onesa_token_issuer') AND to_regclass('worker_heartbeats') IS NOT NULL AND to_regclass('service_amendments') IS NOT NULL AND to_regclass('storage_scan_cursors') IS NOT NULL AND to_regclass('financial_corrections') IS NOT NULL AND to_regclass('farm_edge_observations') IS NOT NULL AND to_regclass('accounting_invoices') IS NOT NULL AND to_regclass('accounting_documents') IS NOT NULL AND to_regclass('accounting_journals') IS NOT NULL AND to_regclass('livestock_trackers') IS NOT NULL AND to_regclass('market_saved_searches') IS NOT NULL AND to_regclass('monitoring_rules') IS NOT NULL AND to_regclass('weather_refresh_state') IS NOT NULL AND to_regclass('weather_provider_cache') IS NOT NULL AND to_regclass('farm_water_logs') IS NOT NULL AND to_regclass('farm_phone_requests') IS NOT NULL AND to_regclass('farm_trial_observations') IS NOT NULL AND to_regclass('farm_market_prices') IS NOT NULL AND to_regclass('farm_support_visits') IS NOT NULL AND to_regclass('farm_training_guides') IS NOT NULL AND to_regclass('forum_entries') IS NOT NULL AND to_regclass('forum_reports') IS NOT NULL AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='private_media' AND column_name='asset_id') AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='camera_access' AND column_name='farm_id') AS ready",
+          "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='sessions' AND column_name='onesa_token_issuer') AND to_regclass('worker_heartbeats') IS NOT NULL AND to_regclass('service_amendments') IS NOT NULL AND to_regclass('storage_scan_cursors') IS NOT NULL AND to_regclass('financial_corrections') IS NOT NULL AND to_regclass('farm_edge_observations') IS NOT NULL AND to_regclass('accounting_invoices') IS NOT NULL AND to_regclass('accounting_documents') IS NOT NULL AND to_regclass('accounting_journals') IS NOT NULL AND to_regclass('livestock_trackers') IS NOT NULL AND to_regclass('market_saved_searches') IS NOT NULL AND to_regclass('monitoring_rules') IS NOT NULL AND to_regclass('weather_refresh_state') IS NOT NULL AND to_regclass('weather_provider_cache') IS NOT NULL AND to_regclass('farm_water_logs') IS NOT NULL AND to_regclass('farm_phone_requests') IS NOT NULL AND to_regclass('farm_trial_observations') IS NOT NULL AND to_regclass('farm_market_prices') IS NOT NULL AND to_regclass('farm_support_visits') IS NOT NULL AND to_regclass('farm_training_guides') IS NOT NULL AND to_regclass('forum_entries') IS NOT NULL AND to_regclass('forum_reports') IS NOT NULL AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='private_media' AND column_name='asset_id') AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='camera_access' AND column_name='farm_id') AND COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid=to_regclass('memberships') AND conname='memberships_role_check'), '') LIKE '%''viewer''%' AND COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid=to_regclass('invitations') AND conname='invitations_role_check'), '') LIKE '%''viewer''%' AS ready",
         );
         if (!r.rows[0].ready) throw new Error("Schema not ready");
         return { status: "ok" };
@@ -163,7 +167,8 @@ export function buildApp(
     const localCredentials = loopback && testRuntime;
     const ctx = createContext(db, central, localCredentials);
     registerOnesa(app, ctx, central, localCredentials);
-    registerIdentity(app, ctx, localCredentials);
+    registerIdentity(app, ctx, localCredentials, central?.browserLogout);
+    registerViewerOverview(app, ctx);
     registerAccountDeletion(app, ctx);
     registerFarmEdgeRoutes(app, db, ctx.user, ctx.member);
     registerNodeRedPackages(app, ctx, nodeRed);

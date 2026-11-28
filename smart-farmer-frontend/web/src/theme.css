@@ -33,10 +33,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .auth-main{position:relative;width:100%;max-width:1256px;margin:54px auto 0;padding:0 24px;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:clamp(32px,7vw,112px);align-items:center;min-height:560px}
 .auth-intro{max-width:440px}
 .auth-intro .eyebrow{display:inline-block;color:var(--sky);font-size:.75rem;letter-spacing:.12em}
-.auth-intro h1{font-size:clamp(3rem,5vw,4.75rem);line-height:1.02;max-width:440px;margin:18px 0 22px}
+.auth-intro h1{font-size:clamp(3rem,5vw,4.75rem);line-height:1.02;max-width:440px;margin:18px 0 22px;overflow-wrap:anywhere}
 .auth-intro>p{font-size:1.0625rem;line-height:1.7;max-width:365px}
 .intro-items{gap:10px 14px;margin-top:26px;max-width:420px}
-.intro-items>span{display:inline-flex;align-items:center;gap:7px;border:1px solid currentColor;border-radius:999px;padding:7px 12px;font-size:.8125rem}
+.intro-items>span{display:inline-flex;align-items:center;gap:7px;border:1px solid currentColor;border-radius:999px;padding:7px 12px;font-size:.8125rem;max-width:100%;min-width:0}
+.intro-items>span>svg{flex-shrink:0}
+.intro-items>span>span{min-width:0;overflow-wrap:anywhere}
+.intro-upcoming{display:block;margin-top:12px;font-size:.8125rem;line-height:1.5;color:var(--muted)}
 .privacy-note{color:var(--muted);font-size:.8125rem;margin-top:28px}
 .auth-card{border:1px solid #ffffffb3;border-radius:22px;box-shadow:0 18px 56px #0b1f1729;background:#fff;padding:30px}
 .auth-card h2{font-size:2rem;margin:8px 0 22px;color:var(--ink)}
@@ -49,7 +52,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .auth-footer{color:var(--muted);line-height:1.7}
 @media(min-width:781px){
   .auth-hero{background:linear-gradient(90deg,#0a1c14e6 0,#0a1c14b3 30%,#0a1c1400 60%),url('./assets/photos/farmer-hero-1600.webp') left top/max(140%,1400px) auto no-repeat}
-  .auth-intro,.auth-intro h1,.auth-intro>p,.auth-intro .eyebrow,.intro-items>span,.auth-intro .privacy-note,.auth-intro .app-availability,.auth-intro .app-availability h2,.auth-intro .app-availability small,.auth-intro .app-availability .store-listing>svg{color:#fff}
+  .auth-intro,.auth-intro h1,.auth-intro>p,.auth-intro .eyebrow,.intro-items>span,.intro-upcoming,.auth-intro .privacy-note,.auth-intro .app-availability,.auth-intro .app-availability h2,.auth-intro .app-availability small,.auth-intro .app-availability .store-listing>svg{color:#fff}
   .auth-intro{max-width:370px}
   .auth-intro :focus-visible{outline-color:#fff}
 }

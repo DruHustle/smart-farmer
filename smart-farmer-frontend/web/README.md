@@ -4,6 +4,11 @@ An independent React/TypeScript client for the Smart Farmer HTTP API. It does no
 
 The [Forum](../../smart-farmer-backend/docs/forum.md) lets signed-in farmers deliberately share plain-text discussions and replies under a chosen display name. It includes topics/search, author edits and removal, reports and source-farm-owner moderation. Private records/media are not attached automatically, and Forum publication never joins the offline record queue. `npm run test:forum` runs its focused real-PostgreSQL/browser journeys; the ordinary browser suite includes those same checks.
 
+On connection loss, Forum clears loaded discussion/feed content and retains only
+the selected discussion ID in memory for a fresh authorized read on reconnect.
+Account, farm, role, filter and authentication changes, Back and removal clear
+that selection. Reconnection never publishes a draft or replays a forum write.
+
 ## Farm accounting
 
 Owners and managers open **More → Accounting**. First enter the business identity, supported default currency, invoice numbering and applicable tax rates. These values are supplied by the person setting up the farm; the app does not infer a legal identity, tax registration or tax rate from the farm display name.
@@ -41,6 +46,14 @@ With a fresh, running [Portal and Farmer fixture](../../scripts/portal-device-fi
 Serve `dist/` using HTTPS in production. Localhost is supported for development. Encryption, service workers, microphone access, and clipboard sharing require a secure context. The service worker is generated during production builds. It precaches the application shell, scripts, styles and icons, excludes authenticated/API responses, and loads the HLS player only when a person requests video.
 
 ### Signed-out visitors and guests
+
+The homepage uses the approved English heading “Farm with insight. Move with
+confidence.” and six capability pills covering advice/AI, weather, markets,
+services/support, money/accounts and records/insights. A small upcoming label
+keeps AI answers and live forecast availability explicit. The corresponding
+Shona and Zimbabwean Northern Ndebele strings are draft translations; the
+existing fluent-language review remains pending. Pill and heading text can wrap
+at narrow widths and enlarged text sizes without changing sign-in destinations.
 
 The first screen works without an account. Below the sign-in card, a feature tour shows six features (daily work, crops and livestock, machinery and services, market, forum and reports), each with a clearly labelled synthetic example. The tour makes no API calls. Each card's "sign in to use" action stores that feature's route (`/?page=…`) before Onesa sign-in, so the visitor returns to that feature.
 

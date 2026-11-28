@@ -65,8 +65,9 @@ test('MET forecast preserves missing hourly precipitation, converts wind and rej
   assert.throws(()=>normalizeOpenMeteo({hourly:{time:[10,10],temperature_2m:[1,2],relative_humidity_2m:[1,2],precipitation:[1,2],wind_speed_10m:[1,2]}},0,0),/invalid_provider_response/);
 });
 
-test('MET refresh identifies the app, truncates coordinates, caches, revalidates and keeps provider failures visible',async()=>{
+test('MET refresh identifies the app, truncates coordinates, caches, revalidates and keeps provider failures visible',async t=>{
   const f=await fixture();let requests=0,notModified=false,fail=false;let s:Awaited<ReturnType<typeof server>>|undefined;
+  const warnings:unknown[][]=[];t.mock.method(console,'warn',(...args:unknown[])=>{warnings.push(args);});
   try{
     await f.ok('PATCH','/settings',{confirmed:true,weatherEnabled:true,latitude:-17.876543,longitude:31.412345});
     s=await server((req,res)=>{
@@ -75,20 +76,23 @@ test('MET refresh identifies the app, truncates coordinates, caches, revalidates
       assert.equal(req.headers['user-agent'],'SmartFarmerTest https://example.invalid');
       if(fail){res.statusCode=503;res.end('unavailable');return;}
       if(notModified){assert.equal(req.headers['if-modified-since'],'Sat, 28 Nov 2026 10:00:00 GMT');res.statusCode=304;res.end();return;}
-      res.setHeader('Content-Type','application/json');res.setHeader('Last-Modified','Sat, 28 Nov 2026 10:00:00 GMT');res.setHeader('Expires',new Date(Date.now()+4*3_600_000).toUTCString());res.end(JSON.stringify(metData()));
+      res.statusCode=203;res.setHeader('Content-Type','application/json');res.setHeader('Last-Modified','Sat, 28 Nov 2026 10:00:00 GMT');res.setHeader('Expires',new Date(Date.now()+4*3_600_000).toUTCString());res.end(JSON.stringify(metData()));
     });
     process.env.WEATHER_PROVIDER='met-no';process.env.MET_WEATHER_USER_AGENT='SmartFarmerTest https://example.invalid';process.env.WEATHER_API_URL=s.url;
     const first=await f.ok('POST','/weather/refresh',{});assert.equal(first.forecast.provider,'met-no');assert.equal(first.stale,false);assert.equal(first.locationMatched,true);
+    assert.equal(warnings.length,1);assert.equal(JSON.parse(String(warnings[0][0])).event,'weather_provider_deprecated');
     await f.ok('POST','/weather/refresh',{});assert.equal(requests,1);
     const nearby=await f.register();
     await f.ok('PATCH','/v1/farms/'+nearby.farmId+'/settings',{confirmed:true,weatherEnabled:true,latitude:-17.876544,longitude:31.412349},200,nearby);
     const shared=await f.ok('POST','/v1/farms/'+nearby.farmId+'/weather/refresh',{},200,nearby);
     assert.equal(requests,1,'two farms with identical rounded provider coordinates share one request');
+    assert.equal(warnings.length,1,'cache hits do not repeat provider deprecation warnings');
     assert.equal(shared.forecast.latitude,-17.876544);assert.equal(shared.locationMatched,true);
     assert.equal(shared.forecast.fetchedAt,first.forecast.fetchedAt,'copying a shared cache preserves its real fetch time');
     await f.db.query("UPDATE weather_refresh_state SET next_attempt_at=now()-interval '1 second'");
     await f.db.query("UPDATE weather_provider_cache SET next_attempt_at=now()-interval '1 second'");notModified=true;
     const validated=await f.ok('POST','/weather/refresh',{});assert.equal(requests,2);assert.deepEqual(validated.forecast.hourly,first.forecast.hourly);
+    assert.equal(warnings.length,1,'a nondeprecated 304 retains forecast evidence without another warning');
     await f.db.query("UPDATE weather_refresh_state SET next_attempt_at=now()-interval '1 second'");
     await f.db.query("UPDATE weather_provider_cache SET next_attempt_at=now()-interval '1 second'");fail=true;
     const failed=await f.request('POST','/weather/refresh',{});assert.equal(failed.statusCode,503);

@@ -9,6 +9,7 @@ The repository has been reviewed against the complete [Codex build prompt](docs/
 - [Setup, independent builds, deployment, backup and rollback](docs/operations.md)
 - [Architecture and permission boundaries](docs/architecture.md)
 - [Core API and animal workflows](docs/core-api.md)
+- [Read-only farm viewer, migration and rollback boundary](docs/viewer-access.md)
 - [Farmer accounting: supplier scans, sales invoices and books](docs/accounting.md)
 - [Accounting API and exact amount contracts](docs/accounting-api.md)
 - [Equipment, media and commerce API](docs/integrations-api.md)

@@ -232,7 +232,7 @@ async function listen(origin, isPortal) {
     }
     if (
       (isPortal && path.startsWith("/api/")) ||
-      (!isPortal && path.startsWith("/v1/"))
+      (!isPortal && (path === "/ready" || path.startsWith("/v1/")))
     ) {
       const headers = { ...request.headers, "x-forwarded-proto": "https" };
       if (isPortal) {
@@ -379,7 +379,25 @@ try {
       "tsx",
       "--input-type=module",
       "-e",
-      "import {buildApp} from './src/app.ts';const app=await buildApp({logging:false});await app.listen({host:'127.0.0.1',port:46506})",
+      `import {buildApp} from './src/app.ts';
+       const app = await buildApp({logging:false});
+       const categories = new Map([
+         ['ECONNRESET', 'connection-reset'],
+         ['ECONNREFUSED', 'connection-refused'],
+         ['ETIMEDOUT', 'connection-timeout'],
+         ['53300', 'database-capacity'],
+         ['57014', 'database-statement-cancelled'],
+         ['57P01', 'database-shutdown'],
+       ]);
+       app.addHook('onError', async (request, reply, error) => {
+         if (request.method !== 'GET' || request.url.split('?')[0] !== '/api/v1/identity/auth') return;
+         const status = error.statusCode ?? error.status;
+         if (status >= 400 && status < 500) return;
+         const category = categories.get(error.code) ??
+           (error.message === 'timeout exceeded when trying to connect' ? 'database-connect-timeout' : 'unexpected');
+         console.log('ONESA_DEVICE_AUTHORIZE_ERROR ' + category);
+       });
+       await app.listen({host:'127.0.0.1',port:46506});`,
     ],
     true,
   );
@@ -445,10 +463,11 @@ try {
     owner.token,
   );
   const title = "Morning irrigation inspection";
+  const discussionId = randomUUID();
   await publicApi(
     base + "/forum/discussions",
     {
-      id: randomUUID(),
+      id: discussionId,
       displayName: "Fixture owner",
       topic: "irrigation",
       title,
@@ -482,6 +501,7 @@ try {
         FARM_ID: account.farmId,
         FARM_NAME: "Device Qualification Farm",
         FORUM_TITLE: title,
+        FORUM_DISCUSSION_ID: discussionId,
       },
       null,
       2,
