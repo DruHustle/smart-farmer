@@ -27,7 +27,16 @@ export const phrases = {
   individualAnimals: ['Zvipfuyo zvine mazita', 'Izifuyo ezilamabizo'], registerAnimal: ['Nyoresa chipfuyo', 'Bhalisa isifuyo'], identifier: ['Zita / nhamba', 'Ibizo / inombolo'], sex: ['Chikadzi / chirume', 'Isikazi / induna'], female: ['Chikadzi', 'Isikazi'], male: ['Chirume', 'Induna'], birthDate: ['Zuva rekuberekwa', 'Usuku lokuzalwa'],
 
   today: ['Nhasi', 'Lamuhla'], farm: ['Purazi rangu', 'Ipulazi lami'], market: ['Musika', 'Imakethe'], services: ['Mabasa nemichina', 'Imisebenzi lemishini'], more: ['Zvimwe', 'Okunye'],
-  welcome: ['Basa repapurazi, pamwe chete.', 'Umsebenzi wepulazi, sindawonye.'], intro: ['Ronga basa. Nyora zvinoitika. Chengeta zvawakaita.', 'Hlela umsebenzi. Bhala okwenzakalayo. Gcina okwenzileyo.'],
+  // Homepage positioning: English approved; these Shona/Ndebele drafts await fluent review.
+  welcome: ['Rima neruzivo. Enderera nechivimbo.', 'Lima ngolwazi. Qhubeka ngokuzethemba.'],
+  intro: ['Shandisa zvinyorwa kuita sarudzo, batana nevatengi nenyanzvi, uye ronga danho rako rinotevera neruzivo rwemamiriro ekunze nenhungamiro ine ungwaru.', 'Sebenzisa imibhalo ukwenza izinqumo, xhumana labathengi labachwepheshe, uhlele inyathelo lakho elilandelayo ngolwazi lomkhathi lezeluleko ezihlakaniphileyo.'],
+  heroAdvice: ['Mazano neAI', 'Izeluleko le-AI'],
+  heroWeather: ['Mamiriro ekunze nezviziviso', 'Umkhathi lezaziso'],
+  heroMarkets: ['Misika nevatengi', 'Izimakethe labathengi'],
+  heroServices: ['Mabasa nerubatsiro', 'Imisebenzi loncedo'],
+  heroMoney: ['Mari nemaakaundi', 'Imali lama-akhawunti'],
+  heroRecords: ['Zvinyorwa neruzivo', 'Imibhalo lolwazi'],
+  heroUpcoming: ['Zviri kuuya: mhinduro dzeAI nefungidziro yemamiriro ekunze.', 'Okuzayo: izimpendulo ze-AI lezibikezelo zezulu.'],
   returnToApp: ['Dzokera muSmart Farmer', 'Buyela ku-Smart Farmer'],
   signInCancelled: ['Wakanzura kupinda. Unogona kuedza zvakare.', 'Ukumisile ukungena. Ungazama futhi.'],
   deletionTitle: ['Kudzima akaundi yeSmart Farmer', 'Susa i-akhawunti yeSmart Farmer'],
