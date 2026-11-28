@@ -1,4 +1,5 @@
 """Bind packaging to tracked source and narrowly scoped native preparation edits."""
+import argparse
 import hashlib
 import json
 import os
@@ -137,6 +138,24 @@ def validate_privacy_aggregation(config, root, expected, actual, path):
     return {"packages": inputs, "apiTypes": sorted(required)}
 
 
+def inspect_prepared_privacy(config, root):
+    """Validate the real post-pods manifest in the existing unsigned archive job."""
+    path = privacy_path(config)
+    require(path is not None, "A reviewed native privacy manifest is required")
+    source = git(root, "rev-parse", "HEAD").decode().strip()
+    entry = git(root, "ls-tree", source, "--", path).decode().split("\t", 1)
+    require(len(entry) == 2 and entry[0].split()[:2] == ["100644", "blob"],
+            "The unsigned archive requires the tracked regular app privacy manifest")
+    original = git(root, "show", source + ":" + path)
+    prepared = regular_privacy_file(root, path).read_bytes()
+    before = {"mode": "100644", "sha256": hashlib.sha256(original).hexdigest()}
+    after = {"mode": "100644", "sha256": hashlib.sha256(prepared).hexdigest()}
+    proof = validate_privacy_aggregation(config, root, {"sourceSha": source, "files": {path: before}},
+                                       {"files": {path: after}}, path)
+    return {"sourceSha": source, "manifestPath": path, "manifestSha256": after["sha256"],
+            "privacyAggregation": proof}
+
+
 def snapshot(config, root):
     source = git(root, "rev-parse", "HEAD").decode().strip()
     require(not git(root, "diff", "--cached", "--name-only", "-z").strip(), "Git index changed during packaging")
@@ -176,6 +195,12 @@ def initialize(config, work, root):
 def verify(config, work, root, *, stage=None, allowed=()):
     path = work / "source-state.json"
     expected = json.loads(path.read_text())
+    # Pod privacy files remain build inputs in dependency resource bundles.
+    # Keep their pinned content, identities, modes and paths in custody through
+    # archive/sign/upload, even though node_modules itself is Git-ignored.
+    privacy_recorded = any("privacyAggregation" in transform for transform in expected.get("transforms", []))
+    if privacy_recorded:
+        reviewed_privacy_inputs(config, root)
     actual = snapshot(config, root)
     require(expected.get("schema") == 1 and expected.get("sourceSha") == actual["sourceSha"]
             and set(expected.get("files", {})) == set(actual["files"]), "Prepared source identity changed")
@@ -186,7 +211,7 @@ def verify(config, work, root, *, stage=None, allowed=()):
         require(stage == "pods" and privacy in allowed, "Privacy aggregation is permitted only at the CocoaPods checkpoint")
         privacy_evidence = validate_privacy_aggregation(config, root, expected, actual, privacy)
     require(changed <= set(allowed), "Source changed outside the authorized native preparation: " + ", ".join(sorted(changed - set(allowed))[:8]))
-    if changed:
+    if changed or (privacy_evidence is not None and not privacy_recorded):
         require(stage, "Source mutation requires a named native preparation step")
         expected["files"] = actual["files"]
         transform = {"stage": stage, "paths": sorted(changed)}
@@ -222,9 +247,15 @@ def preparation_paths(config, platform, stage):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Validate pinned iOS privacy inputs and optional CocoaPods output")
+    parser.add_argument("--prepared-manifest", action="store_true")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     config = json.loads((root / ".github/mobile-release.json").read_text())
-    required, packages = reviewed_privacy_inputs(config, root)
-    print(json.dumps({"privacyPackages": len(packages),
-                      "pinnedFiles": sum(len(package["inputs"]) for package in packages),
-                      "requiredAPIs": {kind: sorted(reasons) for kind, reasons in sorted(required.items())}}, sort_keys=True))
+    if args.prepared_manifest:
+        print(json.dumps(inspect_prepared_privacy(config, root), sort_keys=True))
+    else:
+        required, packages = reviewed_privacy_inputs(config, root)
+        print(json.dumps({"privacyPackages": len(packages),
+                          "pinnedFiles": sum(len(package["inputs"]) for package in packages),
+                          "requiredAPIs": {kind: sorted(reasons) for kind, reasons in sorted(required.items())}}, sort_keys=True))

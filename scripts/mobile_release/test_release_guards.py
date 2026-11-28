@@ -318,6 +318,45 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "renewed source review"):
             self.checkpoint()
 
+    def test_postpods_dependency_content_mode_and_links_remain_in_custody(self):
+        digest = self.checkpoint()
+        for path, original in self.input_files:
+            path.write_bytes(original + b"changed after pods")
+            with self.subTest(input=path), self.assertRaisesRegex(ValueError, "reviewed dependency"):
+                source_guard.verify(self.config, self.work, self.root)
+            path.write_bytes(original)
+        path = self.filesystem / "ios/PrivacyInfo.xcprivacy"
+        path.chmod(0o755)
+        with self.assertRaisesRegex(ValueError, "non-executable"):
+            source_guard.verify(self.config, self.work, self.root)
+        path.chmod(0o644)
+        original = path.read_bytes()
+        replacement = self.filesystem / "same-bytes.xcprivacy"
+        replacement.write_bytes(original)
+        path.unlink()
+        path.symlink_to(replacement)
+        with self.assertRaisesRegex(ValueError, "symlinks"):
+            source_guard.verify(self.config, self.work, self.root)
+        path.unlink()
+        path.write_bytes(original)
+        self.assertEqual(source_guard.verify(self.config, self.work, self.root), digest)
+
+    def test_unchanged_tracked_aggregate_still_records_durable_dependency_validation(self):
+        self.path.write_bytes(plistlib.dumps(self.prepared))
+        self.git("add", self.name)
+        self.git("commit", "-m", "Synthetic already aggregated source manifest")
+        source_guard.initialize(self.config, self.work, self.root)
+        digest = source_guard.verify(self.config, self.work, self.root, stage="pods",
+                                     allowed=source_guard.preparation_paths(self.config, "ios", "pods"))
+        record = json.loads((self.work / "source-state.json").read_text())
+        self.assertEqual(record["transforms"][-1]["paths"], [])
+        self.assertIn("privacyAggregation", record["transforms"][-1])
+        self.assertEqual(source_guard.verify(self.config, self.work, self.root), digest)
+        target = self.filesystem / "ios/PrivacyInfo.xcprivacy"
+        target.write_bytes(target.read_bytes() + b"changed after unchanged pods")
+        with self.assertRaisesRegex(ValueError, "reviewed dependency"):
+            source_guard.verify(self.config, self.work, self.root)
+
     def test_react_native_only_output_is_rejected_and_complete_filesystem_union_passes(self):
         value = copy.deepcopy(self.prepared)
         value[source_guard.PRIVACY_APIS].pop()
@@ -325,6 +364,19 @@ class FarmerPrivacyAggregationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reviewed aggregation"):
             self.checkpoint(value)
         self.checkpoint()
+
+    def test_unsigned_archive_inspects_actual_postpods_manifest_against_git(self):
+        with self.assertRaisesRegex(ValueError, "reviewed aggregation"):
+            source_guard.inspect_prepared_privacy(self.config, self.root)
+        self.checkpoint()
+        proof = source_guard.inspect_prepared_privacy(self.config, self.root)
+        self.assertEqual(proof["sourceSha"], self.git("rev-parse", "HEAD").decode().strip())
+        self.assertEqual(proof["manifestSha256"], hashlib.sha256(self.path.read_bytes()).hexdigest())
+        changed = copy.deepcopy(self.prepared)
+        changed["NSPrivacyTracking"] = True
+        self.path.write_bytes(plistlib.dumps(changed))
+        with self.assertRaisesRegex(ValueError, "privacy collection"):
+            source_guard.inspect_prepared_privacy(self.config, self.root)
 
     def test_dependency_manifest_and_parent_symlinks_are_rejected(self):
         path = self.filesystem / "ios/PrivacyInfo.xcprivacy"

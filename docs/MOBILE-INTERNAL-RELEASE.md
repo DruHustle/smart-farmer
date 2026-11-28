@@ -60,6 +60,15 @@ Expo Application 58.1.2, Constants 58.0.15, FileSystem 58.0.13,
 Notifications 58.1.8 and System UI 58.0.7: 23 pinned files across six packages.
 Credential-free quality checks validate the actual installed inputs after `npm ci`;
 the CocoaPods checkpoint checks them again and records the input hashes.
+Every later source verification rechecks the pinned dependency inputs before
+build/sign/upload steps, so a changed ignored Pod privacy resource cannot retain
+the same valid prepared-source receipt.
+The existing credential-free `iOS device archive` job also calls
+`source_guard.py --prepared-manifest` immediately after its real `pod install`,
+compares the output with the committed app declarations, and retains sanitized
+manifest/input hashes alongside the unsigned archive. Dependency fixture tests
+and Linux input checks do not establish that this macOS step has passed; inspect
+the exact workflow result before claiming real CocoaPods qualification.
 
 | Required API category | Exact dependency reason union |
 | --- | --- |
