@@ -29,7 +29,10 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: more-finance
 - scrollUntilVisible:
-    centerElement: true
+    # Run 46166133787 found this top-of-sheet control already 100% visible.
+    # Requiring screen-center placement cannot succeed at scroll offset 0.
+    centerElement: false
+    visibilityPercentage: 100
     element:
       id: finance-tabs
     direction: UP

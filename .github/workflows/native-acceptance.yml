@@ -10,6 +10,10 @@ on:
         description: Include a separate clean-install iPhone invoice replay
         type: boolean
         default: false
+      ios_invoice_only:
+        description: Qualify only the iOS invoice journey; all other exact-source release checks remain required
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['smart-farmer-frontend/mobile/**', 'smart-farmer-backend/**', 'smart-farmer-frontend/web/src/Auth.tsx', 'smart-farmer-frontend/web/src/lib/native-return.ts', 'smart-farmer-frontend/web/vercel.json', 'scripts/portal-device-fixture.mjs', 'scripts/device-fixture/**', '.github/workflows/native-acceptance.yml', '!smart-farmer-backend/docs/**', '!smart-farmer-backend/*.md', '!smart-farmer-backend/edge/*.md', '!smart-farmer-frontend/mobile/*.md']
@@ -27,10 +31,23 @@ env:
   NATIVE_FIXTURE_PATH: /tmp/smart-farmer-native-fixture.json
   NATIVE_OFFLINE_FLAG: /tmp/smart-farmer-native-offline
 jobs:
+  native-suites:
+    name: Select native acceptance suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.select.outputs.android }}
+      ios: ${{ steps.select.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: select
+        name: Validate manual selectors before any native work
+        run: python3 smart-farmer-frontend/mobile/acceptance/select-native-suites.py
   android:
-    # Draft diagnostic PRs first isolate iOS Onesa. Remove this PR marker
-    # and require the complete Android/iOS matrix before any merge.
-    if: ${{ !contains(github.event.pull_request.body, '[ios-onesa-only]') && !(github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics) }}
+    needs: native-suites
+    if: ${{ needs.native-suites.outputs.android == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -173,13 +190,13 @@ jobs:
           path: smart-farmer-frontend/mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
   ios:
+    needs: native-suites
     strategy:
       fail-fast: false
       matrix:
-        # A diagnostic-only draft PR can run Onesa iPhone first, without
-        # spending three simulator jobs on code unrelated to the failure.
-        # Remove [ios-onesa-only] and requalify all suites before merging.
-        suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || ((inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
+        # Default/PR matrices are unchanged. Invoice-only is manual-only and
+        # never supplies the other native checks required by store release.
+        suite: ${{ fromJSON(needs.native-suites.outputs.ios) }}
     runs-on: macos-26-intel
     # Full product journeys can spend time resolving the genuine OS Passwords
     # sheet before continuing through offline restart and the remaining checks.
