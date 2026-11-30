@@ -4,6 +4,7 @@ import {farmToolWords} from '../../farm-tools-locales';
 import {useList,useResource} from '../../lib/resources';
 import {jsonBody} from '../../lib/api';
 import {compactAdvisorPhoto} from '../../lib/advisor-photo';
+import {createAdvisorRequests} from '../../lib/advisor-request';
 import {displayTime} from '../../lib/time';
 import {label} from '../../locales';
 import {MoreButton,ResourceState,rows,text,type Row} from '../../components/completion';
@@ -14,12 +15,14 @@ export function Advisor(){
   const {farm,lang,t,data,online,call,run}=useFarm();const w=farmToolWords(lang),base=`/v1/farms/${farm.id}`;
   const [projectId,setProjectId]=useState(''),[file,setFile]=useState<File|null>(null),[answer,setAnswer]=useState<Record<string,unknown>|null>(null);
   const [referenceIds,setReferenceIds]=useState<string[]>([]);
-  const scope=`${farm.id}:${farm.role}:${projectId}:${lang}`,current=useRef(scope);current.current=scope;
+  const scope=`${farm.id}:${farm.role}:${projectId}:${lang}`;
+  const requests=useRef(createAdvisorRequests(scope)).current;requests.updateScope(scope);
+  useEffect(()=>()=>requests.invalidate(),[requests]);
   useEffect(()=>{setReferenceIds([]);setAnswer(null);setFile(null);},[farm.id,projectId]);
   const references=useList<Row>(`${base}/references`),guidance=useResource<Record<string,unknown>>(projectId?`${base}/projects/${projectId}/companion?language=${lang}`:null,{});
   const project=data.projects.find(p=>p.id===projectId);
   return <><ToolHeading name="advisor" intro="advisorIntro"/><Section title={t.project}><Field label={t.project}><select value={projectId} onChange={e=>{setProjectId(e.target.value);setFile(null);setAnswer(null);}}><option value="">{t.none}</option>{data.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></Section>
-    {project&&['owner','manager','worker','adviser'].includes(farm.role)&&<><Section title={t.question}><ResourceState {...guidance}/><Form key={projectId} onSubmit={async f=>{await run(async()=>{if(!online)throw new Error('online_required');if(file&&!f.has('imageConsent'))throw new Error('invalid_input');const selected=f.getAll('referenceIds').map(String);if(selected.length>8)throw new Error('invalid_input');const image=file?await compactAdvisorPhoto(file):undefined;if(current.current!==scope)return;const result=await call<Record<string,unknown>>(`${base}/projects/${projectId}/companion/chat`,jsonBody({question:formValue(f,'question'),language:lang,referenceIds:selected,...(image?{image,imageConsent:true}:{})}));if(current.current===scope)setAnswer(result);});}}>
+    {project&&['owner','manager','worker','adviser'].includes(farm.role)&&<><Section title={t.question}><ResourceState {...guidance}/><Form key={projectId} onSubmit={async f=>{await run(async()=>{if(!online)throw new Error('online_required');if(file&&!f.has('imageConsent'))throw new Error('invalid_input');const selected=f.getAll('referenceIds').map(String);if(selected.length>8)throw new Error('invalid_input');await requests.run(async()=>{const image=file?await compactAdvisorPhoto(file):undefined;return{question:formValue(f,'question'),language:lang,referenceIds:selected,...(image?{image,imageConsent:true}:{})};},body=>call<Record<string,unknown>>(`${base}/projects/${projectId}/companion/chat`,jsonBody(body)),setAnswer);});}}>
       <Field label={t.question}><textarea name="question" required maxLength={3000}/></Field>
       <Field label={w.photo} hint={w.photoLimit}><input name="image" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e=>{setFile(e.target.files?.[0]??null);setAnswer(null);}}/></Field>
       {file&&<label className="check-label"><input name="imageConsent" type="checkbox" required/>{w.photoConsent}</label>}
