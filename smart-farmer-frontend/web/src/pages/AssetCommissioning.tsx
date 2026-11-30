@@ -12,7 +12,7 @@ export function AssetCommissioning({asset}: {asset: Asset}) {
   const [initial] = useState(() => commissioningDraft(data, asset.id));
   const [open, setOpen] = useState(!!initial);
   const [attempt, setAttempt] = useState(0);
-  const [auth, setAuth] = useState<{token: string; method?: CommissioningMethod; failed?: boolean}>();
+  const [auth, setAuth] = useState<{token: string; method?: CommissioningMethod; pending?: boolean; failed?: boolean}>();
   const [failure, setFailure] = useState('');
   const [conflict, setConflict] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -24,17 +24,20 @@ export function AssetCommissioning({asset}: {asset: Asset}) {
   const verifying = useRef(false);
   const token = snapshot.identity.token;
   const method = auth?.token === token ? auth.method : undefined;
+  const ready = !!method && online && !auth?.pending && !auth?.failed;
   const currentVersion = Number((asset as Asset & {version?: number}).version);
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   useEffect(() => {
     if (!open || !online) return;
     let active = true;
-    setAuth(undefined);
+    // Keep this account's review mounted while its authority is refreshed.
+    // Submission remains disabled until the current read succeeds.
+    setAuth(previous => ({token, method: previous?.token === token ? previous.method : undefined, pending: true}));
     void call<{id: string; commissioningReauthentication: unknown}>('/v1/me').then(me => {
       if (me.id !== snapshot.identity.userId) throw new Error('unauthorized');
       const value = commissioningMethod(me.commissioningReauthentication);
       if (active) setAuth({token, method: value});
-    }).catch(() => {if (active) setAuth({token, failed: true});});
+    }).catch(() => {if (active) setAuth(previous => ({token, method: previous?.token === token ? previous.method : undefined, failed: true}));});
     return () => {active = false;};
   }, [open, online, token, snapshot.identity.userId, call, attempt]);
 
@@ -43,15 +46,16 @@ export function AssetCommissioning({asset}: {asset: Asset}) {
     vault.snapshot().farms.find(item => item.id === farm.id)?.role === 'owner';
   const review = (form: FormData) => {
     const saved = commissioningReview(vault.snapshot().data[farm.id], asset.id);
-    return saved?.submitted ? saved.payload : buildCommissioningDraft(form, requestId.current, reviewVersion.current ?? currentVersion);
+    return saved?.submitted ? saved.payload : buildCommissioningDraft(form, requestId.current, Number(reviewVersion.current));
   };
+  const latestVersion = () => Number((vault.snapshot().data[farm.id]?.assets.find(item => item.id === asset.id) as (Asset & {version?: number}) | undefined)?.version);
   async function verify(form: HTMLFormElement) {
     if (verifying.current) return;
     verifying.current = true;
     setFailure('');
     try {await run(async () => {
       if (!stillCurrent()) throw new Error('unauthorized');
-      if (method !== 'managed_mfa') throw new Error('onesa_unavailable');
+      if (!ready || method !== 'managed_mfa') throw new Error('onesa_unavailable');
       const config = await call<OnesaConfig>('/v1/onesa/config');
       if (!stillCurrent()) throw new Error('unauthorized');
       const draft = review(new FormData(form));
@@ -63,11 +67,11 @@ export function AssetCommissioning({asset}: {asset: Asset}) {
   }
   async function submit(form: FormData, element: HTMLFormElement) {
     setFailure(''); setConflict(false);
-    const draft = review(form);
     const earlierUncertain = commissioningReview(vault.snapshot().data[farm.id], asset.id)?.submitted ?? false;
     const ok = await run(async () => {
       if (!online) throw new Error('online_required');
-      if (!stillCurrent() || !method) throw new Error('unauthorized');
+      if (!stillCurrent() || !ready || !method) throw new Error('unauthorized');
+      const draft = review(form);
       // Retain the original review and id through verification or a lost response.
       await saveCommissioningDraft(vault, farm, asset.id, draft, true);
       setLockedReview(true);
@@ -78,37 +82,44 @@ export function AssetCommissioning({asset}: {asset: Asset}) {
           jsonBody({...draft, confirmed: true, ...(method === 'password' ? {password: formValue(form, 'password')} : {})}));
         if (receipt?.id !== draft.id) throw new Error('invalid_response');
       } catch (error) {
-        const definite = definiteCommissioningRejection(error, earlierUncertain);
+        const definite = definiteCommissioningRejection(error, earlierUncertain, draft);
         if (definite) await allowCommissioningReview(vault, farm.id, asset.id, draft.id);
         if (mounted.current) {
           if (definite) setLockedReview(false);
-          setFailure(errorLabel(t, error)); setConflict(definite && error instanceof Error && error.message === 'version_conflict');
+          setFailure(errorLabel(t, error)); setConflict(definite && error instanceof Error && (error.message === 'version_conflict' || earlierUncertain));
         }
         throw error;
       }
       await clearCommissioningDraft(vault, farm.id, asset.id, draft.id);
-      requestId.current = crypto.randomUUID(); reviewVersion.current = undefined;
       try {await refresh();} catch {notify(t.limitedSync);}
+      requestId.current = crypto.randomUUID(); reviewVersion.current = latestVersion();
     }, t.saved);
     if (ok && mounted.current) {element.reset(); setDefaults(undefined); setLockedReview(false); setFormKey(value => value + 1);}
   }
   async function startReview() {
     await run(async () => {
-      await clearCommissioningDraft(vault, farm.id, asset.id, requestId.current);
+      if (!stillCurrent() || !ready || !conflict) throw new Error('unauthorized');
       await refresh();
-      if (!mounted.current) return;
-      requestId.current = crypto.randomUUID(); reviewVersion.current = undefined;
+      if (!stillCurrent()) throw new Error('unauthorized');
+      const version = latestVersion();
+      if (!Number.isSafeInteger(version) || version < 1) throw new Error('invalid_input');
+      await clearCommissioningDraft(vault, farm.id, asset.id, requestId.current);
+      requestId.current = crypto.randomUUID(); reviewVersion.current = version;
       setDefaults(undefined); setLockedReview(false); setConflict(false); setFailure(''); setFormKey(value => value + 1);
     });
   }
-  return <details className="form-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="form-disclosure" open={open} onToggle={event => {
+    if (event.currentTarget.open && reviewVersion.current === undefined) reviewVersion.current = currentVersion;
+    setOpen(event.currentTarget.open);
+  }}>
     <summary><Icon name="plus"/><span>{t.commissioning}</span></summary>
     <div className="form-body">
-      {!method ? <><p role="status">{!online ? t.online_required : auth?.token === token && auth.failed ? t.onesa_unavailable : t.loading}</p>
-        {online && auth?.failed && <button type="button" className="secondary" disabled={busy} onClick={() => setAttempt(value => value + 1)}>{t.retry}</button>}</> :
+      {!ready && <><p role="status">{!online ? t.online_required : auth?.token === token && auth.failed ? t.onesa_unavailable : t.loading}</p>
+        {online && auth?.token === token && auth.failed && <button type="button" className="secondary" disabled={busy} onClick={() => setAttempt(value => value + 1)}>{t.retry}</button>}</>}
+      {method &&
         <Form key={formKey} onSubmit={submit}>
           {method === 'managed_mfa' && <><p className="muted">{t.commissioningOnesaHint}</p>
-            <button type="button" className="secondary" disabled={busy || !online} onClick={event => {const form = event.currentTarget.form; if (form) void verify(form);}}>{t.verifyWithOnesa}</button></>}
+            <button type="button" className="secondary" disabled={busy || !ready} onClick={event => {const form = event.currentTarget.form; if (form) void verify(form);}}>{t.verifyWithOnesa}</button></>}
           {lockedReview && <p role="status">{t.commissioning_pending_review}</p>}
           <fieldset className="form-grid" disabled={lockedReview}>
           <Field label={t.mode}><select name="mode" defaultValue={defaults?.mode ?? 'read_only'}>
@@ -120,8 +131,8 @@ export function AssetCommissioning({asset}: {asset: Asset}) {
           {method === 'password' && <Field label={t.password}><input name="password" type="password" required autoComplete="current-password"/></Field>}
           <label className="check-label"><input name="confirmed" type="checkbox" required/>{t.confirm}</label>
           {failure && <p className="notice error" role="alert">{failure}</p>}
-          {conflict && <button className="secondary" type="button" disabled={busy || !online} onClick={() => void startReview()}>{t.newCommissioningReview}</button>}
-          <Submit disabled={!online || conflict}/>
+          {conflict && <button className="secondary" type="button" disabled={busy || !ready} onClick={() => void startReview()}>{t.newCommissioningReview}</button>}
+          <Submit disabled={!ready || conflict}/>
           {!online && <small>{t.online_required}</small>}
         </Form>}
     </div>

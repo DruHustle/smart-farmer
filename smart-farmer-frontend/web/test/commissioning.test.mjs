@@ -72,6 +72,7 @@ test('commissioning review survives encrypted reauthentication without password,
   const form = new FormData(); form.set('mode', 'read_only'); form.set('identityVerified', 'on');
   form.set('evidence', 'PRIVATE-COMMISSIONING-REVIEW-CANARY'); form.set('password','NEVER-PERSIST-PASSWORD'); form.set('confirmed','on');
   const draft = buildCommissioningDraft(form, crypto.randomUUID(), 3);
+  for (const version of [undefined, NaN, 0, -1, 1.5]) assert.throws(() => buildCommissioningDraft(form, crypto.randomUUID(), version), /invalid_input/);
   assert.equal('password' in draft, false); assert.equal('confirmed' in draft, false);
   await saveCommissioningDraft(vault, farm, assetId, draft);
   assert.deepEqual(vault.snapshot().outbox, []);
@@ -98,13 +99,25 @@ test('commissioning review survives encrypted reauthentication without password,
   await assert.rejects(saveCommissioningDraft(vault, farm, assetId, draft), /forbidden/);
 });
 
-test('an authentication rejection cannot erase an earlier uncertain commissioning request', () => {
+test('only a monotonic version conflict or immutable false required check can settle an earlier uncertain commissioning request', () => {
   const error = (status,code) => Object.assign(new Error(code),{status});
   assert.equal(definiteCommissioningRejection(error(403,'fresh_mfa_required'),false),true);
   assert.equal(definiteCommissioningRejection(error(403,'fresh_mfa_required'),true),false);
   assert.equal(definiteCommissioningRejection(error(401,'unauthorized'),true),false);
   for (const status of [0,429,500,502,503]) assert.equal(definiteCommissioningRejection(error(status,'network_error'),false),false);
   assert.equal(definiteCommissioningRejection(error(409,'version_conflict'),true),true);
+  for (const [status,code] of [[400,'feedback_required'],[409,'capability_unavailable'],[422,'invalid_input'],[404,'not_found']]) {
+    assert.equal(definiteCommissioningRejection(error(status,code),true),false);
+    assert.equal(definiteCommissioningRejection(error(status,code),false),true);
+  }
   assert.equal(definiteCommissioningRejection(error(409,'idempotency_conflict'),true),false);
   assert.equal(definiteCommissioningRejection(error(503,'retry_transaction'),true),false);
+  const draft = {id:crypto.randomUUID(),version:4,mode:'read_only',evidence:'Reviewed fixture evidence',
+    checks:{identityVerified:true,mappingVerified:true,feedbackVerified:true,localInterlocksVerified:false,manualOverrideVerified:false,networkLossVerified:false}};
+  assert.equal(definiteCommissioningRejection(error(409,'commissioning_incomplete'),true),false,'a missing payload cannot prove permanent rejection');
+  assert.equal(definiteCommissioningRejection(error(409,'commissioning_incomplete'),true,draft),false,'read-only does not require the control-only checks');
+  assert.equal(definiteCommissioningRejection(error(409,'commissioning_incomplete'),true,{...draft,mode:'control'}),true);
+  assert.equal(definiteCommissioningRejection(error(409,'commissioning_incomplete'),true,{...draft,checks:{...draft.checks,feedbackVerified:false}}),true);
+  const allTrue = {...draft,mode:'control',checks:Object.fromEntries(Object.keys(draft.checks).map(key=>[key,true]))};
+  assert.equal(definiteCommissioningRejection(error(409,'commissioning_incomplete'),true,allTrue),false,'mutable missing command capability does not settle an earlier request');
 });

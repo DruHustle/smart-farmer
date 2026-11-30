@@ -137,6 +137,7 @@ try {
   await commissioningJourney(browser, ui, api, catalog.en);
   await commissioningJourney(browser, ui, api, catalog.en, {lostResponse:true});
   await commissioningJourney(browser, ui, api, catalog.en, {mismatch:true});
+  await commissioningJourney(browser, ui, api, catalog.en, {refreshVersion:true});
   pass('Managed commissioning requests fresh Onesa verification, restores the encrypted review and retry identity without replay, and rejects a different account');
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
