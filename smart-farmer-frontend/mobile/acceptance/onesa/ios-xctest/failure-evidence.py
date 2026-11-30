@@ -27,6 +27,10 @@ INPUT_MISMATCH = re.compile(
     r"^FARMER_XCUI_INPUT mfa (missing-or-empty|masked|length-mismatch|case-only|other)$",
     re.MULTILINE,
 )
+INVITATION_READBACK = re.compile(
+    r"^FARMER_XCUI_INPUT invitation (exact|masked-length|mismatch|unavailable)$",
+    re.MULTILINE,
+)
 TIMED_CHECKPOINTS = set("fixture signedOut reauthenticate rememberedSession configRetry signInControl consent email password remember firstSubmit mfa secondSubmit returnLink nativeInvitation joinFarm farmWorkspace forumTab forumScreen forumFeed completed".split())
 TIMING_MARKER = re.compile(r"FARMER_XCUI_TIMING ([A-Za-z]+) (0|[1-9][0-9]{0,6})")
 CHECKPOINT_MARKER = re.compile(r"FARMER_XCUI_CHECKPOINT ([A-Za-z]+)")
@@ -35,7 +39,7 @@ BOUNDARY_MARKER = re.compile(
     r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|"
     r"keyboardDoneOwners|keyboardDoneLookup|keyboardDoneTap|keyboardPresent|keyboardAbsentOwners|keyboardAbsent|"
     r"invitationVisible|unjoinedWorkspace|unjoinedForum|membershipSyncReady|membershipSync|"
-    r"invitationEntry|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "
+    r"invitationEntry|invitationReadback|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "
     r"(none|farmer|safari|authSheet|springboard) (begin|returned|true|false)"
 )
 
@@ -110,6 +114,10 @@ def classify(log, role, checkpoint):
         # Private values, lengths and arbitrary log descriptions are excluded.
         if len(categories) == 1:
             receipt["inputMismatch"] = categories.pop()
+    if role in {"member", "admin"} and checkpoint in {"joinFarm", "farmWorkspace", "forumTab", "forumScreen", "forumFeed", "completed"}:
+        readbacks = set(INVITATION_READBACK.findall(log))
+        if len(readbacks) == 1:
+            receipt["invitationReadback"] = readbacks.pop()
     timing = checkpoint_timings(log, checkpoint)
     if timing is not None:
         receipt["checkpointTimings"] = timing

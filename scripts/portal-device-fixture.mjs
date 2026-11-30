@@ -396,7 +396,7 @@ try {
   );
   start(
     farmerApi,
-    farmerEnv,
+    {...farmerEnv, FIXTURE_READY_FILE: ready},
     [
       "--import",
       "tsx",
@@ -404,7 +404,9 @@ try {
       "-e",
       `import {buildApp} from './src/app.ts';
        import {pool} from './src/db.ts';
+       import {installJoinEvidence} from ${JSON.stringify(new URL('./device-fixture/join-evidence.mjs', import.meta.url).href)};
        const app=buildApp(pool,process.env.WEB_ORIGIN);
+       installJoinEvidence(app,process.env.FIXTURE_READY_FILE);
        app.addHook('onResponse', async (request, reply) => {
          if (request.method === 'POST' && request.routeOptions.url === '/v1/onesa/sessions') {
            console.log('ONESA_DEVICE_HTTP session ' + reply.statusCode + ' ' + Date.now());
