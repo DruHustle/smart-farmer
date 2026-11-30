@@ -47,13 +47,13 @@ Serve `dist/` using HTTPS in production. Localhost is supported for development.
 
 ### Signed-out visitors and guests
 
-The homepage uses the approved English heading “Farm with insight. Move with
-confidence.” and six capability pills covering advice/AI, weather, markets,
-services/support, money/accounts and records/insights. A small upcoming label
-keeps AI answers and live forecast availability explicit. The corresponding
-Shona and Zimbabwean Northern Ndebele strings are draft translations; the
-existing fluent-language review remains pending. Pill and heading text can wrap
-at narrow widths and enlarged text sizes without changing sign-in destinations.
+The homepage pairs “Farm with insight. Move with confidence.” with “Keep your
+farm organised, from daily tasks to sales.” Sign-in, account creation and offline
+unlock remain beside the concise introduction. Verified app download links appear
+compactly in the footer only when configured; unpublished apps have no placeholder
+cards. The Shona and Zimbabwean Northern Ndebele strings remain draft translations
+pending fluent-language review. Text can wrap at narrow widths and enlarged text
+sizes without changing sign-in destinations.
 
 The first screen works without an account. Below the sign-in card, a feature tour shows six features (daily work, crops and livestock, machinery and services, market, forum and reports), each with a clearly labelled synthetic example. The tour makes no API calls. Each card's "sign in to use" action stores that feature's route (`/?page=…`) before Onesa sign-in, so the visitor returns to that feature.
 

@@ -29,7 +29,7 @@ export const phrases = {
   today: ['Nhasi', 'Lamuhla'], farm: ['Purazi rangu', 'Ipulazi lami'], market: ['Musika', 'Imakethe'], services: ['Mabasa nemichina', 'Imisebenzi lemishini'], more: ['Zvimwe', 'Okunye'],
   // Homepage positioning: English approved; these Shona/Ndebele drafts await fluent review.
   welcome: ['Rima neruzivo. Enderera nechivimbo.', 'Lima ngolwazi. Qhubeka ngokuzethemba.'],
-  intro: ['Shandisa zvinyorwa kuita sarudzo, batana nevatengi nenyanzvi, uye ronga danho rako rinotevera neruzivo rwemamiriro ekunze nenhungamiro ine ungwaru.', 'Sebenzisa imibhalo ukwenza izinqumo, xhumana labathengi labachwepheshe, uhlele inyathelo lakho elilandelayo ngolwazi lomkhathi lezeluleko ezihlakaniphileyo.'],
+  intro: ['Chengeta purazi rako rakarongeka, kubva kumabasa ezuva nezuva kusvika pakutengesa.', 'Gcina ipulazi lakho lihlelekile, kusukela emisebenzini yansuku zonke kusiya ekuthengiseni.'],
   heroAdvice: ['Mazano neAI', 'Izeluleko le-AI'],
   heroWeather: ['Mamiriro ekunze nezviziviso', 'Umkhathi lezaziso'],
   heroMarkets: ['Misika nevatengi', 'Izimakethe labathengi'],

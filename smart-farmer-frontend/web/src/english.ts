@@ -1245,7 +1245,7 @@ export const english: Words = {
   services: "Equipment and services",
   more: "More",
   welcome: "Farm with insight. Move with confidence.",
-  intro: "Turn records into decisions, connect with buyers and experts, and plan your next move with weather insights and intelligent guidance.",
+  intro: "Keep your farm organised, from daily tasks to sales.",
   heroAdvice: "Advice & AI",
   heroWeather: "Weather & alerts",
   heroMarkets: "Markets & buyers",

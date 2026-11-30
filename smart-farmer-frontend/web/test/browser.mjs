@@ -139,16 +139,12 @@ try {
   watchContext(context); page = await context.newPage(); page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(15000);
   checkpoint('Register owner and acknowledge recovery code');
   await page.goto(ui);
-  const apps = page.getByRole('region', {name:sn.farmerApps});
-  for (const {device, store, url} of appStoreListings) {
-    const platform = apps.getByRole('listitem').filter({hasText:device});
-    assert.ok((await platform.innerText()).includes(store));
-    if (url) {
-      assert.equal(await platform.getByRole('link').getAttribute('href'), url);
-    } else {
-      assert.ok((await platform.innerText()).includes(sn.notPublished));
-      assert.equal(await platform.getByRole('link').count(), 0);
-    }
+  const publishedApps = appStoreListings.filter(listing => listing.url);
+  const apps = page.getByRole('navigation', {name:sn.farmerApps});
+  if (publishedApps.length) await expectVisible(apps);
+  else assert.equal(await apps.count(), 0);
+  for (const {device, store, url} of publishedApps) {
+    assert.equal(await apps.getByRole('link', {name:`${device} · ${store}`, exact:true}).getAttribute('href'), url);
   }
   await page.getByRole('button', {name: sn.register, exact: true}).click();
   await page.getByLabel(sn.username, {exact: true}).fill(username); await page.getByLabel(sn.password, {exact: true}).fill(password); await page.getByLabel(sn.farmName, {exact: true}).fill('Browser acceptance farm');
