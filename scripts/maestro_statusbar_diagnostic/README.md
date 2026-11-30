@@ -68,10 +68,20 @@ The harness performs these steps once, in order:
 1. Verify the upstream checkout is clean, including staged and ignored build
    inputs, and verify patch/source hashes. Capture the actual
    default Xcode, SDK/build, Swift, Java, Node, architecture, selected runtime and
-   device type. Fix `DEVELOPER_DIR` for the whole comparison.
+   device type. Require the original available ARM64 runtime: identifier
+   `com.apple.CoreSimulator.SimRuntime.iOS-26-4`, version `26.4.1`, build `23E254a`.
+   Its display name is iOS 26.4. An absent, unavailable, ambiguous or different
+   build fails setup; no runtime download or fallback occurs. Fix `DEVELOPER_DIR`
+   for the whole comparison.
 2. Compile and ad-hoc sign a disposable UIKit form with no network or stored data.
    It contains title/body fields in a scrolling sheet, real keyboard show/hide
-   observations and an input-dependent completed-record counter.
+   observations and an input-dependent completed-record counter. Preserve the
+   signed `.app` ZIP and each member's path, mode, size and hash before read-only
+   verification. Check the actual bundle/executable identity, ARM64 simulator
+   platform, compatible minimum OS, selected build SDK and signature consistency.
+   Retain the actual Info.plist, linkage, build and signature output. The build SDK
+   need not equal the simulator runtime version. The fixture construction is
+   unchanged, and the same verified bytes/modes must precede both installations.
 3. Build the **unmodified source control** with the documented `installDist`
    path. Run the real Java resource extractor. Check that every extracted product
    has the same content as its packaged resource, the resources match the current source build,
@@ -143,6 +153,53 @@ and output. Toolchain metadata is saved before that command, so a discovery
 failure cannot discard it. No warm-up, retry, extra service manipulation or
 change to any other command, boot, test, journey or workflow bound is introduced.
 
+### Second setup attempt and runtime fidelity
+
+[Run 46483016383](https://github.com/DruHustle/smart-farmer/actions/runs/46483016383)
+at source `6f6b3aa61f76f0697ecaf17ed25bf621986afad0` completed first runtime discovery
+in 5.776 seconds, the unmodified distribution build in 418.617 seconds and actual
+Java extraction in 2.175 seconds. Its simulator bootstatus finished in 95.932
+seconds. The fixture installer then exceeded its unchanged 60-second bound,
+recording exit 124 and no stdout/stderr. No control journey, Swift regression,
+patched build or candidate journey executed. The verified artifact retained
+control package identity, but not the complete fixture `.app`; no package defect
+or host-service cause was established.
+
+That diagnostic selected the latest runtime, iOS 26.5/build 23F77. The original
+farm failure instead used iPhone 17 Pro on the runtime named iOS 26.4, whose
+actual version is 26.4.1/build 23E254a. Original helper/XCTest logs record the exact
+build path and version, and the second diagnostic's inventory lists that runtime
+as available for ARM64. The exact runtime lock corrects experiment drift; it does
+not identify the installation timeout's cause. The recorded Xcode 26.6/SDK 26.5
+matched the original build environment. The existing workflow still records and
+uses the host-selected toolchain, then fixes `DEVELOPER_DIR` for the comparison;
+this change adds no Xcode override.
+
+Fixture verification adds evidence without changing construction. Apple's
+[code-signing guidance](https://developer.apple.com/documentation/technotes/tn3161-inside-code-signing-certificates)
+distinguishes signature consistency from proof of installation or execution on a
+destination. A verified fixture package still requires actual installation and
+the unchanged synthetic assertions.
+
+If the first fixture installation times out, the existing client termination
+finishes before a one-time observation collection. It has a 45-second overall
+allowance and at most 512 KiB of retained text including metadata. Individual
+queries have 5–10-second bounds and byte limits. The collection records host load,
+memory/free-disk counters, selected installer/CoreSimulator process rows without
+arguments or environment, and owned-simulator `installd`/`lsd` logs restricted to
+the UTC interval captured immediately before installation through termination.
+Apple documents [time and predicate filtering](https://developer.apple.com/documentation/technotes/tn3163-understanding-the-synchronization-of-nspersistentcloudkitcontainer)
+for `log show`. No broad host logs, logging reconfiguration or system-service
+sampling/signals are used. A single container lookup records only post-timeout
+availability; it cannot convert a late installation into a passing command.
+
+Observation failures, truncated output and query timeouts are retained separately.
+They cannot replace the installation timeout, continue the comparison or prevent
+owned-simulator cleanup. Cleanup failures also remain secondary to the original
+installation error. The collection runs before disposal, with no install retry,
+warm-up, active-journey restart, or change to the 60-second install and existing
+boot/build/test/journey/workflow bounds.
+
 ## Interpreting the outcome
 
 | Outcome | Exit | Meaning |
@@ -154,7 +211,7 @@ change to any other command, boot, test, journey or workflow bound is introduced
 
 `summary.json` records source/input hashes and the exact conclusion. Artifacts
 retain public toolchain metadata, synthetic logs/screenshots, any failure hierarchies, the
-regression result bundle, product identities and generated simulator resource
+regression result bundle, the signed synthetic fixture, product identities and generated simulator resource
 ZIPs for three days. No application accounts, APIs, private records, signing
 profiles or keys are involved. Generated driver ZIPs are artifacts, not Git
 changes, and are not labeled as the official release.

@@ -6,7 +6,10 @@ from pathlib import Path
 import plistlib
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
+import zipfile
 
 SPEC = importlib.util.spec_from_file_location("statusbar_diagnostic", Path(__file__).with_name("run.py"))
 diagnostic = importlib.util.module_from_spec(SPEC)
@@ -196,6 +199,165 @@ class DiagnosticEvidenceTests(unittest.TestCase):
         self.assertEqual(record["exitCode"], 7)
         self.assertEqual((self.root / "calls").read_text(), "1")
         self.assertEqual(json.loads((self.root / "toolchain.json").read_text()), runner.toolchain)
+
+    def test_exact_original_runtime_wins_over_newer_available_runtime(self):
+        original = {**diagnostic.LOCK["runtime"], "isAvailable": True, "supportedArchitectures": ["arm64", "x86_64"]}
+        newer = {**original, "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-5", "version": "26.5", "buildversion": "23F77"}
+        self.assertIs(diagnostic.select_runtime([newer, original]), original)
+
+    def test_wrong_unavailable_or_ambiguous_runtime_is_rejected(self):
+        original = {**diagnostic.LOCK["runtime"], "isAvailable": True, "supportedArchitectures": ["arm64"]}
+        cases = [[], [original, original], [original, {**original, "buildversion": "other"}]]
+        for key, value in [("identifier", "other"), ("version", "26.4"), ("buildversion", "other"), ("isAvailable", False), ("supportedArchitectures", ["x86_64"]), ("supportedArchitectures", "arm64")]:
+            cases.append([{**original, key: value}])
+        for runtimes in cases:
+            with self.assertRaisesRegex(RuntimeError, "no fallback"):
+                diagnostic.select_runtime(runtimes)
+
+    def fixture(self):
+        bundle = self.root / "StatusBarFixture.app"
+        bundle.mkdir(exist_ok=True)
+        info = {"CFBundleIdentifier": diagnostic.BUNDLE_ID, "CFBundleExecutable": "StatusBarFixture", "CFBundlePackageType": "APPL", "MinimumOSVersion": "18.0"}
+        (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+        (bundle / "StatusBarFixture").write_bytes(b"synthetic executable bytes")
+        (bundle / "StatusBarFixture").chmod(0o755)
+        (bundle / "_CodeSignature").mkdir(exist_ok=True)
+        (bundle / "_CodeSignature/CodeResources").write_bytes(b"synthetic signature resources")
+        return bundle
+
+    def test_fixture_identity_uses_build_sdk_and_accepts_older_runtime(self):
+        bundle = self.fixture()
+        build = "platform IOSSIMULATOR\nminos 18.0\nsdk 26.5\n"
+        value = diagnostic.fixture_identity(bundle, "arm64\n", build, "26.5", "26.4.1")
+        self.assertEqual(value["build"]["sdk"], "26.5")
+        self.assertEqual(value["infoPlist"]["CFBundleIdentifier"], diagnostic.BUNDLE_ID)
+
+    def test_bad_fixture_platform_minimum_sdk_identity_or_mode_is_refused(self):
+        build = "platform IOSSIMULATOR\nminos 18.0\nsdk 26.5\n"
+        for architecture, metadata in [("x86_64", build), ("arm64", build.replace("IOSSIMULATOR", "IOS")), ("arm64", build.replace("18.0", "27.0")), ("arm64", build.replace("26.5", "26.2"))]:
+            with self.assertRaises(RuntimeError):
+                diagnostic.fixture_identity(self.fixture(), architecture, metadata, "26.5", "26.4.1")
+        for key, value in [("CFBundleIdentifier", "other"), ("CFBundleExecutable", "../outside"), ("MinimumOSVersion", "27.0")]:
+            bundle = self.fixture()
+            info = plistlib.loads((bundle / "Info.plist").read_bytes())
+            info[key] = value
+            (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+            with self.assertRaises(RuntimeError):
+                diagnostic.fixture_identity(bundle, "arm64", build, "26.5", "26.4.1")
+        bundle = self.fixture()
+        (bundle / "StatusBarFixture").chmod(0o644)
+        with self.assertRaisesRegex(RuntimeError, "regular executable"):
+            diagnostic.fixture_identity(bundle, "arm64", build, "26.5", "26.4.1")
+
+    def test_signed_fixture_archive_keeps_bytes_modes_and_failed_check_evidence(self):
+        runner = diagnostic.Diagnostic(self.root, self.root, self.root)
+        runner.fixture = self.fixture()
+        runner.toolchain = {"sdk": "26.5"}
+        runner.runtime = {"version": "26.4.1"}
+        before = diagnostic.fixture_manifest(runner.fixture)
+        def command(name, args, timeout, **_kwargs):
+            self.assertEqual(timeout, 30)
+            (self.root / "fixture").mkdir(exist_ok=True)
+            text = "arm64\n" if name.endswith("architecture") else "platform IOSSIMULATOR\nminos 18.0\nsdk 26.5\n"
+            (self.root / (name + ".log")).write_text(text)
+            if name.endswith("verify-signature"):
+                raise RuntimeError("synthetic signature failure")
+        runner.command = command
+        with self.assertRaisesRegex(RuntimeError, "signature failure"):
+            runner.verify_fixture()
+        self.assertEqual(diagnostic.fixture_manifest(runner.fixture), before)
+        self.assertFalse(json.loads((self.root / "fixture.json").read_text())["verified"])
+        with zipfile.ZipFile(self.root / "fixture.app.zip") as archive:
+            for name, metadata in before.items():
+                member = archive.getinfo("StatusBarFixture.app/" + name + ("/" if metadata["type"] == "directory" else ""))
+                self.assertEqual(oct((member.external_attr >> 16) & 0o777), metadata["mode"])
+                if metadata["type"] == "file":
+                    self.assertEqual(archive.read(member), (runner.fixture / name).read_bytes())
+
+    def test_observation_caps_output_and_terminates_only_its_query(self):
+        record, output = diagnostic.observe_command([sys.executable, "-c", "import os; os.write(1, b'x' * 1048576)"], dict(os.environ), 2, time.monotonic() + 4, 1024)
+        self.assertTrue(record["truncated"])
+        self.assertEqual(len(output), 1024)
+        self.assertLess(record["seconds"], 3)
+        record, output = diagnostic.observe_command([sys.executable, "-c", "import time; print('synthetic observation', flush=True); time.sleep(30)"], dict(os.environ), 10, time.monotonic() + 1.15, 1024)
+        self.assertTrue(record["timedOut"])
+        self.assertEqual(record["exitCode"], 124)
+        self.assertLessEqual(record["timeoutSeconds"], 0.15)
+        self.assertLess(record["seconds"], 1.5)
+        self.assertEqual(output, b"synthetic observation\n")
+
+    def test_exhausted_observation_budget_does_not_start_a_command(self):
+        with patch.object(diagnostic.subprocess, "Popen") as launch:
+            record, output = diagnostic.observe_command(["unused"], {}, 5, time.monotonic() - 1, 1024)
+        launch.assert_not_called()
+        self.assertEqual(record["skipped"], "observation_budget_exhausted")
+        self.assertEqual(output, b"")
+
+    def test_observations_share_caps_and_retain_only_selected_process_rows(self):
+        runner = diagnostic.Diagnostic(self.root, self.root, self.root)
+        observed = []
+        def query(args, env, timeout, deadline, limit):
+            observed.append((args, timeout, deadline, limit))
+            data = (b"1 0 501 S 00:01 0.0 0.1 /system/installd\n2 0 501 S 00:01 0.0 0.1 /unrelated/private-process\n" if args[0] == "/bin/ps" else b"x" * limit)
+            return {"command": args, "exitCode": 0}, data
+        with patch.object(diagnostic, "observe_command", query):
+            runner.observe_install_timeout("control", "synthetic-udid", "2026-11-30 18:34:16+0000", "2026-11-30 18:35:20+0000")
+        directory = self.root / "control/install-observations"
+        self.assertLessEqual(sum(path.stat().st_size for path in directory.iterdir()), diagnostic.OBSERVATION_BYTES)
+        self.assertEqual(len({entry[2] for entry in observed}), 1)
+        self.assertLessEqual(max(entry[1] for entry in observed), 10)
+        self.assertIn("/system/installd", (directory / "processes.log").read_text())
+        self.assertNotIn("private-process", (directory / "processes.log").read_text())
+        installer = next(entry[0] for entry in observed if "show" in entry[0])
+        self.assertEqual(installer[installer.index("--start") + 1], "2026-11-30 18:34:16+0000")
+        self.assertEqual(installer[installer.index("--end") + 1], "2026-11-30 18:35:20+0000")
+
+    def timeout_run(self, observation, cleanup_fails=False):
+        runner = diagnostic.Diagnostic(self.root, self.root, self.root)
+        runner.fixture = self.fixture()
+        runner.fixture_files = diagnostic.fixture_manifest(runner.fixture)
+        runner.prepare = lambda: None
+        runner.build_distribution = lambda *_args: self.root
+        calls = []
+        def create(name):
+            runner.simulators.append("synthetic-udid")
+            return "synthetic-udid"
+        def command(name, args, timeout, **kwargs):
+            calls.append(name)
+            self.assertTrue(name.endswith("install-fixture"))
+            self.assertEqual(timeout, 60)
+            self.assertFalse(kwargs["required"])
+            return {"command": args, "exitCode": 124, "timedOut": True, "timeoutSeconds": timeout}
+        def dispose(device):
+            calls.append("cleanup")
+            if cleanup_fails:
+                raise RuntimeError("synthetic cleanup failure")
+            runner.simulators.remove(device)
+        def observe(*_args):
+            self.assertNotIn("cleanup", calls)
+            calls.append("observation")
+            observation(runner)
+        runner.new_simulator, runner.command, runner.dispose_simulator, runner.observe_install_timeout = create, command, dispose, observe
+        with patch.object(Path, "home", return_value=self.root / "empty-home"):
+            self.assertEqual(runner.run(), 1)
+        self.assertEqual(runner.report["error"], "control/install-fixture failed; see retained log (exit 124)")
+        self.assertTrue(runner.report["installationFailure"]["result"]["timedOut"])
+        self.assertEqual(calls, ["control/install-fixture", "observation", "cleanup"] + (["cleanup"] if cleanup_fails else []))
+        return runner.report
+
+    def test_observer_failure_never_masks_install_timeout_or_cleanup(self):
+        def fail(_runner):
+            raise RuntimeError("synthetic observer failure")
+        report = self.timeout_run(fail)
+        self.assertEqual(report["installationObservationError"], "synthetic observer failure")
+
+    def test_late_container_and_cleanup_failure_cannot_replace_install_timeout(self):
+        def late(runner):
+            runner.report["installationObservations"] = {"lateContainerAvailable": True}
+        report = self.timeout_run(late, cleanup_fails=True)
+        self.assertEqual(report["cleanupErrors"], ["synthetic cleanup failure"])
+        self.assertEqual(report["postInstallErrors"], ["synthetic cleanup failure"])
+        self.assertEqual(report["outcome"], "diagnostic_failed")
 
 
 if __name__ == "__main__":

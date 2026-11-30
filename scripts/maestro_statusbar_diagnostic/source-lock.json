@@ -3,6 +3,11 @@
   "upstreamTag": "cli-2.12.0",
   "upstreamCommit": "0df4cf3c8cad946e0494f462c6ce4987145cd36f",
   "officialReleaseSha256": "a6044a84542f522f434c5dc3d609e60c7446d423f3ed1b2ae513f5c48663ec5e",
+  "runtime": {
+    "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-4",
+    "version": "26.4.1",
+    "buildversion": "23E254a"
+  },
   "files": [
     {
       "path": "maestro-ios-xctest-runner/maestro-driver-iosUITests/Routes/Handlers/ViewHierarchyHandler.swift",

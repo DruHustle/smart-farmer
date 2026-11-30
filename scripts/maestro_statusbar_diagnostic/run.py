@@ -2,6 +2,7 @@
 """One synthetic, same-toolchain comparison; never a native acceptance gate."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import platform
 import plistlib
 import re
+import selectors
 import shutil
 import signal
 import stat
@@ -44,6 +46,117 @@ REGRESSION_TESTS = {
     "testUnrelatedErrorWithTimeoutWordsRemainsInternal",
     "testExistingAppErrorIsPreserved",
 }
+OBSERVATION_SECONDS = 45
+OBSERVATION_BYTES = 512 * 1024
+OBSERVATION_METADATA_BYTES = 16 * 1024
+
+
+def utc_stamp():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S%z")
+
+
+def select_runtime(runtimes):
+    # simctl create accepts an identifier, so even a second build with that ID
+    # would make the requested destination ambiguous.
+    matches = [runtime for runtime in runtimes if runtime.get("identifier") == LOCK["runtime"]["identifier"]]
+    architectures = matches[0].get("supportedArchitectures") if len(matches) == 1 else None
+    if len(matches) != 1 or any(matches[0].get(key) != value for key, value in LOCK["runtime"].items()) or matches[0].get("isAvailable") is not True or not isinstance(architectures, list) or "arm64" not in architectures:
+        raise RuntimeError("The original iOS 26.4.1 runtime build 23E254a must be available for ARM64; no fallback")
+    return matches[0]
+
+
+def version(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d+(?:\.\d+){0,2}", value):
+        raise RuntimeError("Invalid fixture OS/SDK version")
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
+
+
+def fixture_manifest(bundle):
+    result = {}
+    for path in sorted(bundle.rglob("*")):
+        info = path.lstat()
+        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+            raise RuntimeError("Unexpected non-regular fixture member")
+        item = {"type": "directory" if path.is_dir() else "file", "mode": oct(stat.S_IMODE(info.st_mode))}
+        if path.is_file():
+            item.update({"size": info.st_size, "sha256": sha(path.read_bytes())})
+        result[str(path.relative_to(bundle))] = item
+    return result
+
+
+def fixture_identity(bundle, architecture, build, sdk, runtime):
+    info = plistlib.loads((bundle / "Info.plist").read_bytes())
+    executable = bundle / "StatusBarFixture"
+    if info.get("CFBundleIdentifier") != BUNDLE_ID or info.get("CFBundlePackageType") != "APPL" or info.get("CFBundleExecutable") != executable.name:
+        raise RuntimeError("Unexpected fixture bundle/executable identity")
+    if executable.is_symlink() or not executable.is_file() or not executable.stat().st_mode & 0o111:
+        raise RuntimeError("Fixture executable must be a regular executable file")
+    fields = {key: re.findall(r"^\s*" + key + r"\s+(\S+)\s*$", build, re.M) for key in ("platform", "minos", "sdk")}
+    if architecture.strip() != "arm64" or any(len(values) != 1 for values in fields.values()) or fields["platform"][0] not in ("IOSSIMULATOR", "7"):
+        raise RuntimeError("Fixture must contain one ARM64 iOS Simulator build")
+    values = {key: values[0] for key, values in fields.items()}
+    minimum = version(info.get("MinimumOSVersion"))
+    if minimum != version(values["minos"]) or minimum > version(runtime) or version(values["sdk"]) != version(sdk):
+        raise RuntimeError("Fixture minimum OS or build SDK does not match the selected environment")
+    return {"infoPlist": info, "architecture": "arm64", "build": values}
+
+
+def installer_processes(data):
+    names = {"installd", "lsd", "simctl", "launchd_sim", "simdiskimaged", "SimulatorTrampoline", "com.apple.CoreSimulator.CoreSimulatorService"}
+    rows = []
+    for line in data.decode("utf-8", errors="replace").splitlines():
+        fields = line.split(None, 7)
+        if len(fields) == 8 and Path(fields[-1]).name in names:
+            rows.append(line)
+    return ("\n".join(rows) + ("\n" if rows else "")).encode()
+
+
+def observe_command(args, env, timeout, deadline, limit):
+    """Read one owned query with byte/time limits; never signal a system service."""
+    started = time.monotonic()
+    allowed = min(timeout, max(0, deadline - started - 1))  # Reserve query-child cleanup.
+    record = {"command": list(map(str, args)), "startedAt": utc_stamp(), "timeoutSeconds": allowed, "byteLimit": limit}
+    if allowed <= 0 or limit <= 0:
+        return {**record, "skipped": "observation_budget_exhausted"}, b""
+    process = None
+    output = bytearray()
+    timed_out = truncated = False
+    try:
+        process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        os.set_blocking(process.stdout.fileno(), False)
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            while process.poll() is None or selector.get_map():
+                remaining = started + allowed - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                for key, _ in selector.select(min(0.1, remaining)):
+                    chunk = os.read(key.fd, min(65536, limit + 1 - len(output)))
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                    output.extend(chunk)
+                if len(output) > limit:
+                    truncated = True
+                    break
+    except Exception as error:
+        record["error"] = str(error)[:512]
+    finally:
+        if process is not None:
+            if timed_out or truncated or process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)  # Only this query's new session.
+                except ProcessLookupError:
+                    pass
+            try:
+                process.wait(timeout=max(0.001, min(1, deadline - time.monotonic())))
+            except subprocess.TimeoutExpired:
+                record["cleanupError"] = "query child did not exit within observation cleanup budget"
+            process.stdout.close()
+            record["exitCode"] = 124 if timed_out else process.returncode
+    record.update({"timedOut": timed_out, "truncated": truncated, "seconds": round(time.monotonic() - started, 3)})
+    return record, bytes(output[:limit])
 
 
 def sha(data):
@@ -233,12 +346,10 @@ class Diagnostic:
         self.report["repositorySource"] = os.environ.get("GITHUB_SHA", "local")
         self.report["runId"] = os.environ.get("GITHUB_RUN_ID", "local")
         self.report["syntheticStatusBarTime"] = "09:41"
+        self.report["requiredRuntime"] = LOCK["runtime"]
         self.report["inputHashes"] = {p.name: sha(p.read_bytes()) for p in sorted(HERE.iterdir()) if p.is_file()}
         runtimes = self.discover_runtimes()
-        available = [r for r in runtimes if r.get("isAvailable") and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
-        if not available:
-            raise RuntimeError("No available iOS simulator runtime")
-        self.runtime = max(available, key=lambda r: tuple(map(int, r["version"].split("."))))
+        self.runtime = select_runtime(runtimes)
         types = json.loads(self.capture(["xcrun", "simctl", "list", "devicetypes", "--json"]))["devicetypes"]
         self.device_type = next((d for d in types if d["identifier"] == "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"), None)
         if not self.device_type:
@@ -266,7 +377,80 @@ class Diagnostic:
         (self.fixture / "Info.plist").write_bytes(plistlib.dumps(info))
         self.command("fixture-build", ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library", "-swift-version", "5", "-target", "arm64-apple-ios18.0-simulator", "-sdk", self.toolchain["sdkPath"], str(HERE / "Fixture.swift"), "-o", str(self.fixture / "StatusBarFixture")], 120)
         self.command("fixture-sign", ["codesign", "--force", "--sign", "-", str(self.fixture)], 30)
-        save(self.output / "fixture.json", {"bundleId": BUNDLE_ID, "executableSha256": sha((self.fixture / "StatusBarFixture").read_bytes()), "sourceSha256": sha((HERE / "Fixture.swift").read_bytes())})
+        self.verify_fixture()
+
+    def verify_fixture(self):
+        # Preserve the signed bytes before read-only checks, including failed checks.
+        self.fixture_files = fixture_manifest(self.fixture)
+        archive = self.output / "fixture.app.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+            for name in self.fixture_files:
+                zipped.write(self.fixture / name, self.fixture.name + "/" + name)
+        identity = {"bundleId": BUNDLE_ID, "executableSha256": sha((self.fixture / "StatusBarFixture").read_bytes()), "sourceSha256": sha((HERE / "Fixture.swift").read_bytes()), "archiveSha256": sha(archive.read_bytes()), "files": self.fixture_files, "verified": False}
+        save(self.output / "fixture.json", identity)
+        self.command("fixture/architecture", ["lipo", "-archs", str(self.fixture / "StatusBarFixture")], 30)
+        self.command("fixture/build-metadata", ["xcrun", "vtool", "-show-build", str(self.fixture / "StatusBarFixture")], 30)
+        identity.update(fixture_identity(self.fixture, (self.output / "fixture/architecture.log").read_text(), (self.output / "fixture/build-metadata.log").read_text(), self.toolchain["sdk"], self.runtime["version"]))
+        save(self.output / "fixture.json", identity)
+        self.command("fixture/linkage", ["xcrun", "otool", "-L", str(self.fixture / "StatusBarFixture")], 30)
+        self.command("fixture/signature", ["codesign", "--display", "--verbose=4", str(self.fixture)], 30)
+        self.command("fixture/verify-signature", ["codesign", "--verify", "--strict", "--verbose=4", str(self.fixture)], 30)
+        if fixture_manifest(self.fixture) != self.fixture_files:
+            raise RuntimeError("Fixture bytes or modes changed during package verification")
+        identity["verified"] = True
+        save(self.output / "fixture.json", identity)
+        self.report["fixture"] = identity
+
+    def observe_install_timeout(self, name, device, started, ended):
+        directory = self.output / name / "install-observations"
+        directory.mkdir(parents=True)
+        began = time.monotonic()
+        deadline = began + OBSERVATION_SECONDS - 2  # Reserve final metadata writes.
+        remaining = OBSERVATION_BYTES - OBSERVATION_METADATA_BYTES
+        report = {"windowStartUTC": started, "windowEndUTC": ended, "secondsLimit": OBSERVATION_SECONDS, "bytesLimit": OBSERVATION_BYTES, "loadAverage": os.getloadavg(), "commands": []}
+        queries = [
+            ("processes", ["/bin/ps", "-axo", "pid=,ppid=,uid=,state=,etime=,pcpu=,pmem=,comm="], 5, 64 * 1024),
+            ("memory", ["/usr/bin/vm_stat"], 5, 16 * 1024),
+            ("disk", ["/bin/df", "-Pk", str(self.work)], 5, 4 * 1024),
+            ("installer", ["xcrun", "simctl", "spawn", device, "log", "show", "--style", "compact", "--start", started, "--end", ended, "--info", "--predicate", 'process == "installd" OR process == "lsd"'], 10, 384 * 1024),
+            ("container", ["xcrun", "simctl", "get_app_container", device, BUNDLE_ID, "app"], 5, 4 * 1024),
+        ]
+        for label, args, timeout, byte_limit in queries:
+            try:
+                record, output = observe_command(args, self.env, timeout, deadline, min(byte_limit, remaining))
+                if label == "processes":
+                    output = installer_processes(output)
+                output = output[:min(byte_limit, remaining)]
+                (directory / (label + ".log")).write_bytes(output)
+                remaining -= len(output)
+                record.update({"name": label, "retainedBytes": len(output)})
+                report["commands"].append(record)
+            except Exception as error:
+                report["commands"].append({"name": label, "error": str(error)[:512]})
+        report["seconds"] = round(time.monotonic() - began, 3)
+        report["retainedLogBytes"] = OBSERVATION_BYTES - OBSERVATION_METADATA_BYTES - remaining
+        # Reserve a separate fixed part of the total byte cap for valid metadata.
+        metadata = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode()
+        if len(metadata) > OBSERVATION_METADATA_BYTES:
+            raise RuntimeError("Installation observation metadata exceeded its reserved byte budget")
+        (directory / "observations.json").write_bytes(metadata)
+        self.report["installationObservations"] = {"seconds": report["seconds"], "retainedBytes": report["retainedLogBytes"] + len(metadata), "directory": str(directory.relative_to(self.output))}
+
+    def install_fixture(self, name, device):
+        if fixture_manifest(self.fixture) != self.fixture_files:
+            raise RuntimeError("Fixture bytes or modes changed before installation")
+        started = utc_stamp()
+        result = self.command(name + "/install-fixture", ["xcrun", "simctl", "install", device, str(self.fixture)], 60, required=False)
+        ended = utc_stamp()
+        if result["exitCode"] != 0:
+            error = name + "/install-fixture failed; see retained log (exit " + str(result["exitCode"]) + ")"
+            self.report["installationFailure"] = {"error": error, "result": result, "startedAtUTC": started, "endedAtUTC": ended}
+            if result["timedOut"]:
+                try:
+                    self.observe_install_timeout(name, device, started, ended)
+                except Exception as observation_error:
+                    self.report["installationObservationError"] = str(observation_error)[:512]
+            raise RuntimeError(error)
 
     def new_simulator(self, name):
         device = self.capture(["xcrun", "simctl", "create", "StatusBar-" + name, self.device_type["identifier"], self.runtime["identifier"]])
@@ -384,7 +568,7 @@ class Diagnostic:
         directory = self.output / name
         started = time.time()
         try:
-            self.command(name + "/install-fixture", ["xcrun", "simctl", "install", device, str(self.fixture)], 60)
+            self.install_fixture(name, device)
             self.command(name + "/status-bar", ["xcrun", "simctl", "status_bar", device, "override", "--time", "09:41"], 30)
             result = self.command(name + "/journey", [str(distribution / "bin/maestro"), "--device", device, "test", "--format", "JUNIT", "--output", str(directory / "report.xml"), "--test-output-dir", str(directory / "flow"), str(HERE / "keyboard-transition.yaml")], 480, required=False)
         finally:
@@ -416,7 +600,10 @@ class Diagnostic:
             self.report["outcome"], code = conclusion(self.report["control"], self.report["candidate"])
         except Exception as error:
             self.report["outcome"] = "diagnostic_failed"
-            self.report["error"] = str(error)
+            primary = self.report.get("installationFailure", {}).get("error", str(error))
+            self.report["error"] = primary
+            if primary != str(error):
+                self.report.setdefault("postInstallErrors", []).append(str(error))
             code = 1
         finally:
             for device in list(self.simulators):
@@ -427,7 +614,7 @@ class Diagnostic:
             if self.report.get("cleanupErrors"):
                 self.report["comparisonOutcome"] = self.report["outcome"]
                 self.report["outcome"] = "diagnostic_failed"
-                self.report["error"] = "Simulator cleanup failed; see cleanupErrors"
+                self.report["error"] = self.report.get("installationFailure", {}).get("error", "Simulator cleanup failed; see cleanupErrors")
                 code = 1
             save(self.output / "summary.json", self.report)
         print(json.dumps({key: self.report.get(key) for key in ("outcome", "error", "nativeAcceptance")}, indent=2), flush=True)
