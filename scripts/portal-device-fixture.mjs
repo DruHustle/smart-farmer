@@ -116,7 +116,8 @@ Object.assign(localEnv, {
   NODE_EXTRA_CA_CERTS: cert,
   AWS_EC2_METADATA_DISABLED: "true",
 });
-const password = "Device fixture " + randomBytes(18).toString("hex"),
+// Preserve 144 random bits while reducing per-key native test input.
+const password = randomBytes(18).toString("base64url"),
   codes = Array.from({ length: 8 }, () => randomUUID()),
   proxyKey = randomBytes(32).toString("hex"),
   clientSecret = randomBytes(48).toString("hex"),

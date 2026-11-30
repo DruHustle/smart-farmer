@@ -92,7 +92,6 @@ appId: eu.onesa.smartfarmer
       id: workspace-language
     direction: UP
 - scrollUntilVisible:
-    centerElement: true
     element:
       id: more-finance
     direction: DOWN
