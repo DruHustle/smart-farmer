@@ -175,6 +175,9 @@ jobs:
   ios:
     strategy:
       fail-fast: false
+      # Keep all four suites, but avoid exhausting hosted Apple runner acquisition
+      # while the separate archive and installation workflows are also active.
+      max-parallel: 2
       matrix:
         # A diagnostic-only draft PR can run Onesa iPhone first, without
         # spending three simulator jobs on code unrelated to the failure.
