@@ -131,7 +131,8 @@ establish React Native-specific or full Smart Farmer behavior.
 The new diagnostic has finite independent limits: one first runtime-discovery
 command at 3 minutes, other metadata commands at 30 seconds, 25 minutes per distribution
 build, 8 minutes for the regression build, 5 minutes for its tests, 8 minutes per
-synthetic journey, 3 minutes per simulator boot, and 100 minutes for the job.
+synthetic journey, 3 minutes per fixture installation, 3 minutes per simulator
+boot, and 100 minutes for the job.
 A timed-out command is terminated, recorded and never retried. Existing acceptance
 limits are untouched. Fresh simulator creation between independent controls is
 not an active-journey restart.
@@ -203,8 +204,7 @@ Observation failures, truncated output and query timeouts are retained separatel
 They cannot replace the installation timeout, continue the comparison or prevent
 owned-simulator cleanup. Cleanup failures also remain secondary to the original
 installation error. The collection runs before disposal, with no install retry,
-warm-up, active-journey restart, or change to the 60-second install and existing
-boot/build/test/journey/workflow bounds.
+warm-up or active-journey restart.
 
 ### Third attempt and live accessibility clock
 
@@ -225,6 +225,35 @@ not establish a candidate driver defect. This attempt does not qualify the patch
 The clock-presence correction changes only the five selectors and their exact
 expected assertion value; all 182 mandatory ordered assertions, source/runtime
 pins, fixture bytes, driver patches and limits remain unchanged.
+
+### Fourth attempt and fixture-install setup allowance
+
+[Run 46497019378](https://github.com/DruHustle/smart-farmer/actions/runs/46497019378)
+at source `45dcf6c075afb7ad26d3225c24dbfe573c896142` again used the locked runtime
+and the same Xcode/SDK. Every signed fixture member's bytes, size and mode matched
+the prior fixture that installed successfully in 45.634 and 54.641 seconds.
+This attempt's installation exceeded the 60-second cap, recording exit 124 and
+63.220 seconds including termination. No control journey, Swift regressions,
+patched build or candidate journey ran; the corrected clock selector was not
+exercised.
+
+Retained installer logs show the fixture's installation request arriving about
+60 seconds after command start, followed by placeholder installation beginning.
+They contain no fixture rejection or completed installation. The separate
+5-second container lookup also timed out, so late availability is unknown.
+High post-timeout host load does not prove the cause of the delay. The original
+failure and its verified artifact remain retained as setup-only evidence.
+
+The shared fixture-install helper now permits one installation command up to
+180 seconds for each of control and candidate. This gives accepted setup work
+up to two additional minutes per simulator within the unchanged 93-minute step
+and 100-minute job caps; it is not a measured upper bound or a guaranteed fix.
+It does not retry installation or alter Maestro's normal driver startup deadline.
+The runtime lock, fixture construction/identity, source pins, eight Swift tests,
+all 182 ordered assertions, boot/discovery/build/journey limits, and bounded
+post-timeout observations with primary-error preservation and cleanup are
+unchanged. This setup allowance supplies no driver qualification evidence by
+itself.
 
 ## Interpreting the outcome
 

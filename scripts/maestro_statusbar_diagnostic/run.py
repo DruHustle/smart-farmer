@@ -441,7 +441,7 @@ class Diagnostic:
         if fixture_manifest(self.fixture) != self.fixture_files:
             raise RuntimeError("Fixture bytes or modes changed before installation")
         started = utc_stamp()
-        result = self.command(name + "/install-fixture", ["xcrun", "simctl", "install", device, str(self.fixture)], 60, required=False)
+        result = self.command(name + "/install-fixture", ["xcrun", "simctl", "install", device, str(self.fixture)], 180, required=False)
         ended = utc_stamp()
         if result["exitCode"] != 0:
             error = name + "/install-fixture failed; see retained log (exit " + str(result["exitCode"]) + ")"

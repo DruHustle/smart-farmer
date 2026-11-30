@@ -341,7 +341,7 @@ class DiagnosticEvidenceTests(unittest.TestCase):
         def command(name, args, timeout, **kwargs):
             calls.append(name)
             self.assertTrue(name.endswith("install-fixture"))
-            self.assertEqual(timeout, 60)
+            self.assertEqual(timeout, 180)
             self.assertFalse(kwargs["required"])
             return {"command": args, "exitCode": 124, "timedOut": True, "timeoutSeconds": timeout}
         def dispose(device):
