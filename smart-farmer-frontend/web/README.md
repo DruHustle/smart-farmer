@@ -25,6 +25,21 @@ Accounting mutations require a live connection and never enter the field-record 
 
 ## Build and run
 
+Equipment commissioning remains owner-only. The authenticated `/v1/me` response
+selects either local password verification or managed Onesa verification. The
+managed flow requests fresh multi-factor verification with the existing PKCE,
+state and nonce protections, then accepts only the same Farmer account/API.
+Returning from Onesa restores the private review from the encrypted owner-scoped
+vault, including its original request ID and asset version. Passwords and the
+final confirmation are not saved; commissioning is never put in the offline
+queue or submitted on return. The owner must review and confirm explicitly, and
+the API independently checks current MFA, ownership and all hardware interlocks.
+An uncertain response keeps the exact submitted review immutable across reload
+and verification until an explicit retry resolves it. A failed verification
+cannot discard an earlier unresolved request or replace its payload.
+Identity-provider factor enrollment and deployment still need live evidence;
+a returned sign-in alone does not claim successful MFA or physical commissioning.
+
 Use Node.js 24 and the locked dependencies:
 
 ```bash

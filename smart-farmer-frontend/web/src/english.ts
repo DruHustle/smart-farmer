@@ -1,6 +1,12 @@
 import type {Words} from "./locales";
 
 export const english: Words = {
+  verifyWithOnesa: "Verify with Onesa",
+  commissioningOnesaHint: "Verify with Onesa, then return to review and confirm. Your review is saved privately. Verification does not commission the equipment.",
+  fresh_mfa_required: "Verify again with Onesa, then return to review and confirm.",
+  onesa_account_mismatch: "Sign in with the same Onesa account to continue. Your saved review is unchanged.",
+  newCommissioningReview: "Start a new review",
+  commissioning_pending_review: "The previous result is unconfirmed. Retry this exact review before starting another.",
   active_reservations: "Some of this stock is reserved. Review or cancel the linked order before changing the available quantity.",
   actual_work_required: "Record the work performed, the evidence or the required reason before continuing.",
   adviser_observation_only: "Check the details, measurements and status of this record before trying again.",
