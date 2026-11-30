@@ -112,12 +112,36 @@ preservation at the snapshot boundary. The live visible assertions test clock an
 form availability through the normal driver. This native UIKit fixture does not
 establish React Native-specific or full Smart Farmer behavior.
 
-The new diagnostic has finite independent limits: 25 minutes per distribution
+The new diagnostic has finite independent limits: one first runtime-discovery
+command at 3 minutes, other metadata commands at 30 seconds, 25 minutes per distribution
 build, 8 minutes for the regression build, 5 minutes for its tests, 8 minutes per
 synthetic journey, 3 minutes per simulator boot, and 100 minutes for the job.
 A timed-out command is terminated, recorded and never retried. Existing acceptance
 limits are untouched. Fresh simulator creation between independent controls is
 not an active-journey restart.
+
+### First setup attempt
+
+[Run 46481250314](https://github.com/DruHustle/smart-farmer/actions/runs/46481250314)
+at source `cc1499c8bf03eb2d1ad18d61a324883ba0fb0dc4` acquired a standard ARM runner
+and completed checkouts and Java/Node setup. It stopped when its first
+`xcrun simctl list runtimes --json` exceeded the original generic 30-second cap.
+It built no fixture or driver and ran no regression, control or candidate journey.
+The retained 316-byte ZIP matched GitHub's SHA-256 and contained only the setup
+failure summary. This attempt provides no evidence about the proposed driver fix.
+
+The [runner-images report #15247](https://github.com/actions/runner-images/issues/15247)
+records first-call times of 5.0–65.9 seconds on standard macOS 26 ARM runners,
+and up to 152.9 seconds on macOS 15, with later calls below 2.5 seconds. That
+report concerns runtime scanning on other hosts; it does not establish the cause
+on this runner. Existing native acceptance performs simulator discovery later
+in setup and has no separate 30-second discovery cap.
+
+Only the first runtime-inventory command now has a 180-second bound. It runs once,
+retaining the exact command, elapsed time, configured bound, exit/timeout result
+and output. Toolchain metadata is saved before that command, so a discovery
+failure cannot discard it. No warm-up, retry, extra service manipulation or
+change to any other command, boot, test, journey or workflow bound is introduced.
 
 ## Interpreting the outcome
 

@@ -192,7 +192,7 @@ class Diagnostic:
             except BaseException:
                 self.stop(process)
                 raise
-        result = {"command": list(map(str, args)), "exitCode": code, "timedOut": timed_out, "seconds": round(time.monotonic() - start, 3)}
+        result = {"command": list(map(str, args)), "exitCode": code, "timedOut": timed_out, "timeoutSeconds": timeout, "seconds": round(time.monotonic() - start, 3)}
         save(log.with_suffix(".command.json"), result)
         print(name + ": exit " + str(code), flush=True)
         if required and code != 0:
@@ -230,7 +230,11 @@ class Diagnostic:
             "node": self.capture(["node", "--version"]),
             "architecture": platform.machine(),
         }
-        runtimes = json.loads(self.capture(["xcrun", "simctl", "list", "runtimes", "--json"]))["runtimes"]
+        self.report["repositorySource"] = os.environ.get("GITHUB_SHA", "local")
+        self.report["runId"] = os.environ.get("GITHUB_RUN_ID", "local")
+        self.report["syntheticStatusBarTime"] = "09:41"
+        self.report["inputHashes"] = {p.name: sha(p.read_bytes()) for p in sorted(HERE.iterdir()) if p.is_file()}
+        runtimes = self.discover_runtimes()
         available = [r for r in runtimes if r.get("isAvailable") and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
         if not available:
             raise RuntimeError("No available iOS simulator runtime")
@@ -240,11 +244,13 @@ class Diagnostic:
         if not self.device_type:
             raise RuntimeError("Expected iPhone 17 Pro simulator device type is unavailable")
         save(self.output / "toolchain.json", {**self.toolchain, "runtime": self.runtime, "deviceType": self.device_type})
-        self.report["repositorySource"] = os.environ.get("GITHUB_SHA", "local")
-        self.report["runId"] = os.environ.get("GITHUB_RUN_ID", "local")
-        self.report["syntheticStatusBarTime"] = "09:41"
-        self.report["inputHashes"] = {p.name: sha(p.read_bytes()) for p in sorted(HERE.iterdir()) if p.is_file()}
         self.build_fixture()
+
+    def discover_runtimes(self):
+        # Keep the actual toolchain even if the first CoreSimulator inventory stalls.
+        save(self.output / "toolchain.json", self.toolchain)
+        self.command("runtime-discovery", ["xcrun", "simctl", "list", "runtimes", "--json"], 180)
+        return json.loads((self.output / "runtime-discovery.log").read_text())["runtimes"]
 
     def build_fixture(self):
         self.fixture = self.work / "StatusBarFixture.app"

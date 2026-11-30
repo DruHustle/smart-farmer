@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import os
 from pathlib import Path
 import plistlib
 import sys
@@ -152,10 +153,49 @@ class DiagnosticEvidenceTests(unittest.TestCase):
         result = runner.command("failure", [sys.executable, "-c", "raise SystemExit(17)"], 2, required=False)
         self.assertEqual(result["exitCode"], 17)
         self.assertFalse(result["timedOut"])
-        result = runner.command("timeout", [sys.executable, "-c", "import time; time.sleep(30)"], 0.05, required=False)
+        command = [sys.executable, "-c", "import time; print('synthetic discovery started', flush=True); time.sleep(30)"]
+        result = runner.command("timeout", command, 0.2, required=False)
         self.assertEqual(result["exitCode"], 124)
         self.assertTrue(result["timedOut"])
         self.assertLess(result["seconds"], 6)
+        self.assertEqual((self.root / "timeout.log").read_text(), "synthetic discovery started\n")
+        record = json.loads((self.root / "timeout.command.json").read_text())
+        self.assertEqual(record["command"], command)
+        self.assertEqual(record["timeoutSeconds"], 0.2)
+        self.assertTrue(record["timedOut"])
+
+    def test_first_runtime_inventory_records_toolchain_and_runs_once(self):
+        runner = diagnostic.Diagnostic(self.root, self.root, self.root)
+        runner.toolchain = {"xcode": "Synthetic Xcode", "sdk": "synthetic-sdk"}
+        executable = self.root / "xcrun"
+        executable.write_text("#!" + sys.executable + "\n" + "\n".join([
+            "from pathlib import Path",
+            "import json, sys",
+            "assert sys.argv[1:] == ['simctl', 'list', 'runtimes', '--json']",
+            "root = Path(" + repr(str(self.root)) + ")",
+            "assert json.loads((root / 'toolchain.json').read_text())['xcode'] == 'Synthetic Xcode'",
+            "counter = root / 'calls'",
+            "assert not counter.exists(), 'inventory must not retry or warm up'",
+            "counter.write_text('1')",
+            "print(json.dumps({'runtimes': [{'identifier': 'synthetic-runtime'}]}))",
+            "sys.exit(7 if (root / 'fail').exists() else 0)",
+        ]) + "\n")
+        executable.chmod(0o755)
+        runner.env["PATH"] = str(self.root) + os.pathsep + runner.env["PATH"]
+        self.assertEqual(runner.discover_runtimes(), [{"identifier": "synthetic-runtime"}])
+        record = json.loads((self.root / "runtime-discovery.command.json").read_text())
+        self.assertEqual(record["command"], ["xcrun", "simctl", "list", "runtimes", "--json"])
+        self.assertEqual(record["timeoutSeconds"], 180)
+        self.assertEqual(record["exitCode"], 0)
+        self.assertFalse(record["timedOut"])
+        (self.root / "calls").unlink()
+        (self.root / "fail").touch()
+        with self.assertRaisesRegex(RuntimeError, "runtime-discovery failed"):
+            runner.discover_runtimes()
+        record = json.loads((self.root / "runtime-discovery.command.json").read_text())
+        self.assertEqual(record["exitCode"], 7)
+        self.assertEqual((self.root / "calls").read_text(), "1")
+        self.assertEqual(json.loads((self.root / "toolchain.json").read_text()), runner.toolchain)
 
 
 if __name__ == "__main__":
