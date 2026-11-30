@@ -317,6 +317,15 @@ export const coreEnglish = {
 } as const;
 
 export const completionEnglish = {
+  "verifyWithOnesa": "Verify with Onesa",
+  "commissioningOnesaHint": "Complete Onesa verification with this account, then review and confirm commissioning.",
+  "commissioningOnesaReturned": "Onesa sign-in completed. Review and confirm your commissioning checks.",
+  "commissioningPendingIntent": "A saved commissioning request is awaiting a confirmed response. Review these same details before retrying.",
+  "commissioning_auth_unavailable": "Commissioning verification is unavailable. Refresh and try again.",
+  "fresh_mfa_required": "Complete a fresh Onesa verification, then review and try again.",
+  "reauthentication_required": "The password could not be verified. Try again.",
+  "onesa_account_mismatch": "Sign in with the same Onesa account to verify this form.",
+  "onesa_reauthentication_cancelled": "Verification is no longer linked to this open form. Start it again.",
   "supplierBills": "Supplier bills",
   "salesInvoices": "Sales invoices",
   "accountingSummary": "Summary",

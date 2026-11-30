@@ -74,6 +74,22 @@ test('only one delivery claims a native transaction, and old cleanup preserves a
   assert.equal(await transactions.claim(callback, origin), null);
 });
 
+test('an MFA callback cannot become a cold-start login or be redeemed by a different live account', async () => {
+  let value: string | null = null;
+  const transactions = new PendingOnesaTransactions({ read: async () => value, write: async next => { value = next; }, remove: async () => { value = null; } });
+  const account = { origin: 'https://farmer.example.test', userId: 'synthetic-owner-id' };
+  const attempt: PendingOnesa = { origin: account.origin, issuer: 'https://auth.example.test/', state: 'native-stepup', verifier: 'synthetic-verifier', nonce: 'synthetic-nonce', language: 'sn', expires: Date.now() + 300_000, reauthentication: account };
+  const callback = 'smartfarmer://onesa/callback?code=one-use-fixture&state=native-stepup';
+  await transactions.save(attempt);
+  await assert.rejects(transactions.claim(callback, account.origin), /onesa_reauthentication_cancelled/);
+  await assert.rejects(transactions.claim(callback, account.origin, { ...account, userId: 'another-user' }), /onesa_reauthentication_cancelled/);
+  await assert.rejects(transactions.claim(callback, account.origin, { ...account, origin: 'https://other.example.test' }), /onesa_reauthentication_cancelled/);
+  assert.deepEqual(await transactions.claim(callback, account.origin, account), { pending: attempt, code: 'one-use-fixture' });
+  assert.equal(await transactions.claim(callback, account.origin, account), null);
+  await transactions.save({ ...attempt, reauthentication: undefined });
+  await assert.rejects(transactions.claim(callback, account.origin, account), /onesa_reauthentication_cancelled/);
+});
+
 test('interactive sign-in never treats an absent or consumed callback as a successful cancellation', () => {
   const example = {token: 'synthetic-test-token', username: 'fixture'};
   assert.equal(requireOwnedOnesaSession(example), example);

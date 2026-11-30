@@ -6,6 +6,7 @@ import { formatFarmTime } from '../time';
 import type { Language, Mutation, Task } from '../types';
 import { Button, Card, Choice, Field, Notice, Sheet, Toggle, styles } from '../ui';
 import type { Workspace } from '../use-workspace';
+import type { ReauthenticateSession } from '../session-reauthentication';
 import { Action, c, Form, options, selectField, usePanel, farmPath, Records } from '../completion-ui';
 import { allPages, type Row } from '../product';
 import { AccountDeletion } from './AccountDeletion';
@@ -20,7 +21,7 @@ import { MonitoringPanel } from './MonitoringPanel';
 import { FarmToolsPanel } from './FarmToolsPanel';
 
 type DeviceSession = { id: string; label: string; created_at: string; expires_at: string; current: boolean };
-export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt }: { work: Workspace; language: Language; onLogout: () => void; onLock: () => void; onNativePrompt: (active: boolean) => void }) {
+export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt, onReauthenticate }: { work: Workspace; language: Language; onLogout: () => void; onLock: () => void; onNativePrompt: (active: boolean) => void; onReauthenticate: ReauthenticateSession }) {
   const t = textFor(language);
   const localRecovery = __DEV__ && work.session.localFixture === true && isLocalApiHost(new URL(work.session.origin).hostname);
   const [screen, setScreen] = useState<string | null>(null);
@@ -112,7 +113,7 @@ export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt }:
         <Text style={styles.caption}>{t.conflictHint}</Text>
         {work.mutations.filter(item => item.state === 'resolved').map(item => <Text key={item.id} style={styles.caption}>{t.resolved} · {item.id.slice(0, 8)}</Text>)}
       </> : null}
-      {screen === 'equipment' ? <EquipmentPanel work={work} language={language} onNativePrompt={onNativePrompt} /> : null}
+      {screen === 'equipment' ? <EquipmentPanel work={work} language={language} onNativePrompt={onNativePrompt} onReauthenticate={onReauthenticate} /> : null}
       {screen === 'sensorDashboard' ? <MonitoringPanel key={work.farmId} work={work} language={language} /> : null}
       {screen === 'farmTools' ? <FarmToolsPanel key={work.farmId} work={work} language={language} onNativePrompt={onNativePrompt} onNotifications={() => open('notifications')} /> : null}
       {screen === 'market' ? <MarketplacePanel work={work} language={language} onAccounting={openAccountingInvoice} /> : null}

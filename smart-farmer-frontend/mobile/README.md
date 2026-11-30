@@ -83,6 +83,37 @@ These are native screens and forms connected to the versioned backend. They are 
 
 ## Offline behavior and data protection
 
+Equipment commissioning reads its challenge from the current authenticated
+`/v1/me` response. Managed owners explicitly choose **Verify with Onesa**;
+the existing code/PKCE/state/nonce flow adds the supported PAPE MFA request,
+`prompt=login` and `max_age=0`. The returned API origin and user ID must match
+the current account before its session is replaced. A closed form, account
+change, lock or sign-out invalidates that return. The same encrypted repository,
+entered form and request ID stay in place; verification never submits a command
+or commissioning request. Local and legacy password challenges remain explicit,
+and an unknown server mode disables submission.
+
+Before an explicit commissioning submission, the exact request is retained as
+an encrypted, farm-scoped review record, excluding password and confirmation.
+The asset version is pinned when the form opens; background refresh cannot
+silently attach entered checks to a newer configuration. A settled outcome allows
+the next explicit review to use the refreshed version.
+An ambiguous response freezes those details, including the original version and
+UUID, for deliberate reconciliation. A later MFA refusal cannot erase an earlier
+unknown outcome. A matched receipt clears only that attempt's record, and a
+definitive version conflict or permanently false required check permits a new
+explicit review with a new request ID.
+A membership/role change clears it with the existing farm cache. This does not add
+commissioning to the offline outbox or automatically replay it.
+
+A successful Onesa return is displayed as completed sign-in. The API still
+requires a current signed MFA proof and owner membership before commissioning.
+The identity source documents sequenced Step Up and Policy Actions and enabled
+factors; the available deployment receipt establishes infrastructure sign-in,
+not ordinary-owner MFA completion. Actual provider and native callback acceptance
+remain required. Portable checks and draft translations do not establish that
+deployment, physical commissioning or fluent language approval.
+
 - A successful authenticated download is required before offline farm context is available. Paginated reads follow cursors to retrieve the selected resource history; cached context and its last synchronization time stay visible. Sync runs on foreground connectivity changes and explicit refresh; background execution is not guaranteed.
 - Each API origin and user ID has a separate SQLCipher database and random key stored with device-only SecureStore accessibility. Native storage encryption is checked before any schema is created. Android backup and public file sharing are disabled.
 - SecureStore retains the current session. Cold starts and returns after at least 30 seconds in the background require the device's biometric/PIN unlock. Without an enrolled device lock, online sign-in remains available; the app does not bypass local unlock to expose offline data. Always sign out before handing a shared device to another person.

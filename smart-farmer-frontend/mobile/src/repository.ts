@@ -60,6 +60,11 @@ export class LocalRepository {
     return this.exclusive(async () => { await this.db.runAsync('INSERT INTO preferences(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value)); });
   }
 
+  /** A late acknowledgement must not erase a more recent review attempt. */
+  removePreferenceIf(key: string, expected: unknown): Promise<void> {
+    return this.exclusive(async () => { await this.db.runAsync('DELETE FROM preferences WHERE key = ? AND value = ?', key, JSON.stringify(expected)); });
+  }
+
   formDraft<T>(farmId: string, key: string): Promise<T | null> {
     return this.exclusive(async () => { const row = await this.db.getFirstAsync<JsonRow>('SELECT value FROM form_drafts WHERE farm_id = ? AND form_key = ?', farmId, key); return row ? JSON.parse(row.value) as T : null; });
   }
