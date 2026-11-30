@@ -18,6 +18,47 @@ class FailureEvidence(unittest.TestCase):
         return (f"FARMER_XCUI_CHECKPOINT {checkpoint}\n"
                 f"FARMER_XCUI_TIMING {checkpoint} {milliseconds}\n")
 
+    def test_boundary_facts_preserve_phase_owner_order_and_unreturned_operations(self):
+        first = "FARMER_XCUI_BOUNDARY email keyboardAbsent authSheet false\n"
+        log = (first * 1000
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsentOwners none begin\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsentOwners none returned\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet begin\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet true\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsent springboard begin\n")
+        receipt = evidence.classify(log, "admin", "password")
+        self.assertEqual(receipt["boundaries"], [
+            dict(checkpoint="email", operation="keyboardAbsent", owner="authSheet", event="false"),
+            dict(checkpoint="password", operation="keyboardAbsentOwners", owner="none", event="begin"),
+            dict(checkpoint="password", operation="keyboardAbsentOwners", owner="none", event="returned"),
+            dict(checkpoint="password", operation="keyboardAbsent", owner="authSheet", event="begin"),
+            dict(checkpoint="password", operation="keyboardAbsent", owner="authSheet", event="true"),
+            dict(checkpoint="password", operation="keyboardAbsent", owner="springboard", event="begin"),
+        ])
+        markers = [f"FARMER_XCUI_BOUNDARY {phase} {operation} {owner} {event}\n"
+                   for phase in ["consent", "password", "farmWorkspace"]
+                   for operation in ["browserReadiness", "keyboardAbsent", "namedFarm"]
+                   for owner in ["none", "farmer", "safari", "authSheet", "springboard"]
+                   for event in ["begin", "returned", "true", "false"]]
+        facts = evidence.classify("".join(markers), "member", "farmWorkspace")["boundaries"]
+        self.assertEqual(len(facts), 128)
+        self.assertEqual(facts, [dict(zip(("checkpoint", "operation", "owner", "event"),
+                                         marker.split()[1:])) for marker in markers[:128]])
+
+    def test_boundary_facts_reject_private_unknown_and_decorated_payloads(self):
+        secret = "synthetic-private-field"
+        valid = "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet begin"
+        markers = [
+            valid + " " + secret, "prefix " + valid, valid + "\t",
+            valid + " count=12", valid + " length=24", valid + " sha256=" + "a" * 64,
+            valid.replace("password", secret), valid.replace("keyboardAbsent", secret),
+            valid.replace("authSheet", secret), valid.replace("begin", secret),
+            valid.replace("password", "test-launch"), valid.replace("begin", "1"),
+        ]
+        receipt = evidence.classify("\n".join(markers), "admin", "password")
+        self.assertEqual(receipt["boundaries"], [])
+        self.assertNotIn(secret, json.dumps(receipt))
+
     def test_checkpoint_timeline_retains_only_fixed_phase_names_and_elapsed_time(self):
         secret = "synthetic-private-field-value"
         log = (self.timing_marker("fixture", 0) + self.timing_marker("signedOut", 0)
@@ -83,12 +124,16 @@ class FailureEvidence(unittest.TestCase):
             private_log = root / "private.log"
             private_log.write_text(self.timing_marker("fixture", 0)
                                    + self.timing_marker("password", 250_000)
+                                   + "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet begin\n"
                                    + f"Private input: {secret}\nTest execution time allowance exceeded\n")
             output = root / "evidence"
             evidence.main([str(private_log), "member", "password", "not-a-device", str(output)])
             self.assertEqual([path.name for path in output.iterdir()], ["ios-member-failure.json"])
             receipt = json.loads((output / "ios-member-failure.json").read_text())
             self.assertEqual(receipt["checkpointTimings"][-1], {"checkpoint": "password", "elapsedMs": 250_000})
+            self.assertEqual(receipt["boundaries"], [
+                dict(checkpoint="password", operation="keyboardAbsent", owner="authSheet", event="begin"),
+            ])
             self.assertEqual(receipt["screenshot"], "not-requested")
             self.assertNotIn(secret, json.dumps(receipt))
             run.assert_not_called()

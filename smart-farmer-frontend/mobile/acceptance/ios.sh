@@ -8,7 +8,21 @@ case "$NATIVE_SUITE" in farm|invoice|tablet) ;; *) exit 2 ;; esac
 NATIVE_LOG_PID=''
 NATIVE_THREAD_WATCH_PID=''
 NATIVE_THREAD_STOP_FILE=''
+NATIVE_APP_STALL_WATCH_PID=''
+NATIVE_APP_STALL_CONTROL_OPEN=false
 stop_native_log() {
+  if [[ -n "$NATIVE_APP_STALL_WATCH_PID" ]]; then
+    : 2>/dev/null > "$RUNNER_TEMP/farmer-darwin-thread/stop-ios-app-products" || true
+    if [[ "$NATIVE_APP_STALL_CONTROL_OPEN" == true ]]; then
+      # An observer that already exited leaves a closed pipe. Confine SIGPIPE
+      # to this tiny subshell so the original journey's result is preserved.
+      (printf '%s\n' stop >&9) 2>/dev/null || true
+      exec 9>&-
+      NATIVE_APP_STALL_CONTROL_OPEN=false
+    fi
+    wait "$NATIVE_APP_STALL_WATCH_PID" 2>/dev/null || true
+    NATIVE_APP_STALL_WATCH_PID=''
+  fi
   if [[ -n "$NATIVE_THREAD_WATCH_PID" ]]; then
     : > "$NATIVE_THREAD_STOP_FILE" 2>/dev/null || true
     wait "$NATIVE_THREAD_WATCH_PID" 2>/dev/null || true
@@ -289,6 +303,16 @@ rm "$NATIVE_OFFLINE_FLAG"
 run_native_login "$NATIVE_PHONE" iphone ios-reconcile-login reconcile-signin
 maestro --device "$NATIVE_PHONE" test --format junit --output "$EVIDENCE/ios-reconcile.xml" --test-output-dir "$EVIDENCE/ios-reconcile" "$NATIVE_DIR/acceptance/reconcile-records.yaml"
 node "$NATIVE_DIR/acceptance/fixture.mjs" verify > "$EVIDENCE/ios-exactly-once.txt"
+# Observe only new product-flow events, even if the helper is scheduled late.
+# This separate observer never changes a Maestro command or its result.
+NATIVE_APP_LOG_OFFSET=$(stat -f %z "$EVIDENCE/ios-phone-startup.log" 2>/dev/null) || NATIVE_APP_LOG_OFFSET=invalid
+# FD 9 belongs only to this optional observer's control pipe. A fixed, tiny
+# stop message also works when another acceptance child inherited the writer.
+if exec 9> >(NATIVE_SUITE=farm exec node "$NATIVE_DIR/acceptance/ios-app-stall-watch.cjs" "$NATIVE_PHONE" "$NATIVE_APP_LOG_OFFSET" \
+  > "$EVIDENCE/ios-app-stall-observation.json" 2>/dev/null); then
+  NATIVE_APP_STALL_WATCH_PID=$!
+  NATIVE_APP_STALL_CONTROL_OPEN=true
+fi
 bash "$NATIVE_DIR/acceptance/product-smoke.sh" ios "$NATIVE_PHONE"
 bash "$NATIVE_DIR/acceptance/accounting-intake.sh" ios "$NATIVE_PHONE"
 stop_native_log

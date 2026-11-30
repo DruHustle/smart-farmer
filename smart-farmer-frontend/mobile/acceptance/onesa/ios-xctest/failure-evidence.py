@@ -30,6 +30,29 @@ INPUT_MISMATCH = re.compile(
 TIMED_CHECKPOINTS = set("fixture signedOut reauthenticate rememberedSession configRetry signInControl consent email password remember firstSubmit mfa secondSubmit returnLink nativeInvitation joinFarm farmWorkspace forumTab forumScreen forumFeed completed".split())
 TIMING_MARKER = re.compile(r"FARMER_XCUI_TIMING ([A-Za-z]+) (0|[1-9][0-9]{0,6})")
 CHECKPOINT_MARKER = re.compile(r"FARMER_XCUI_CHECKPOINT ([A-Za-z]+)")
+BOUNDARY_MARKER = re.compile(
+    r"FARMER_XCUI_BOUNDARY (" + "|".join(sorted(TIMED_CHECKPOINTS)) + r") "
+    r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|"
+    r"keyboardDoneOwners|keyboardDoneLookup|keyboardDoneTap|keyboardPresent|keyboardAbsentOwners|keyboardAbsent|"
+    r"invitationVisible|unjoinedWorkspace|unjoinedForum|membershipSyncReady|membershipSync|"
+    r"invitationEntry|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "
+    r"(none|farmer|safari|authSheet|springboard) (begin|returned|true|false)"
+)
+
+
+def boundary_facts(log):
+    # Bounded first-seen progress, not a claim that a later repeated poll returned.
+    facts = []
+    seen = set()
+    for line in log.splitlines():
+        match = BOUNDARY_MARKER.fullmatch(line)
+        if not match or match.groups() in seen:
+            continue
+        seen.add(match.groups())
+        facts.append(dict(zip(("checkpoint", "operation", "owner", "event"), match.groups())))
+        if len(facts) == 128:
+            break
+    return facts
 
 
 def checkpoint_timings(log, checkpoint):
@@ -79,6 +102,7 @@ def classify(log, role, checkpoint):
         "sourceLines": sorted({int(line) for line in re.findall(r"PortalColdTests\.swift:(\d{1,5})(?::\d+)?:", log) if 0 < int(line) < 10000})[:20],
         "controls": [dict(zip(("phase", "owner", "control", "fact"), fact))
                      for fact in list(dict.fromkeys(CONTROL_FACT.findall(log)))[:64]],
+        "boundaries": boundary_facts(log),
     }
     if role == "admin" and checkpoint == "mfa":
         categories = set(INPUT_MISMATCH.findall(log))

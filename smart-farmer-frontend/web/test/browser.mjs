@@ -134,17 +134,18 @@ try {
   pass('One ordinary signup entry preserves same-tab and new-tab registration returns; configured direct signup retains PKCE, nonce and account-language mapping');
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
-  pass('Signed-out visitors see six labelled feature samples without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px)');
+  pass('Signed-out visitors navigate the nine-feature tour and mobile apps section without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px, en 390px)');
   const context = await browser.newContext({viewport: {width: 390, height: 844}, timezoneId: 'America/Los_Angeles'});
   watchContext(context); page = await context.newPage(); page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(15000);
   checkpoint('Register owner and acknowledge recovery code');
   await page.goto(ui);
-  const publishedApps = appStoreListings.filter(listing => listing.url);
-  const apps = page.getByRole('navigation', {name:sn.farmerApps});
-  if (publishedApps.length) await expectVisible(apps);
-  else assert.equal(await apps.count(), 0);
-  for (const {device, store, url} of publishedApps) {
-    assert.equal(await apps.getByRole('link', {name:`${device} · ${store}`, exact:true}).getAttribute('href'), url);
+  const apps = page.getByRole('region', {name:sn.mobileTitle, exact:true});
+  await expectVisible(apps);
+  for (const {device, store, url} of appStoreListings) {
+    await expectVisible(apps.getByText(device, {exact:true}));
+    const link = apps.getByRole('link', {name:`${device} · ${store}`, exact:true});
+    if (url) assert.equal(await link.getAttribute('href'), url);
+    else assert.equal(await link.count(), 0);
   }
   await page.getByRole('button', {name: sn.register, exact: true}).click();
   await page.getByLabel(sn.username, {exact: true}).fill(username); await page.getByLabel(sn.password, {exact: true}).fill(password); await page.getByLabel(sn.farmName, {exact: true}).fill('Browser acceptance farm');

@@ -1,11 +1,15 @@
+import ast
 import copy
 import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -128,6 +132,134 @@ class SourceGuardTests(unittest.TestCase):
         with patch("release.ci_gate.verify") as checks, self.assertRaises(ValueError):
             release.check_source(self.config, self.sha, root=self.root, env=env, work=self.work)
         checks.assert_not_called()
+
+    def test_source_cli_before_auth_verifies_the_prepared_checkout_and_current_main(self):
+        origin = Path(self.directory.name) / "origin.git"
+        subprocess.run(["git", "init", "--bare", str(origin)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "origin", "main")
+        release.stamp_native(self.config, self.record, "android", self.root, work=self.work)
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_REPOSITORY": self.config["repository"], "GITHUB_SHA": self.sha}
+        argv = ["release.py", "source", "--source-sha", self.sha, "--build-number", "17"]
+        check_source = release.check_source
+        with patch("release.load_config", return_value=self.config), \
+                patch("release.check_source", side_effect=lambda config, expected, **kwargs:
+                      check_source(config, expected, root=self.root, env=env, **kwargs)), \
+                patch("release.ci_gate.verify") as checks:
+            with patch.object(sys, "argv", argv + ["--work", str(self.work)]):
+                release.main()
+            checks.assert_called_once_with(self.config, self.sha, env)
+            checks.reset_mock()
+            with patch.object(sys, "argv", argv), self.assertRaisesRegex(ValueError, "Tracked source is not clean"):
+                release.main()
+            (self.root / "backend/policy.ts").write_text("changed source\n")
+            with patch.object(sys, "argv", argv + ["--work", str(self.work)]), \
+                    self.assertRaisesRegex(ValueError, "outside the authorized"):
+                release.main()
+            checks.assert_not_called()
+
+
+class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
+    @staticmethod
+    def condition(expression, **overrides):
+        """Evaluate this workflow's boolean/equality subset for dispatch cases."""
+        values = {"github.event_name": "workflow_dispatch", "github.repository": "DruHustle/smart-farmer",
+                  "github.ref": "refs/heads/main", "github.run_attempt": "1",
+                  "inputs.platform": "android-console", "inputs.play_console_reviewed": True,
+                  "env.GOOGLE_PLAY_AUTH_MODE": "workload_identity_federation", "success": True, **overrides}
+        expression = re.sub(r"\b(?:github|inputs|env)\.[a-zA-Z_]+\b", lambda match: repr(values[match[0]]), expression)
+        expression = expression.replace("&&", " and ").replace("||", " or ")
+        expression = re.sub(r"\btrue\b", "True", expression)
+        def evaluate(node):
+            if isinstance(node, ast.Constant):
+                return node.value
+            if isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
+                return (all if isinstance(node.op, ast.And) else any)(evaluate(item) for item in node.values)
+            if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq):
+                return evaluate(node.left) == evaluate(node.comparators[0])
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "success" and not node.args and not node.keywords:
+                return values["success"]
+            raise AssertionError("Unsupported workflow condition in credential-boundary test")
+        return bool(evaluate(ast.parse(expression, mode="eval").body))
+
+    def workflow_jobs(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        header, jobs_text = workflow.split("\njobs:\n", 1)
+        return header, dict(re.findall(r"^  ([a-z_]+):\n(.*?)(?=^  [a-z_]+:\n|\Z)", jobs_text, re.M | re.S))
+
+    @staticmethod
+    def step_condition(step):
+        return next(line.strip()[4:] for line in step.splitlines() if line.strip().startswith("if: "))
+
+    def test_google_oidc_is_android_only_and_follows_reviewed_prepared_source(self):
+        header, jobs = self.workflow_jobs()
+        android = jobs["android"]
+        self.assertNotIn("id-token:", header + "".join(body for name, body in jobs.items() if name != "android"))
+        self.assertRegex(android, r"permissions:\n(?:      [^\n]+\n)*      id-token: write")
+        steps = android.split("\n      - ")[1:]
+        auth_index = next(index for index, step in enumerate(steps) if "uses: google-github-actions/auth@" in step)
+        auth = steps[auth_index]
+        for condition in ("env.GOOGLE_PLAY_AUTH_MODE == 'workload_identity_federation'",
+                          "inputs.play_console_reviewed == true", "github.run_attempt == '1'"):
+            self.assertIn(condition, next(line for line in auth.splitlines() if line.strip().startswith("if:")))
+        self.assertIn("create_credentials_file: false", auth)
+        self.assertIn("export_environment_variables: false", auth)
+        self.assertIn("access_token_scopes: https://www.googleapis.com/auth/androidpublisher", auth)
+        self.assertIn("release.py source", steps[auth_index - 1])
+        self.assertIn('--work "$RUNNER_TEMP/onesa-mobile-release"', steps[auth_index - 1])
+        self.assertTrue(any("release.py sign --platform android" in step for step in steps[:auth_index - 1]))
+        self.assertIn("release.py upload --platform android", steps[auth_index + 1])
+        self.assertIn("GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google_play_auth.outputs.access_token }}", steps[auth_index + 1])
+
+    def test_console_dispatch_keeps_main_gates_and_cannot_select_google_oauth_or_upload(self):
+        header, jobs = self.workflow_jobs()
+        self.assertIn("options: [both, android, ios, android-console]", header)
+        self.assertIn("default: both", header)
+        android = jobs["android"]
+        self.assertIn("environment: mobile-internal", android)
+        job_condition = self.step_condition(android.split("    steps:\n", 1)[0])
+        steps = android.split("\n      - ")[1:]
+        auth = next(step for step in steps if "uses: google-github-actions/auth@" in step)
+        upload_step = next(step for step in steps if "release.py upload --platform android" in step)
+        full_preflight = next(step for step in steps if step.rstrip().endswith("release.py preflight --platform android"))
+        console_preflight = next(step for step in steps if "release.py preflight --platform android --signing-only" in step)
+        self.assertNotIn("GOOGLE_", console_preflight)
+        for platform in ("both", "android", "ios", "android-console", "unknown"):
+            selected = {"inputs.platform": platform}
+            with self.subTest(platform=platform):
+                self.assertEqual(self.condition(job_condition, **selected), platform in {"both", "android", "android-console"})
+                for step in (auth, upload_step, full_preflight):
+                    self.assertEqual(self.condition(self.step_condition(step), **selected), platform in {"both", "android"})
+                self.assertEqual(self.condition(self.step_condition(console_preflight), **selected), platform == "android-console")
+        for invalid in ({"github.event_name": "pull_request"}, {"github.ref": "refs/heads/topic"},
+                        {"github.repository": "DruHustle/another-app"}):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(self.condition(job_condition, **invalid))
+
+    def test_console_preparation_requires_fresh_review_and_exports_only_after_success(self):
+        _, jobs = self.workflow_jobs()
+        review = next(step for step in jobs["qualify"].split("\n      - ")[1:] if "PLAY_CONSOLE_REVIEWED:" in step)
+        self.assertTrue(self.condition(self.step_condition(review)))
+        gate = textwrap.dedent(review.split("        run: |\n", 1)[1])
+        for reviewed, attempt, valid in (("true", "1", True), ("false", "1", False), ("true", "2", False), ("true", "", False)):
+            with self.subTest(reviewed=reviewed, attempt=attempt):
+                result = subprocess.run(["bash", "-c", gate], env={"PLAY_CONSOLE_REVIEWED": reviewed, "GITHUB_RUN_ATTEMPT": attempt},
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+                self.assertEqual(result.returncode == 0, valid)
+        steps = jobs["android"].split("\n      - ")[1:]
+        direct_index = next(index for index, step in enumerate(steps) if "archive: false" in step)
+        direct = steps[direct_index]
+        self.assertTrue(self.condition(self.step_condition(direct)))
+        self.assertFalse(self.condition(self.step_condition(direct), success=False))
+        self.assertFalse(self.condition(self.step_condition(direct), **{"inputs.platform": "android"}))
+        self.assertIn("path: ${{ runner.temp }}/onesa-mobile-release/artifacts/upload.aab", direct)
+        self.assertIn("if-no-files-found: error", direct)
+        source_index = next(index for index, step in enumerate(steps) if "release.py source" in step and '--work "$RUNNER_TEMP/onesa-mobile-release"' in step)
+        sign_index = next(index for index, step in enumerate(steps) if "release.py sign --platform android" in step)
+        self.assertLess(sign_index, source_index)
+        self.assertLess(source_index, direct_index)
+        self.assertNotIn("continue-on-error:", "".join(steps[:direct_index + 1]))
 
 
 class FarmerPrivacyAggregationTests(unittest.TestCase):
@@ -699,8 +831,10 @@ class ExactProductCITests(unittest.TestCase):
         self.assertEqual(pages, [1, 2])
 
     def test_release_jobs_cannot_be_used_as_their_own_product_gate(self):
-        with self.assertRaises(ValueError):
-            ci_gate.required_checks({"requiredChecks": ["Native source and release contract"]})
+        for name in ("Native source and release contract", "Sign and publish Google Play internal bundle",
+                     "Sign and publish internal TestFlight build", "Prepare signed bundle for Play Console"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                ci_gate.required_checks({"requiredChecks": [name]})
 
 
 class UnknownAppleOutcomeTests(unittest.TestCase):

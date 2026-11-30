@@ -51,6 +51,40 @@ final class PortalColdTests: XCTestCase {
     }
     private var recordedControls = Set<String>()
 
+    private enum BoundaryOperation: String {
+        case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup
+        case keyboardDoneOwners, keyboardDoneLookup, keyboardDoneTap, keyboardPresent, keyboardAbsentOwners, keyboardAbsent
+        case invitationVisible, unjoinedWorkspace, unjoinedForum, membershipSyncReady, membershipSync
+        case invitationEntry, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
+    }
+    private enum BoundaryOwner: String { case none, farmer, safari, authSheet, springboard }
+    private enum BoundaryEvent: String { case begin, returned, yes = "true", no = "false" }
+    private var recordedBoundaries = Set<String>()
+
+    // First-seen progress only: a prior return does not prove a later poll returned.
+    // No labels, inputs, element payloads, extra queries or per-key events leave here.
+    private func boundary(_ operation: BoundaryOperation, _ event: BoundaryEvent, owner: BoundaryOwner = .none) {
+        let value = [currentCheckpoint.rawValue, operation.rawValue, owner.rawValue, event.rawValue].joined(separator: " ")
+        guard recordedBoundaries.count < 128, recordedBoundaries.insert(value).inserted else { return }
+        print("FARMER_XCUI_BOUNDARY " + value)
+    }
+
+    @MainActor private func observe(_ operation: BoundaryOperation, owner: BoundaryOwner = .none,
+                                   _ read: () -> Bool) -> Bool {
+        boundary(operation, .begin, owner: owner)
+        let result = read()
+        boundary(operation, result ? .yes : .no, owner: owner)
+        return result
+    }
+
+    @MainActor private func boundaryOwner(_ owner: XCUIApplication) -> BoundaryOwner {
+        if owner === app { return .farmer }
+        if owner === safari { return .safari }
+        if owner === authSheet { return .authSheet }
+        if owner === springboard { return .springboard }
+        return .none
+    }
+
     @discardableResult private func controlFact(_ phase: ControlPhase, _ owner: ControlOwner,
                                                 _ control: PreInputControl, _ fact: ControlFact) -> Bool {
         let value = [phase.rawValue, owner.rawValue, control.rawValue, fact.rawValue].joined(separator: " ")
@@ -136,6 +170,8 @@ final class PortalColdTests: XCTestCase {
     }
 
     @MainActor private func browserConsent() -> XCUIElement? {
+        boundary(.consentLookup, .begin)
+        defer { boundary(.consentLookup, .returned) }
         // Only query the exact system prompt. Enumerating every alert on a stale
         // background SafariViewService can abort XCTest before authorization.
         let prompt = NSPredicate(format: "label MATCHES[c] %@",
@@ -161,6 +197,7 @@ final class PortalColdTests: XCTestCase {
                                          _ ready: @escaping () -> Bool) -> Bool {
         var lastConsentTap: Date?
         var retriedConsent = false
+        boundary(.browserReadiness, .begin)
         let visible = waitFor({
             // A SpringBoard consent alert can abort a full-screen XCTest
             // snapshot on a cold simulator. Prefer its exact verified native
@@ -172,7 +209,9 @@ final class PortalColdTests: XCTestCase {
                 }
                 retriedConsent = lastConsentTap != nil
                 lastConsentTap = Date()
+                self.boundary(.consentTap, .begin)
                 accept.tap()
+                self.boundary(.consentTap, .returned)
                 self.renderObserved(.consentTapped)
                 return false
             }
@@ -202,7 +241,9 @@ final class PortalColdTests: XCTestCase {
                 }
                 retriedConsent = lastConsentTap != nil
                 lastConsentTap = Date()
+                self.boundary(.consentTap, .begin)
                 consent.tap()
+                self.boundary(.consentTap, .returned)
                 self.renderObserved(.consentTapped)
                 return false
             }
@@ -212,11 +253,12 @@ final class PortalColdTests: XCTestCase {
                 owner.state == .runningForeground && owner.webViews.firstMatch.exists
             }
         }, seconds: 90)
+        boundary(.browserReadiness, visible ? .yes : .no)
         guard visible else {
             if captureFailure { captureConsentFailure() }
             return false
         }
-        return waitFor(ready) || ready()
+        return observe(.issuerLookup) { waitFor(ready) || ready() }
     }
 
     @MainActor private func field(_ label: String, in web: XCUIElement) -> XCUIElement {
@@ -311,15 +353,27 @@ final class PortalColdTests: XCTestCase {
     @MainActor private func dismissNativeKeyboard() throws {
         var doneTyping: XCUIElement?
         XCTAssertTrue(waitFor({
-            for surface in browserOwners + [springboard] {
+            boundary(.keyboardDoneOwners, .begin)
+            let owners = browserOwners + [springboard]
+            boundary(.keyboardDoneOwners, .returned)
+            for surface in owners {
                 let done = surface.buttons["Done"].firstMatch
-                if done.exists && done.isHittable { doneTyping = done; return true }
+                if observe(.keyboardDoneLookup, owner: boundaryOwner(surface), { done.exists && done.isHittable }) {
+                    doneTyping = done; return true
+                }
             }
             return false
         }, seconds: 10), "Native browser Done control")
+        boundary(.keyboardDoneTap, .begin)
         try XCTUnwrap(doneTyping).tap()
+        boundary(.keyboardDoneTap, .returned)
         XCTAssertTrue(waitFor({
-            (self.browserOwners + [self.springboard]).allSatisfy { !$0.keyboards.firstMatch.exists }
+            self.boundary(.keyboardAbsentOwners, .begin)
+            let owners = self.browserOwners + [self.springboard]
+            self.boundary(.keyboardAbsentOwners, .returned)
+            return owners.allSatisfy { owner in
+                self.observe(.keyboardAbsent, owner: self.boundaryOwner(owner)) { !owner.keyboards.firstMatch.exists }
+            }
         }, seconds: 10), "Native keyboard dismissed before form action")
     }
 
@@ -753,6 +807,8 @@ final class PortalColdTests: XCTestCase {
     }
 
     @MainActor private func portalCancel() -> BrowserAction? {
+        boundary(.cancelLookup, .begin)
+        defer { boundary(.cancelLookup, .returned) }
         // The localized issuer is real WebKit UI, not a synthetic callback.
         // XCUITest may expose it under SafariViewService or the foreground app.
         // The embedded issuer's Cancel button is exposed by foreground Farmer.
@@ -791,6 +847,8 @@ final class PortalColdTests: XCTestCase {
     }
 
     @MainActor private func renderedCancel() -> BrowserAction? {
+        boundary(.renderedCancelLookup, .begin)
+        defer { boundary(.renderedCancelLookup, .returned) }
         guard let screen = renderedScreen() else { return nil }
         if let action = renderedAction(in: screen, labels: ["Cancel sign-in"],
                                        landmarks: ["Sign in to Onesa", "Remember this browser"]) {
@@ -900,19 +958,27 @@ final class PortalColdTests: XCTestCase {
         try returnToFarmer(issuerOwner: surface as? XCUIApplication)
         checkpoint(.nativeInvitation)
         let invitation = app.descendants(matching: .any)["first-farm-invitation"].firstMatch
-        let invitationVisible = { self.app.state == .runningForeground && invitation.exists }
+        let invitationVisible = {
+            self.observe(.invitationVisible, owner: .farmer) { self.app.state == .runningForeground && invitation.exists }
+        }
         if !waitFor(invitationVisible, seconds: 25) {
             // Only retry membership discovery in the signed-in, unjoined workspace.
             // Never replay sign-in, token exchange, or farm invitation acceptance.
             XCTAssertEqual(app.state, .runningForeground, "Callback did not return to Farmer")
             let workspace = app.descendants(matching: .any)["workspace-language"].firstMatch
-            XCTAssertTrue(workspace.exists, "The signed-in workspace did not open")
-            XCTAssertFalse(app.descendants(matching: .any)["tab-forum"].firstMatch.exists,
+            XCTAssertTrue(observe(.unjoinedWorkspace, owner: .farmer) { workspace.exists }, "The signed-in workspace did not open")
+            XCTAssertFalse(observe(.unjoinedForum, owner: .farmer) { app.descendants(matching: .any)["tab-forum"].firstMatch.exists },
                            "The fixture already belongs to a farm")
             let sync = app.buttons["workspace-sync"].firstMatch
-            XCTAssertTrue(waitFor({ invitationVisible() || (sync.exists && sync.isEnabled && sync.isHittable) }, seconds: 10),
+            XCTAssertTrue(waitFor({
+                invitationVisible() || self.observe(.membershipSyncReady, owner: .farmer) { sync.exists && sync.isEnabled && sync.isHittable }
+            }, seconds: 10),
                           "Membership loading did not finish or offer Sync")
-            if !invitationVisible() { sync.tap() }
+            if !invitationVisible() {
+                boundary(.membershipSync, .begin, owner: .farmer)
+                sync.tap()
+                boundary(.membershipSync, .returned, owner: .farmer)
+            }
             XCTAssertTrue(waitFor(invitationVisible, seconds: 25),
                           "The first-farm invitation did not appear after membership discovery")
         }
@@ -920,23 +986,35 @@ final class PortalColdTests: XCTestCase {
         // a second runner here used to lose the visible invitation mid-handoff.
         checkpoint(.joinFarm)
         let forum = app.descendants(matching: .any)["tab-forum"].firstMatch
-        XCTAssertFalse(forum.exists, "Uninvited account has no workspace")
+        XCTAssertFalse(observe(.unjoinedForum, owner: .farmer) { forum.exists }, "Uninvited account has no workspace")
+        boundary(.invitationEntry, .begin, owner: .farmer)
         invitation.tap()
         invitation.typeText(try XCTUnwrap(env["FARMER_INVITE"]))
+        boundary(.invitationEntry, .returned, owner: .farmer)
         // The secure native keyboard covers the Join control. Use Farmer's
         // visible dismissal action before scrolling; a full-screen swipe can
         // otherwise start over the keyboard and never reach the ScrollView.
-        if app.keyboards.firstMatch.exists {
+        if observe(.keyboardPresent, owner: .farmer, { app.keyboards.firstMatch.exists }) {
             let dismiss = app.descendants(matching: .any)["keyboard-dismiss"].firstMatch
-            try XCTUnwrap(waitFor({ dismiss.exists && dismiss.isHittable }, seconds: 10) ? dismiss : nil,
-                          "Native invitation keyboard dismissal is available").tap()
-            XCTAssertTrue(waitFor({ !self.app.keyboards.firstMatch.exists }, seconds: 10),
+            let control = try XCTUnwrap(waitFor({
+                self.observe(.keyboardDoneLookup, owner: .farmer) { dismiss.exists && dismiss.isHittable }
+            }, seconds: 10) ? dismiss : nil, "Native invitation keyboard dismissal is available")
+            boundary(.keyboardDoneTap, .begin, owner: .farmer)
+            control.tap()
+            boundary(.keyboardDoneTap, .returned, owner: .farmer)
+            XCTAssertTrue(waitFor({
+                self.observe(.keyboardAbsent, owner: .farmer) { !self.app.keyboards.firstMatch.exists }
+            }, seconds: 10),
                           "Native invitation keyboard dismissed before joining")
         }
         let join = app.descendants(matching: .any)["first-farm-join"].firstMatch
-        if !join.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        _ = try XCTUnwrap(waitFor({ join.exists && join.isEnabled && join.isHittable }) ? true : nil, "Invitation can be submitted")
+        if !observe(.joinHittable, owner: .farmer, { join.isHittable }) { app.scrollViews.firstMatch.swipeUp() }
+        _ = try XCTUnwrap(waitFor({
+            self.observe(.joinReady, owner: .farmer) { join.exists && join.isEnabled && join.isHittable }
+        }) ? true : nil, "Invitation can be submitted")
+        boundary(.joinTap, .begin, owner: .farmer)
         join.tap()
+        boundary(.joinTap, .returned, owner: .farmer)
         checkpoint(.farmWorkspace)
         let farmName = try XCTUnwrap(env["FARMER_FARM"])
         let farm = app.staticTexts[farmName].firstMatch
@@ -945,9 +1023,11 @@ final class PortalColdTests: XCTestCase {
         // farm and actionable Forum control; do not replay invitation or grant.
         // Keep individual assertions so an absent farm is distinguishable from
         // a still-mounting tab on the slowest clean macOS simulator.
-        XCTAssertTrue(waitFor({ farm.exists }, seconds: 90), "Joined farm becomes visible")
-        XCTAssertTrue(waitFor({ forum.exists && forum.isHittable }, seconds: 45), "Forum becomes actionable")
+        XCTAssertTrue(waitFor({ self.observe(.namedFarm, owner: .farmer) { farm.exists } }, seconds: 90), "Joined farm becomes visible")
+        XCTAssertTrue(waitFor({ self.observe(.forumReady, owner: .farmer) { forum.exists && forum.isHittable } }, seconds: 45), "Forum becomes actionable")
+        boundary(.englishWorkspace, .begin, owner: .farmer)
         assertEnglishWorkspace()
+        boundary(.englishWorkspace, .returned, owner: .farmer)
         checkpoint(.forumTab)
         forum.tap()
         checkpoint(.forumScreen)

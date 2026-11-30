@@ -13,7 +13,7 @@ def require(condition, message):
 def required_checks(config):
     names = config.get("requiredChecks")
     release_jobs = {"Native source and release contract", "Sign and publish Google Play internal bundle",
-                    "Sign and publish internal TestFlight build"}
+                    "Sign and publish internal TestFlight build", "Prepare signed bundle for Play Console"}
     require(isinstance(names, list) and 0 < len(names) <= 100
             and all(isinstance(name, str) and 0 < len(name) <= 160
                     and not re.search(r"[\x00-\x1f\x7f]", name) for name in names),

@@ -4,19 +4,21 @@ The repository owns `.github/workflows/mobile-internal-release.yml` and its loca
 `scripts/mobile_release/` implementation. Pull requests run credential-free native
 source and release-contract checks. Publication is an explicit `workflow_dispatch`
 on **current main**, with the exact reviewed `source_sha`, a deliberately chosen
-unused positive `build_number`, and `android`, `ios`, or `both`.
+unused positive `build_number`, and `android`, `ios`, or `both`. The separate
+`android-console` choice prepares the first signed Play Console upload; it does
+not authenticate to Google or publish a release.
 
-For `android` or `both`, an authorized operator must inspect this app's Google
-Play Console Publishing overview immediately before dispatch. Confirm there are
+For `android`, `both`, or `android-console`, an authorized operator must inspect
+this app's Google Play Console Publishing overview immediately before dispatch. Confirm there are
 no unrelated changes ready to send for review and no concurrent Console/API writer.
 Set `play_console_reviewed=true` only after that fresh observation. The input
-defaults to false on every dispatch; an unset or false value stops Android/both
+defaults to false on every dispatch; an unset or false value stops every Android choice
 before build or signing work. This is an operational check that an already
 authorized operator or assistant can perform, not a request for new permission.
 If the Console state cannot be checked, leave the input false and do not dispatch
 Android. An iOS-only release does not require this Google Play observation.
 
-Android/both releases also require `GITHUB_RUN_ATTEMPT=1`. GitHub's **Re-run jobs**
+All Android choices also require `GITHUB_RUN_ATTEMPT=1`. GitHub's **Re-run jobs**
 reuses old inputs, so it cannot supply a fresh Console observation. The early
 workflow gate and uploader both reject missing, malformed or later attempts.
 Inspect any previous provider outcome first, then make a new dispatch after
@@ -30,6 +32,54 @@ Record that counter with the source SHA; the pipeline does not guess a new versi
 or change the checked-in product version. Existing release, staged acceptance and
 hardware gates still apply before dispatch. Internal beta distribution does not
 establish public launch or physical-device acceptance.
+
+## First Google Play upload
+
+Google's [Edits guide](https://developers.google.com/android-publisher/edits)
+requires an initial upload through Play Console before the Edits API can manage
+an app. An empty app record or draft release is insufficient. Its guide uses the
+older APK terminology; the [current first-release instructions](https://support.google.com/googleplay/android-developer/answer/9859348)
+require an Android App Bundle for a new app.
+
+Use `platform=android-console` for this one-time preparation, with the reviewed
+current-main SHA, an independently checked unused build counter and the fresh
+Console observation above. It uses the same protected main-only environment,
+independent product CI gates, prepared-source snapshot, native compilation,
+upload-key signing, strict signature checks, package/version inspection and
+16 KB native-library checks as the normal Android release. It rechecks current
+main, all required CI results and the prepared source after signing. Only this
+explicit choice uses signing-only input preflight. It receives no Google API
+credential, runs neither Google OAuth nor any Play API operation, and leaves the
+receipt at `signed-not-uploaded`. Normal `android`/`both` preflight and upload
+requirements are unchanged.
+
+After a successful preparation run:
+
+1. Download the direct **upload.aab** artifact and the existing
+   **internal-android-SHA-build** archive containing `receipt.json`. The direct
+   AAB is retained without an enclosing ZIP and only after signing and the final
+   exact-source checks succeed. A failed run's retained diagnostics are not a
+   ready-to-upload release.
+2. Check the AAB's SHA-256 against `artifactSha256` in the receipt. Confirm the
+   receipt's repository, source SHA, package (`appId`), marketing version, build
+   counter, prepared-source digest and pinned upload-certificate fingerprint.
+   Recheck that this source is still current main and that its required native
+   and product checks succeeded before uploading the exact bytes.
+3. In the existing app's **Internal testing** release, follow the first-release
+   Console flow and upload that AAB. Preserve the configured Google-managed app
+   signing identity and selected internal tester lists. Verify the resulting
+   package, version/build and upload-certificate fingerprint against the receipt
+   before confirming the internal release. Any new legal consent remains a
+   separate account-owner action.
+4. Record the observed Console result separately from the unchanged signing
+   receipt. Confirm the actual internal release and tester availability; a
+   successful preparation workflow alone is not a store deployment.
+
+Subsequent releases can use `android` or `both` with a new unused build counter
+after inspecting the previous outcome and completing a fresh Console check.
+Do not re-upload the first bundle through the API or reuse its consumed counter.
+The Console can support [internal testing before full app setup](https://support.google.com/googleplay/android-developer/answer/9845334);
+this does not waive the repository's native acceptance, source or signing gates.
 
 The `requiredChecks` list in `.github/mobile-release.json` names the product CI
 checks that must have completed successfully on that exact main SHA. The workflow
@@ -118,12 +168,61 @@ values in this repository's protected `mobile-internal` environment.
 | `ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64` | Base64 bytes of the existing Google Play upload keystore |
 | `ANDROID_PLAY_UPLOAD_STORE_PASSWORD` | Its keystore password |
 | `ANDROID_PLAY_UPLOAD_KEY_PASSWORD` | The independently confirmed upload-key password |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Existing service account with access to this Play app |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Required only for the legacy `service_account_json` authentication mode |
 
 | Android variable | Purpose |
 | --- | --- |
 | `ANDROID_PLAY_UPLOAD_ALIAS` | Existing upload-key alias |
 | `ANDROID_PLAY_UPLOAD_CERT_SHA256` | SHA-256 fingerprint independently read from Play Console |
+| `GOOGLE_PLAY_AUTH_MODE` | `workload_identity_federation` for keyless Google authentication; unset or `service_account_json` retains the legacy JSON route |
+| `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` | Required in WIF mode: `projects/756595281178/locations/global/workloadIdentityPools/smart-farmer-github/providers/github` |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` | Required in WIF mode: `smart-farmer-play-publisher@onesa-mobile-releases.iam.gserviceaccount.com` |
+
+### Keyless Google Play authentication
+
+Smart Farmer can use GitHub OIDC and Google Workload Identity Federation (WIF)
+without creating a service-account JSON key. Select the explicit WIF mode and the
+dedicated provider and publisher above. Preflight verifies their exact identities
+and all Android signing inputs without requiring an access token before the build.
+Unknown modes, mismatched identities, or WIF variables without explicit WIF mode
+stop the release. A configured WIF route never falls back to a stored JSON key.
+To retain the legacy route, leave the two WIF identity variables empty and supply
+the existing JSON credential.
+
+Only the Android job has `id-token: write`. After compilation and signing, the
+workflow rechecks current main, the exact independent CI results and the prepared
+source snapshot. The pinned `google-github-actions/auth` action then requests a
+600-second service-account access token with only the
+`https://www.googleapis.com/auth/androidpublisher` OAuth scope. Its condition also
+requires this dispatch's Console acknowledgement and run attempt 1. The action
+creates no credential file and exports no Google environment variables. Only the
+following upload step receives `GOOGLE_PLAY_ACCESS_TOKEN`; the uploader repeats
+the source and store gates before any Play write. A missing or malformed token
+leaves the signed receipt unchanged. Build subprocesses receive neither the token
+nor GitHub's OIDC request variables.
+
+The provider trusts GitHub's `https://token.actions.githubusercontent.com` issuer
+with its default canonical provider audience. Its `google.subject` mapping is
+`assertion.sub`, and its attribute condition restricts all of these claims:
+
+```text
+assertion.repository_id == '1444706892' &&
+assertion.repository_owner_id == '51920419' &&
+assertion.repository == 'DruHustle/smart-farmer' &&
+assertion.ref == 'refs/heads/main' &&
+assertion.sub == 'repo:DruHustle/smart-farmer:environment:mobile-internal' &&
+assertion.workflow_ref == 'DruHustle/smart-farmer/.github/workflows/mobile-internal-release.yml@refs/heads/main'
+```
+
+The matching environment subject has `roles/iam.workloadIdentityUser` on only the
+dedicated publisher service account. The account still needs app-specific Play
+Console access, and the required Google APIs must be enabled. WIF authenticates
+the release identity; it does not grant Play app permissions or satisfy store
+setup, signing, native acceptance or Console review gates. No service-account
+key creation policy needs to be relaxed. These protected settings are account
+configuration; the workflow does not create or alter the provider or IAM bindings.
+
+### Android artifact identity
 
 The key password is not assumed to equal the store password. An existing direct APK
 `android-distribution` key is not automatically the Play upload key. No replacement
@@ -138,6 +237,8 @@ the pinned customer API origin, a nonempty bundled index and every JavaScript
 entry that index references. Missing or stale assets, a different origin and a
 remote WebView URL stop before upload. Expo IPA validation still requires its
 nonempty standalone JavaScript bundle.
+
+### Apple signing and TestFlight
 
 | Apple secret | Purpose |
 | --- | --- |
@@ -234,3 +335,7 @@ References: [Apple upload guidance](https://developer.apple.com/help/app-store-c
 [Google bundle upload](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.bundles/upload),
 [Google commit review behavior](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit),
 and [Google Console/API concurrency](https://developers.google.com/android-publisher/concurrency-considerations).
+
+Keyless authentication references: [Google WIF for deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines),
+[Google authentication action v3.0.0](https://github.com/google-github-actions/auth/tree/7c6bc770dae815cd3e89ee6cdf493a5fab2cc093),
+and [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc).

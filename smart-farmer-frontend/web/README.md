@@ -49,13 +49,28 @@ Serve `dist/` using HTTPS in production. Localhost is supported for development.
 
 The homepage pairs “Farm with insight. Move with confidence.” with “Keep your
 farm organised, from daily tasks to sales.” Sign-in, account creation and offline
-unlock remain beside the concise introduction. Verified app download links appear
-compactly in the footer only when configured; unpublished apps have no placeholder
-cards. The Shona and Zimbabwean Northern Ndebele strings remain draft translations
-pending fluent-language review. Text can wrap at narrow widths and enlarged text
-sizes without changing sign-in destinations.
+unlock remain beside the concise introduction. Two short header links, **Features**
+and **Mobile apps**, jump to the sections below. The Shona and Zimbabwean Northern
+Ndebele strings remain draft translations pending fluent-language review. Text can
+wrap at narrow widths and enlarged text sizes without changing sign-in destinations.
 
-The first screen works without an account. Below the sign-in card, a feature tour shows six features (daily work, crops and livestock, machinery and services, market, forum and reports), each with a clearly labelled synthetic example. The tour makes no API calls. Each card's "sign in to use" action stores that feature's route (`/?page=…`) before Onesa sign-in, so the visitor returns to that feature.
+The first screen works without an account. The existing feature tour now covers
+nine destinations: daily work, crops and livestock, advice and guidance, weather
+and alerts, market, services, money and accounts, records and insights, and forum.
+Each compact icon card has one capability description; synthetic prices, counts,
+task lists and progress bars have been removed. The real hero photograph remains.
+Advice describes guidance from recorded facts and reviewed references; AI answers
+are marked as coming soon. Weather describes observations and alert rules; live
+forecasts are marked as coming soon. The tour makes no API calls. Each card's
+"sign in to use" action stores that feature's route (`/?page=…`) before Onesa
+sign-in, so the visitor returns to that feature.
+
+A separate **Smart Farmer on mobile** section below the tour always identifies
+iPhone/iPad and Android. A shared coming-soon note names the stores whose apps are
+not yet published. Only verified public URLs in `src/components/app-store-listings.ts`
+become active links; the current null URLs remain noninteractive platform labels,
+without download buttons or store badges. The browser journey checks the section
+anchors, 320px layout, accessible tour and mobile section, and feature return route.
 
 Guests can also browse what the API already publishes without credentials: active market listings (`GET /v1/market/listings`, with photos) and service offers (`GET /v1/services`). A shared listing link (`/?listing=<id>`) opens that listing for a guest. Guests never send credentials and cannot write anything. Buying, asking, offering and booking start sign-in and return to the same listing or to services. Farm records, the forum, reports and every management or device action stay behind sign-in. The API answers those with 401 when there is no session.
 

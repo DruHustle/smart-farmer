@@ -110,6 +110,17 @@ Latest local verification after the document-picker dependency:
 
 For the independently witnessed administrator cold and remembered-session checks on a Mac, follow [the iPhone simulator procedure](acceptance/onesa/ios-assisted-admin.md).
 
+The next combined native qualification uses standard `macos-26` ARM runners as
+an environment comparison after unresolved Intel accessibility/main-loop stalls.
+This is not a diagnosed product fix. The current public repository uses
+[free standard hosted compute](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+Job logs record the actual Xcode/SDK/configuration/architecture. Existing device
+selection, journey assertions, retry policy and deadlines are unchanged. Debug
+simulator cache keys now include Xcode, simulator SDK and configuration, alongside the
+existing OS/architecture/native-input keys. The Release identity digest is
+unchanged. A new passing exact-source run is required; prior archive or simulator
+results do not qualify this comparison.
+
 Both platforms have compiled the final dependency set, including SQLCipher and the document picker, and passed executed native acceptance:
 
 | Platform | Verified job and artifact | Result |
@@ -172,6 +183,33 @@ The phone-only observer did not cover that tablet launch. The separate tablet
 observation closes this diagnostic gap; it does not establish the timeout's
 CPU, GC or scheduling cause or claim a successful iPad journey. Native acceptance
 must still run against the new source with the existing assertions and limits.
+
+The iPhone farm suite also has a separate app-stall observer for the product
+journeys. It starts at the current byte offset of the private app log, after
+offline reconciliation. For at most 30 minutes it watches for a fresh, exact
+XCTest main-run-loop timeout from `SmartFarmer`; an already observed recovery
+prevents sampling. It resolves the installed app executable for that simulator
+and verifies its PID, owner, path and process start through the qualified
+same-user Darwin helper. Identity is checked again after one one-second
+`sample` capture at 10 ms intervals, with an eight-second helper deadline.
+These limits do not change any Maestro assertion, journey deadline or retry.
+
+`ios-app-stall-observation.json` retains only numeric identity/timing fields and
+at most 128 sanitized main-thread frames. The raw report stays in a private
+temporary directory and is deleted after parsing; process arguments, paths,
+addresses, other-thread contents and unrecognized report text are omitted.
+The observer is limited to the CI test context, the loopback farm fixture and
+an explicitly isolated `_test` database. Cleanup uses both a stop marker and
+an owned control pipe; a closed pipe cannot replace the journey's exit result.
+Missing identity, stale events or unsupported sample formats remain
+inconclusive. Sampling can perturb execution, and absence of an observed
+recovery does not prove continuous blockage or identify its cause.
+
+This observer addresses the evidence gap in [native run 46440505463](https://github.com/DruHustle/smart-farmer/actions/runs/46440505463)
+at `8f6b8a6`: the iPhone app stopped servicing XCTest main-loop work during
+project planning for approximately 197 seconds, while the earlier Metro
+startup observer had already finished. The separate observer still requires
+execution on the next exact source; it is not a claim that the stall is fixed.
 
 To reproduce in CI, dispatch the Native acceptance workflow for the review branch. Development APK and simulator binaries are cached by OS/architecture/native dependencies/configuration/source, with current JavaScript served by Metro. The iPhone Onesa Release cache also includes bundled app source, Xcode/SDK versions and the fixture API origin. Android creates a disposable local debug identity. iOS simulator uses ad-hoc signing. No production keystore, Apple team or release profile is invented. Documentation-only edits do not rebuild native apps.
 

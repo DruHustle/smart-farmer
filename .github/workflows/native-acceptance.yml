@@ -180,7 +180,9 @@ jobs:
         # spending three simulator jobs on code unrelated to the failure.
         # Remove [ios-onesa-only] and requalify all suites before merging.
         suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || ((inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
-    runs-on: macos-26-intel
+    # Compare the standard ARM environment after unresolved Intel UI stalls.
+    # This is an environment qualification, not a claim that the stalls are fixed.
+    runs-on: macos-26
     # The cold farm projection is 104m50s. Tablet's measured cold build adds
     # 23m33s to its 80m14s recovery estimate, before the warm reset.
     # Give only those suites job headroom; action deadlines stay fixed.
@@ -213,6 +215,20 @@ jobs:
       - run: npm ci --prefix smart-farmer-backend
       - name: Install supplier invoice extraction tools
         run: brew install tesseract poppler
+      - name: Record the simulator toolchain and bind the Debug cache
+        id: ios-toolchain
+        run: |
+          set -euo pipefail
+          xcode_version=$(xcodebuild -version)
+          simulator_sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          [[ -n "$xcode_version" && ${#xcode_version} -le 160 ]]
+          [[ -n "$simulator_sdk" && ${#simulator_sdk} -le 32 ]]
+          printf '%s\nSimulator SDK: %s\nConfiguration: %s\nRunner architecture: %s\n' \
+            "$xcode_version" "$simulator_sdk" "$IOS_CONFIGURATION" "$RUNNER_ARCH"
+          if [[ "$IOS_CONFIGURATION" == Debug ]]; then
+            digest=$(printf '%s\n' "$xcode_version" "$simulator_sdk" "$IOS_CONFIGURATION" | shasum -a 256 | cut -d ' ' -f 1)
+            echo "prefix=debug-toolchain-$digest-" >> "$GITHUB_OUTPUT"
+          fi
       - name: Identify the bundled iPhone identity fixture
         if: matrix.suite == 'onesa'
         id: ios-release
@@ -233,7 +249,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/SmartFarmer-simulator.zip
-          key: native-ios-${{ steps.ios-release.outputs.prefix }}simulator-adhoc-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('smart-farmer-frontend/mobile/package-lock.json', 'smart-farmer-frontend/mobile/app.json', 'smart-farmer-frontend/mobile/plugins/**', 'smart-farmer-frontend/mobile/android/**', 'smart-farmer-frontend/mobile/ios/**') }}
+          key: native-ios-${{ steps.ios-release.outputs.prefix }}${{ steps.ios-toolchain.outputs.prefix }}simulator-adhoc-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('smart-farmer-frontend/mobile/package-lock.json', 'smart-farmer-frontend/mobile/app.json', 'smart-farmer-frontend/mobile/plugins/**', 'smart-farmer-frontend/mobile/android/**', 'smart-farmer-frontend/mobile/ios/**') }}
       - name: Compile native SQLCipher iOS simulator application
         if: steps.ios-binary.outputs.cache-hit != 'true'
         working-directory: smart-farmer-frontend/mobile

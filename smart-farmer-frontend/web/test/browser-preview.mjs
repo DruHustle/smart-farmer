@@ -78,17 +78,23 @@ export async function previewJourney(browser, ui, api, catalog) {
       }
       const preview = page.getByRole('region', {name: t.previewTitle});
       await preview.waitFor();
-      assert.equal(await preview.getByRole('article').count(), 6);
-      assert.equal(await preview.getByText(t.previewSample, {exact: true}).count(), 6);
-      for (const title of [t.previewTodayTitle, t.previewFarmTitle, t.services, t.market, t.forum, t.reports]) {
+      assert.equal(await preview.getByRole('article').count(), 9);
+      for (const title of [t.previewTodayTitle, t.previewFarmTitle, t.previewAdviceTitle, t.previewWeatherTitle, t.market, t.services, t.previewAccountingTitle, t.previewRecordsTitle, t.forum]) {
         await preview.getByRole('heading', {name: title, exact: true}).waitFor();
         const box = await preview.getByRole('button', {name: `${t.previewOpen}: ${title}`, exact: true}).boundingBox();
         assert.ok(box && box.height >= 44, `${title} action is a full-size tap target`);
       }
       // Only the features with public offers offer guest browsing.
       assert.equal(await preview.getByRole('button', {name: new RegExp('^' + t.guestBrowse + ':')}).count(), 2);
+      const navigation = page.getByRole('navigation', {name: t.previewNavigation});
+      await navigation.getByRole('link', {name: t.previewMobileApps, exact: true}).click();
+      assert.equal(new URL(page.url()).hash, '#mobile-apps');
+      await page.getByRole('region', {name: t.mobileTitle, exact: true}).waitFor();
+      await navigation.getByRole('link', {name: t.previewFeatures, exact: true}).click();
+      assert.equal(new URL(page.url()).hash, '#features');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll at ${width}px`);
       await accessible(page, '.public-preview');
+      await accessible(page, '.app-availability');
       signedOut.stop();
 
       const exchange = page.waitForResponse(api + '/v1/onesa/sessions');

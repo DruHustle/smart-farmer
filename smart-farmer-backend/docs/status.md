@@ -61,6 +61,27 @@ The numbered rows correspond exactly to section 23 of the brief. API evidence us
 
 ## Verification record
 
+### Current iPhone diagnostic follow-up (30 November 2026)
+
+At source `8f6b8a6c6cd28e41cbb5df659ad6c531562b5d00`, the iPhone farm job in
+[native run 46440505463](https://github.com/DruHustle/smart-farmer/actions/runs/46440505463/job/141923934840)
+completed offline restart and exactly-once reconciliation, then failed during
+project planning. Retained app-scoped XCTest events show main-run-loop work
+waiting approximately 197 seconds before it resumed. The existing Metro
+startup observer had finished earlier and collected no app-thread evidence.
+These events do not identify an app, UIKit, simulator or automation root cause.
+
+A separate bounded observer now arms before the iPhone product flows and can
+capture one sanitized main-thread stack from the verified installed app after
+an exact XCTest timeout. It keeps the Metro observer, native assertions,
+authentication behavior, retry policy and workflow time budgets unchanged.
+The focused Node regressions passed, including active/closed control-pipe
+cleanup with both successful and failing journey exit codes. A controlled
+Darwin identity regression is part of the existing macOS acceptance test
+discovery; it is skipped on Linux. Actual stack capture and the full native
+journeys remain pending on the combined exact source. The historical passing
+checkpoints below do not qualify this new revision.
+
 ### Completed local checks
 
 - Backend TypeScript build and **49 tests passed with zero failures or skips**. Database/API checks use real isolated PostgreSQL, including the cross-project input/feed restriction regression, inherited rabbit lineage, complete asset/command history pagination and payment-provider capability isolation. Three payment checks cover default refusal, test/live distinctions and unchanged manual ledgers.
@@ -74,6 +95,17 @@ The numbered rows correspond exactly to section 23 of the brief. API evidence us
 ### Combined CI acceptance
 
 CI has separate API/browser, native JavaScript and storage/container jobs. The native-acceptance workflow compiles and caches matching Android APK and iOS simulator binaries. Android and the iPhone/iPad farm suites run development builds through Maestro with current JavaScript from Metro. The iPhone Onesa suite runs an installed Release build through XCTest against the isolated HTTPS fixture. Its cache key also includes bundled app source, Xcode/SDK versions and the fixture API origin.
+
+The 30 November 2026 follow-up switches the next required iOS qualification to
+standard `macos-26` ARM as an environment comparison. Source `8f6b8a6` had
+unresolved native UI failures on Intel; its farm startup observer also recorded
+very high host load before the later project-sheet stall. These observations do
+not establish a shared cause. Debug cache reuse now binds the actual Xcode/SDK
+and configuration; architecture isolation and the Release identity digest are
+preserved. Public toolchain metadata is recorded without additional UI actions
+or waits; device selection is unchanged. Standard hosted compute remains free for
+this public repository. No assertion, retry or deadline was changed, and the combined
+candidate still requires its own passing native results.
 
 At checkpoint `7a75075edc2fb464aa93db082e09ac99f075e2cf`, [CI run 41759367935](https://github.com/DruHustle/smart-farmer/actions/runs/41759367935) passed all three jobs: API/edge/web-unit/full-browser, native JavaScript and storage/container. The [storage job](https://github.com/DruHustle/smart-farmer/actions/runs/41759367935/job/126343115751) also verified the actual backup runtime: both API/backup images built, backup Node 24.22.2, PostgreSQL 17.11 clients and Python 3.13.5 executed, and both encrypted restore tests passed with field-photo/camera-clip, tamper and non-empty-target verification. The actual backup image also restored a restricted archive fixture and refused traversal as its unprivileged runtime user.
 
