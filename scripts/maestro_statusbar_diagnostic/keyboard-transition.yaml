@@ -14,27 +14,27 @@ name: Synthetic keyboard transitions
       - assertVisible:
           id: fixture-body
       - assertVisible: Keyboard hidden
-      - assertVisible: '^0?9:41.*$'
+      - assertVisible: '^(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|(?:0?[1-9]|1[0-2]):[0-5][0-9][ \u00A0\u202F][AP]M)$'
       - tapOn:
           id: fixture-title
       - inputText: Synthetic title
       - assertVisible: Synthetic title
       - assertVisible: Keyboard shown
-      - assertVisible: '^0?9:41.*$'
+      - assertVisible: '^(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|(?:0?[1-9]|1[0-2]):[0-5][0-9][ \u00A0\u202F][AP]M)$'
       - tapOn:
           id: fixture-dismiss-keyboard
       - assertVisible: Keyboard hidden
-      - assertVisible: '^0?9:41.*$'
+      - assertVisible: '^(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|(?:0?[1-9]|1[0-2]):[0-5][0-9][ \u00A0\u202F][AP]M)$'
       - tapOn:
           id: fixture-body
       - inputText: Synthetic body
       - assertVisible: Synthetic body
       - assertVisible: Keyboard shown
-      - assertVisible: '^0?9:41.*$'
+      - assertVisible: '^(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|(?:0?[1-9]|1[0-2]):[0-5][0-9][ \u00A0\u202F][AP]M)$'
       - tapOn:
           id: fixture-dismiss-keyboard
       - assertVisible: Keyboard hidden
-      - assertVisible: '^0?9:41.*$'
+      - assertVisible: '^(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|(?:0?[1-9]|1[0-2]):[0-5][0-9][ \u00A0\u202F][AP]M)$'
       - tapOn:
           id: fixture-save
 - assertVisible: 'Completed: 12'

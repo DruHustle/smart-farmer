@@ -22,7 +22,8 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 LOCK = json.loads((HERE / "source-lock.json").read_text())
 BUNDLE_ID = "org.example.maestro.statusbarfixture"
-CLOCK_SELECTOR = "^0?9:41.*$"
+# simctl's visual clock override does not replace the live accessibility label.
+CLOCK_SELECTOR = r"^(?:(?:[01]?[0-9]|2[0-3]):[0-5][0-9]|(?:0?[1-9]|1[0-2]):[0-5][0-9][ \u00A0\u202F][AP]M)$"
 VISIBLE_CYCLE = [
     ("textRegex", "Synthetic record"),
     ("idRegex", "fixture-title"),

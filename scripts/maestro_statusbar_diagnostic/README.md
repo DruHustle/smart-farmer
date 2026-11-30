@@ -3,8 +3,8 @@
 This is a separate diagnostic for the iPhone XCTest server failure observed on
 30 November 2026. It is **not a Smart Farmer acceptance pass or a proven fix**.
 No product screen, authentication rule, native flow, assertion, retry policy or
-existing workflow deadline is changed. The driver candidate has not yet been
-compiled or exercised on Darwin when this diagnostic is introduced.
+existing workflow deadline is changed. The recorded attempts below distinguish
+completed Darwin build/regression evidence from the still-unqualified comparison.
 
 ## Evidence and scope
 
@@ -91,7 +91,7 @@ The harness performs these steps once, in order:
    bar clock to 09:41 and run the fixed synthetic flow once. It performs 12
    title-entry, keyboard-dismissal, body-entry and save cycles in one normal
    Maestro session, with mandatory visible assertions for the fields, entered
-   text, keyboard states and fixed clock. Failure is retained without rerunning
+   text, keyboard states and clock presence. Failure is retained without rerunning
    that flow or restarting its active driver. The control simulator is deleted.
 5. Apply the handler patch and the test-only patch. Build the separate regression
    target. Select only `StatusBarSnapshotTests` in a separate xctestrun and at the
@@ -106,11 +106,17 @@ The harness performs these steps once, in order:
 
 Both synthetic runs use JUnit reports and the same assertions. The evidence gate
 requires the exact ordered completed, non-optional assertion records in
-`commands.json`: 60 fixed-clock checks, 24 shown-keyboard checks, 36 hidden-keyboard
+`commands.json`: 60 clock-presence checks, 24 shown-keyboard checks, 36 hidden-keyboard
 checks, both fields and entered values in every cycle, and the final count of 12.
 The keyboard label comes from real UIKit keyboard show/hide notifications. The
 clock override uses Apple's documented
 [simctl status-bar command](https://developer.apple.com/videos/play/wwdc2020/10647/).
+The fixed visual clock remains useful for comparable screenshots, but the retained
+accessibility labels contain live time. The mandatory clock selector accepts only
+a complete valid 24-hour value, or a 12-hour value with `AM`/`PM` separated by one
+space, no-break space or narrow no-break space. It rejects invalid hours/minutes
+and unrelated prefixes/suffixes; it does not require accessibility time to equal
+the screenshot override. All five clock checks in each of the 12 cycles remain.
 These added queries can affect the race and are applied identically to both builds.
 
 Maestro's pinned
@@ -199,6 +205,26 @@ owned-simulator cleanup. Cleanup failures also remain secondary to the original
 installation error. The collection runs before disposal, with no install retry,
 warm-up, active-journey restart, or change to the 60-second install and existing
 boot/build/test/journey/workflow bounds.
+
+### Third attempt and live accessibility clock
+
+[Run 46490078359](https://github.com/DruHustle/smart-farmer/actions/runs/46490078359)
+at source `8b0d7aad172cb8d2498d0beb8a03e9e735aeea20` used the locked
+26.4.1/build 23E254a runtime and Xcode 26.6/SDK 26.5. Both distributions built and
+passed extraction/identity checks; the same verified fixture installed within
+the unchanged 60-second bound on both simulators. All eight Swift regression
+tests passed, and all owned-simulator cleanup commands succeeded.
+
+Both journeys then failed the first clock assertion before any keyboard
+transition. Each retained screenshot shows 9:41, while the corresponding
+accessibility node reads `7:16\u202fPM` for control and `7:24\u202fPM` for patched
+(the escaped character is a narrow no-break space). Neither retained log set
+contains the original invalid-AX/status-bar/server/refusal failure signature.
+The recorded `candidate_failed` outcome reflects the failed assertion and does
+not establish a candidate driver defect. This attempt does not qualify the patch.
+The clock-presence correction changes only the five selectors and their exact
+expected assertion value; all 182 mandatory ordered assertions, source/runtime
+pins, fixture bytes, driver patches and limits remain unchanged.
 
 ## Interpreting the outcome
 

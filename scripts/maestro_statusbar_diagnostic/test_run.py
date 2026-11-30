@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import sys
 import tempfile
 import time
@@ -113,9 +114,24 @@ class DiagnosticEvidenceTests(unittest.TestCase):
         (self.root / "commands.json").write_text(json.dumps(self.command_rows()))
         evidence = diagnostic.assertion_evidence(self.root)
         self.assertTrue(evidence["passed"])
+        self.assertEqual(evidence["completedMandatoryVisibleAssertions"], 182)
         self.assertEqual(evidence["clockChecks"], 60)
         self.assertEqual(evidence["keyboardShownChecks"], 24)
         self.assertEqual(evidence["keyboardHiddenChecks"], 36)
+
+    def test_clock_presence_accepts_retained_live_labels_but_rejects_invalid_times(self):
+        # Actual failure hierarchies retained these labels despite visual 9:41.
+        valid = ["7:16\u202fPM", "7:24\u202fPM", "0:00", "00:00", "9:41", "09:41", "23:59",
+                 "1:00 AM", "01:00 AM", "12:59 PM", "9:41\u00a0AM"]
+        invalid = ["", "Keyboard hidden", "Completed: 12", "24:00", "25:41", "12:60", "9:4",
+                   "00:41 AM", "0:41 AM", "13:41 PM", "123:45", "9:41PM", "9:41  PM",
+                   " 9:41", "9:41 ", "9:41\nPM", "9:41\n", "9:41 unrelated", "time 9:41"]
+        for label in valid:
+            self.assertIsNotNone(re.fullmatch(diagnostic.CLOCK_SELECTOR, label), repr(label))
+        for label in invalid:
+            self.assertIsNone(re.fullmatch(diagnostic.CLOCK_SELECTOR, label), repr(label))
+        flow = (diagnostic.HERE / "keyboard-transition.yaml").read_text()
+        self.assertEqual(flow.count("      - assertVisible: '" + diagnostic.CLOCK_SELECTOR + "'"), 5)
 
     def test_missing_or_reordered_mandatory_assertions_cannot_pass(self):
         self.assertFalse(diagnostic.assertion_evidence(self.root)["passed"])
