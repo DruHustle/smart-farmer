@@ -179,14 +179,15 @@ export function registerLivestockTracking(app:FastifyInstance,ctx:Context) {
   app.post('/v1/farms/:farmId/geofences',async(req,reply)=>{
     const a=await authorize(ctx,req,reply,manageRoles);if(!a)return;
     const b=fenceInput.parse(req.body);
-    return ctx.transaction(async c=>{
+    const result=await ctx.transaction(async c=>{
       await ensureManage(c,a.farmId,a.actor);
       if(b.projectId&&! (await c.query('SELECT id FROM projects WHERE farm_id=$1 AND id=$2',[a.farmId,b.projectId])).rowCount)
         throw new ApiError('project_not_found',404);
       const r=await c.query('INSERT INTO livestock_geofences(id,farm_id,name,project_id,latitude,longitude,radius_m,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,name,latitude,longitude,radius_m,project_id,active',[b.id,a.farmId,b.name,b.projectId,b.latitude,b.longitude,b.radiusMeters,a.actor]);
       await audit(c,a.farmId,a.actor,'livestock_geofence',b.id,'created','approved_boundary');
-      return reply.code(201).send(r.rows[0]);
+      return r.rows[0];
     });
+    return reply.code(201).send(result);
   });
   app.patch('/v1/farms/:farmId/geofences/:fenceId',async(req,reply)=>{
     const a=await authorize(ctx,req,reply,manageRoles);if(!a)return;
