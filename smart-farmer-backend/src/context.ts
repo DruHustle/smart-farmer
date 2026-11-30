@@ -11,8 +11,12 @@ export class ApiError extends Error {
 }
 export const writeRoles = ['owner','manager','worker'];
 export const manageRoles = ['owner','manager'];
+type AuthenticatedSession = {
+  userId: string;
+  commissioningReauthentication: 'managed_mfa' | 'password';
+};
 export function createContext(db: pg.Pool, central: ReturnType<typeof identityConfig>, localCredentials: boolean) {
-  async function user(req: FastifyRequest, reply: FastifyReply, requireFreshMfa = false) {
+  async function authenticatedSession(req: FastifyRequest, reply: FastifyReply, requireFreshMfa = false): Promise<AuthenticatedSession | null> {
     const value = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!value) { reply.code(401).send({error:'unauthorized'}); return null; }
     const result = await db.query('SELECT s.user_id,s.onesa_grant,s.onesa_token_issuer,u.onesa_subject,u.onesa_issuer FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()', [sha256(value)]);
@@ -53,7 +57,15 @@ export function createContext(db: pg.Pool, central: ReturnType<typeof identityCo
         throw error;
       }
     }
-    return account.user_id as string;
+    return {
+      userId: account.user_id as string,
+      // Only a verified session under the current managed authority can use
+      // central MFA. Local and legacy Portal sessions retain their password check.
+      commissioningReauthentication: account.onesa_subject && central?.managed ? 'managed_mfa' : 'password',
+    };
+  }
+  async function user(req: FastifyRequest, reply: FastifyReply, requireFreshMfa = false) {
+    return (await authenticatedSession(req, reply, requireFreshMfa))?.userId ?? null;
   }
   async function member(farmId: string, userId: string, roles?: string[]) {
     const result = await db.query('SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2', [farmId,userId]);
@@ -68,7 +80,7 @@ export function createContext(db: pg.Pool, central: ReturnType<typeof identityCo
     catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   }
-  return {db,user,member,transaction};
+  return {db,user,authenticatedSession,member,transaction};
 }
 export type Context = ReturnType<typeof createContext>;
 export async function audit(client: pg.PoolClient, farmId: string|null, actorId: string, entityType: string, entityId: string, action: string, reason: string, previous: unknown=null, current: unknown=null) {

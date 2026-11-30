@@ -6,6 +6,15 @@ import { completionEnglish } from './english';
 
 // Draft Shona and Northern Ndebele strings. Language review is tracked separately from implementation.
 export const completionMessages: Record<string, readonly [string, string]> = {
+  verifyWithOnesa: ['Simbisa neOnesa', 'Qinisekisa nge-Onesa'],
+  commissioningOnesaHint: ['Simbisa neOnesa uchishandisa akaundi iyi, woongorora wosimbisa kuiswa kwemudziyo.', 'Qinisekisa nge-Onesa usebenzisa le akhawunti, ubusuhlola uqinisekise ukufakwa komshini.'],
+  commissioningOnesaReturned: ['Kupinda neOnesa kwapera. Ongorora wosimbisa zvawaongorora pamudziyo.', 'Ukungena nge-Onesa kuphelile. Hlola uqinisekise okuhlolileyo emshinini.'],
+  commissioningPendingIntent: ['Chikumbiro chakachengetwa chakamirira kusimbiswa kwemhinduro. Ongorora mashoko aya usati waedza zvakare.', 'Isicelo esigciniweyo silindele ukuqinisekiswa kwempendulo. Hlola lolu lwazi ungakazami futhi.'],
+  commissioning_auth_unavailable: ['Kusimbisa kuiswa kwemudziyo hakusi kuwanikwa. Vandudza woedzazve.', 'Ukuqinisekisa ukufakwa komshini akutholakali. Vuselela uzame futhi.'],
+  fresh_mfa_required: ['Simbisa zvakare neOnesa, woongorora woedzazve.', 'Qinisekisa futhi nge-Onesa, ubusuhlola uzame futhi.'],
+  reauthentication_required: ['Pasiwedhi haina kusimbiswa. Edzazve.', 'Igama lokudlula aliqinisekiswanga. Zama futhi.'],
+  onesa_account_mismatch: ['Shandisa akaundi imwe chete yeOnesa yawakapinda nayo kuti usimbise fomu iri.', 'Sebenzisa i-akhawunti efanayo ye-Onesa ongene ngayo ukuze uqinisekise leli fomu.'],
+  onesa_reauthentication_cancelled: ['Kusimbisa hakuchabatanidzwi nefomu rakavhurika. Tanga zvakare.', 'Ukuqinisekisa akusaxhunyaniswanga lefomu elivuliweyo. Qala futhi.'],
   ...accountingMessages,
   ...trackingMarketMessages,
   ...farmToolsMessages,

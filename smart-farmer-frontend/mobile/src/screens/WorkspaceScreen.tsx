@@ -5,6 +5,7 @@ import { errorText, label, textFor } from '../i18n';
 import { languageOptions } from '../language';
 import { LocalRepository } from '../repository';
 import { traceSession } from '../session-transition';
+import type { ReauthenticateSession } from '../session-reauthentication';
 import { formatFarmTime } from '../time';
 import type { Language, Session } from '../types';
 import { KeyboardDismissButton, Button, Card, Choice, Field, Notice, colors, styles } from '../ui';
@@ -19,7 +20,7 @@ import { TodayScreen } from './TodayScreen';
 import { ForumScreen } from './ForumScreen';
 import { ViewerOverview } from './ViewerOverview';
 
-export function WorkspaceScreen({ session, repository, language, onLanguage, onExpired, onLogout, onLock, nativeBusy, onNativePrompt }: { session: Session; repository: LocalRepository; language: Language; onLanguage: (value: Language) => void; onExpired: () => void; onLogout: () => void; onLock: () => void; nativeBusy: boolean; onNativePrompt: (value: boolean) => void }) {
+export function WorkspaceScreen({ session, repository, language, onLanguage, onExpired, onLogout, onLock, nativeBusy, onNativePrompt, onReauthenticate }: { session: Session; repository: LocalRepository; language: Language; onLanguage: (value: Language) => void; onExpired: () => void; onLogout: () => void; onLock: () => void; nativeBusy: boolean; onNativePrompt: (value: boolean) => void; onReauthenticate: ReauthenticateSession }) {
   const [invitation, setInvitation] = useState('');
   const insets = useSafeAreaInsets();
   const work = useWorkspace(session, repository, language, onExpired);
@@ -72,7 +73,7 @@ export function WorkspaceScreen({ session, repository, language, onLanguage, onE
       {tab === 'farm' ? <FarmScreen work={work} language={language} onNativePrompt={onNativePrompt} /> : null}
       {tab === 'record' ? <RecordScreen work={work} language={language} nativeBusy={nativeBusy} onNativePrompt={onNativePrompt} /> : null}
       {tab === 'forum' ? <ForumScreen work={work} language={language} nativeBusy={nativeBusy} /> : null}
-      {tab === 'more' ? <MoreScreen work={work} language={language} onLogout={onLogout} onLock={onLock} onNativePrompt={onNativePrompt} /> : null}
+      {tab === 'more' ? <MoreScreen work={work} language={language} onLogout={onLogout} onLock={onLock} onNativePrompt={onNativePrompt} onReauthenticate={onReauthenticate} /> : null}
       </React.Fragment>}
     </ScrollView>
     <KeyboardDismissButton label={t.hideKeyboard} />

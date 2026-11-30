@@ -1,7 +1,9 @@
 import type { AccountLanguage } from './types';
+import { sameAccount, type AccountBinding } from './session-reauthentication';
 
 export type PendingOnesa = {
   state: string; nonce?:string; verifier: string; issuer: string; origin: string; language: AccountLanguage; expires: number;
+  reauthentication?: AccountBinding;
 };
 
 export function nativeCode(incoming: string, pending: PendingOnesa, origin: string, now = Date.now()): string {
@@ -112,7 +114,7 @@ export class PendingOnesaTransactions {
     });
   }
 
-  claim(incoming: string, origin: string): Promise<{pending: PendingOnesa; code: string} | null> {
+  claim(incoming: string, origin: string, reauthentication?: AccountBinding): Promise<{pending: PendingOnesa; code: string} | null> {
     return this.serialize(async () => {
       const raw = await this.store.read();
       if (!raw) return null;
@@ -120,6 +122,11 @@ export class PendingOnesaTransactions {
       let code: string;
       try {
         code = nativeCode(incoming, pending, origin);
+        // An abandoned MFA return must never become an ordinary cold-start
+        // sign-in, or be claimed by a different account's live form.
+        if (pending.reauthentication || reauthentication) {
+          if (!pending.reauthentication || !reauthentication || !sameAccount(pending.reauthentication, reauthentication)) throw new Error('onesa_reauthentication_cancelled');
+        }
       } catch (error) {
         // Only a denial already matched to this attempt ends it on a cold start.
         if (error instanceof Error && error.message === 'onesa_denied') await this.store.remove();
