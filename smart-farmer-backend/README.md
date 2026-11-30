@@ -39,3 +39,17 @@ An approved user has the Farmer product role `user`. Platform administrators
 require the `admin` Farmer role and MFA. Both enter with their existing farm
 memberships, and a first sign-in creates an empty farm list. The API checks the
 central grant on authenticated requests and enforces each farm role locally.
+
+Asset commissioning remains owner-only. Authenticated `GET /v1/me` and
+`PATCH /v1/me` identify the session's `commissioningReauthentication` mode:
+`managed_mfa` requires a current, verified managed Onesa grant with MFA less than
+five minutes old; `password` retains the local or legacy Portal password challenge.
+The mode is derived from the verified session, never an email, password sentinel
+or request flag. A missing or stale managed proof returns `fresh_mfa_required`;
+a missing or incorrect legacy/local password returns `reauthentication_required`.
+Commissioning rechecks ownership under the same farm and membership locks as
+role changes, including when replaying an earlier request. Hardware feedback,
+mapping, control interlocks and explicit confirmation remain required. The
+PostgreSQL commissioning suite uses signed synthetic identities and synthetic
+equipment records; it does not establish physical commissioning or provider MFA
+availability.

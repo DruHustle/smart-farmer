@@ -82,8 +82,17 @@ export function registerIdentity(app:FastifyInstance, ctx:Context, localCredenti
     reply.header('Cache-Control','no-store');
     return {token:value,userId:account.id,username:account.username,language:account.language,expiresAt:session.rows[0].expires_at};
   });
-  app.get('/v1/me',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const r=await db.query('SELECT id,username,language FROM users WHERE id=$1',[id]);return r.rows[0];});
-  app.patch('/v1/me',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const b=z.object({language}).strict().parse(req.body);const r=await db.query('UPDATE users SET language=$2 WHERE id=$1 RETURNING id,username,language',[id,b.language]);return r.rows[0];});
+  app.get('/v1/me',async(req,reply)=>{
+    const session=await ctx.authenticatedSession(req,reply);if(!session)return;
+    const r=await db.query('SELECT id,username,language FROM users WHERE id=$1',[session.userId]);
+    return {...r.rows[0],commissioningReauthentication:session.commissioningReauthentication};
+  });
+  app.patch('/v1/me',async(req,reply)=>{
+    const session=await ctx.authenticatedSession(req,reply);if(!session)return;
+    const b=z.object({language}).strict().parse(req.body);
+    const r=await db.query('UPDATE users SET language=$2 WHERE id=$1 RETURNING id,username,language',[session.userId,b.language]);
+    return {...r.rows[0],commissioningReauthentication:session.commissioningReauthentication};
+  });
   app.get('/v1/sessions',async(req,reply)=>{
     const id=await user(req,reply);if(!id)return;
     const hash=sha256(req.headers.authorization!.slice(7));
