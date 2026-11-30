@@ -167,6 +167,17 @@ for role in cancel member admin; do
     else
       status=1
       echo "$role $state FAIL" | tee -a "$evidence/$platform-results.txt"
+      if [[ "$platform" == ios && "$state" == cold ]]; then
+        # Observe the server after failure without replaying an invitation or
+        # converting a failed UI journey into a pass. Private errors stay local.
+        membership_receipt='ONESA_DEVICE_MEMBERSHIP probe-unavailable'
+        if receipt=$(python3 "$dir/run-bounded.py" 12 node "$dir/verify.mjs" "$role" "$fixture" --presence 2> "$private/membership-presence.log"); then
+          case "$receipt" in
+            'ONESA_DEVICE_MEMBERSHIP expected true'|'ONESA_DEVICE_MEMBERSHIP expected false') membership_receipt="$receipt" ;;
+          esac
+        fi
+        printf '%s\n' "$membership_receipt" | tee -a "$evidence/ios-results.txt"
+      fi
       # List the matching visible controls (never screen text, tokens or input).
       if [[ "$platform" == ios && "$state" != active ]]; then
         ios_maestro 30 hierarchy --no-reinstall-driver > "$private/hierarchy.json" 2>/dev/null || true
@@ -182,6 +193,9 @@ for role in cancel member admin; do
       awk -v from="$portal_log_start" 'NR>from && NF==4 && $1=="ONESA_DEVICE_HTTP" && $2~/^(config|authorize|callback-page|session)$/ && $3~/^[1-5][0-9][0-9]$/ && $4~/^[0-9]+$/ && length($4)==13 { print }' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
       awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_AUTHORIZE_ERROR (connection-reset|connection-refused|connection-timeout|database-capacity|database-statement-cancelled|database-shutdown|database-connect-timeout|database-connection-terminated|unexpected)$/ {print}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
       awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_PORTAL (login|continue|cancel) [1-5][0-9][0-9]$/ {print; seen=1} END {if (!seen) print "No Portal interaction submission response observed for this attempt."}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      if [[ "$state" == cold ]]; then
+        awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_JOIN (request|input (member|admin) (true|false)|input-unavailable|response [1-5][0-9][0-9])$/ {if ($2=="request") seen=1; if (count++<64) print; else if (count==65) print "ONESA_DEVICE_JOIN receipt-limit-reached"} END {print "ONESA_DEVICE_JOIN request-observed " (seen ? "true" : "false")}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/ios-results.txt"
+      fi
     fi
     if [[ "$passed" == false ]]; then break; fi
   done

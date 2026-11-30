@@ -18,6 +18,26 @@ class FailureEvidence(unittest.TestCase):
         return (f"FARMER_XCUI_CHECKPOINT {checkpoint}\n"
                 f"FARMER_XCUI_TIMING {checkpoint} {milliseconds}\n")
 
+    def test_invitation_readback_keeps_exact_and_masked_length_evidence_distinct(self):
+        for category in ["exact", "masked-length", "mismatch", "unavailable"]:
+            log = f"FARMER_XCUI_INPUT invitation {category}\n"
+            for role in ["member", "admin"]:
+                self.assertEqual(evidence.classify(log, role, "joinFarm")["invitationReadback"], category)
+                self.assertEqual(evidence.classify(log, role, "farmWorkspace")["invitationReadback"], category)
+            self.assertNotIn("invitationReadback", evidence.classify(log, "cancel", "joinFarm"))
+            self.assertNotIn("invitationReadback", evidence.classify(log, "admin", "mfa"))
+
+    def test_invitation_readback_rejects_private_decorated_and_ambiguous_values(self):
+        secret = "private-invitation-token"
+        for log in [f"FARMER_XCUI_INPUT invitation {secret}\n",
+                    f"FARMER_XCUI_INPUT invitation exact {secret}\n",
+                    "prefix FARMER_XCUI_INPUT invitation exact\n",
+                    "FARMER_XCUI_INPUT invitation masked-length length=43\n",
+                    "FARMER_XCUI_INPUT invitation exact\nFARMER_XCUI_INPUT invitation mismatch\n"]:
+            receipt = evidence.classify(log, "admin", "farmWorkspace")
+            self.assertNotIn("invitationReadback", receipt)
+            self.assertNotIn(secret, json.dumps(receipt))
+
     def test_boundary_facts_preserve_phase_owner_order_and_unreturned_operations(self):
         first = "FARMER_XCUI_BOUNDARY email keyboardAbsent authSheet false\n"
         log = (first * 1000

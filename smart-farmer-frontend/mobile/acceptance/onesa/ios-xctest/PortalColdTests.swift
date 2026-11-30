@@ -49,13 +49,23 @@ final class PortalColdTests: XCTestCase {
             return .other
         }
     }
+    private enum InvitationReadback: String {
+        case exact, maskedLength = "masked-length", mismatch, unavailable
+
+        static func classify(_ actual: String?, expected: String) -> Self {
+            guard let actual else { return .unavailable }
+            if actual == expected { return .exact }
+            if actual.count == expected.count && actual.allSatisfy({ $0 == "•" || $0 == "●" }) { return .maskedLength }
+            return .mismatch
+        }
+    }
     private var recordedControls = Set<String>()
 
     private enum BoundaryOperation: String {
         case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup
         case keyboardDoneOwners, keyboardDoneLookup, keyboardDoneTap, keyboardPresent, keyboardAbsentOwners, keyboardAbsent
         case invitationVisible, unjoinedWorkspace, unjoinedForum, membershipSyncReady, membershipSync
-        case invitationEntry, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
+        case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
     }
     private enum BoundaryOwner: String { case none, farmer, safari, authSheet, springboard }
     private enum BoundaryEvent: String { case begin, returned, yes = "true", no = "false" }
@@ -987,9 +997,10 @@ final class PortalColdTests: XCTestCase {
         checkpoint(.joinFarm)
         let forum = app.descendants(matching: .any)["tab-forum"].firstMatch
         XCTAssertFalse(observe(.unjoinedForum, owner: .farmer) { forum.exists }, "Uninvited account has no workspace")
+        let expectedInvitation = try XCTUnwrap(env["FARMER_INVITE"])
         boundary(.invitationEntry, .begin, owner: .farmer)
         invitation.tap()
-        invitation.typeText(try XCTUnwrap(env["FARMER_INVITE"]))
+        invitation.typeText(expectedInvitation)
         boundary(.invitationEntry, .returned, owner: .farmer)
         // The secure native keyboard covers the Join control. Use Farmer's
         // visible dismissal action before scrolling; a full-screen swipe can
@@ -1007,6 +1018,16 @@ final class PortalColdTests: XCTestCase {
             }, seconds: 10),
                           "Native invitation keyboard dismissed before joining")
         }
+        // Secure fields normally expose bullets. This verifies masked length,
+        // not token equality; the isolated server compares the submitted token.
+        // Never put either private value in an XCTest assertion or attachment.
+        boundary(.invitationReadback, .begin, owner: .farmer)
+        let readback = InvitationReadback.classify(invitation.value as? String, expected: expectedInvitation)
+        print("FARMER_XCUI_INPUT invitation " + readback.rawValue)
+        let received = readback == .exact || readback == .maskedLength
+        boundary(.invitationReadback, received ? .yes : .no, owner: .farmer)
+        // Masking or missing accessibility values must not prevent observing
+        // the actual request; all existing Join/workspace assertions still run.
         let join = app.descendants(matching: .any)["first-farm-join"].firstMatch
         if !observe(.joinHittable, owner: .farmer, { join.isHittable }) { app.scrollViews.firstMatch.swipeUp() }
         _ = try XCTUnwrap(waitFor({
