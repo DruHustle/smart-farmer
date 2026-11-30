@@ -499,7 +499,8 @@ final class PortalColdTests: XCTestCase {
         if currentCheckpoint == .consent, !retainedCancelFrame,
            ProcessInfo.processInfo.environment["FARMER_ROLE"] == "cancel",
            labels.contains("systemConsentTitle") ||
-            (screen.titleBottom != nil && labels.contains("Sign in to Onesa") && labels.contains("Cancel sign-in")),
+            (screen.titleBottom != nil && labels.contains("Sign in to Onesa") &&
+             (labels.contains("Cancel sign-in") || screen.coldFormReady)),
            let base = ProcessInfo.processInfo.environment["FARMER_XCUI_EVIDENCE_DIR"] {
             let destination = URL(fileURLWithPath: base).appendingPathComponent("ios-cancel-live-consent.png")
             if (try? png.write(to: destination, options: .atomic)) != nil { retainedCancelFrame = true }
@@ -531,7 +532,7 @@ final class PortalColdTests: XCTestCase {
             return (row.text, CGRect(x: box[0], y: box[1], width: box[2], height: box[3]))
         }
         return RenderedScreen(rows: rows, display: display, owners: owners,
-                              coldFormReady: purpose == .coldForm && screen.coldFormReady && rows.count == screen.rows.count,
+                              coldFormReady: screen.coldFormReady && rows.count == screen.rows.count,
                               titleBottom: screen.titleBottom)
     }
 
@@ -789,6 +790,39 @@ final class PortalColdTests: XCTestCase {
         return nil
     }
 
+    @MainActor private func renderedCancel() -> BrowserAction? {
+        guard let screen = renderedScreen() else { return nil }
+        if let action = renderedAction(in: screen, labels: ["Cancel sign-in"],
+                                       landmarks: ["Sign in to Onesa", "Remember this browser"]) {
+            return action
+        }
+        // The retained public cold form puts Remember near the lower edge and
+        // Cancel below the viewport. WebKit can render that exact form without
+        // exposing any Cancel AX node, so the AX-only reveal cannot run. Scroll
+        // once only from the verified pre-input form, then require a new frame
+        // with the real unique Cancel action. A scroll is never a successful
+        // cancellation and cannot replace the denied callback/session checks.
+        guard currentCheckpoint == .consent,
+              ProcessInfo.processInfo.environment["FARMER_ROLE"] == "cancel",
+              !cancelRevealAttempted, screen.hasLoopbackChrome, screen.coldFormReady,
+              !screen.words.contains("Cancel sign-in"),
+              let title = screen.unique("Sign in to Onesa"),
+              let email = screen.unique("Email address"),
+              let password = screen.unique("Password"),
+              let remember = screen.unique("Remember this browser"),
+              remember.midY > 0.05, remember.midY < 0.25,
+              title.minY > email.maxY, email.minY > password.maxY,
+              password.minY > remember.maxY else { return nil }
+        let startY = (password.minY + remember.maxY) / 2
+        let finishY = min(startY + 0.34, title.minY - 0.04)
+        guard finishY - startY >= 0.2,
+              let start = screen.point(at: CGPoint(x: 0.52, y: startY)),
+              let finish = screen.point(at: CGPoint(x: 0.52, y: finishY)) else { return nil }
+        cancelRevealAttempted = true
+        start.press(forDuration: 0.15, thenDragTo: finish)
+        return nil
+    }
+
     @MainActor func testCancelPortal() throws {
         continueAfterFailure = false
         checkpoint(.fixture)
@@ -797,8 +831,7 @@ final class PortalColdTests: XCTestCase {
         checkpoint(.consent)
         var cancel: BrowserAction?
         let visible = awaitBrowser {
-            cancel = self.portalCancel() ?? self.renderedAction(labels: ["Cancel sign-in"],
-                                                                 landmarks: ["Sign in to Onesa", "Remember this browser"])
+            cancel = self.portalCancel() ?? self.renderedCancel()
             return cancel != nil
         }
         try XCTUnwrap(visible ? cancel : nil, "Actual issuer offers cancel sign-in").tap()

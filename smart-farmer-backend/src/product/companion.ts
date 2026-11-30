@@ -5,6 +5,7 @@ export async function companionSnapshot(
   farmId: string,
   actor: string,
   projectId: string,
+  presentationLanguage?: "en" | "sn" | "nd",
 ) {
   const p = (
     await ctx.db.query("SELECT * FROM projects WHERE farm_id=$1 AND id=$2", [
@@ -14,10 +15,22 @@ export async function companionSnapshot(
   ).rows[0];
   if (!p) throw new ApiError("project_not_found", 404);
   const financial = await ctx.member(farmId, actor, manageRoles),
-    language = (
+    accountLanguage = (
       await ctx.db.query("SELECT language FROM users WHERE id=$1", [actor])
     ).rows[0].language as "sn" | "nd";
+  // UI language is independent of the stored account's supported content
+  // language. Keep existing template preference and account data unchanged.
+  const language = presentationLanguage ?? accountLanguage;
   const labels = {
+    en: {
+      details: "Complete the unknown project details when evidence is available.",
+      readiness: "Record whether the field or animal area is ready.",
+      plan: "Review the proposed plan before approving its tasks.",
+      late: "Review the overdue task and record a reason if its date changes.",
+      incident: "Follow up the recorded incident and record what you did.",
+      source: "Add a reference with its source and publication date.",
+      photo: "If useful, add a photo of what you observed with sourced measurements.",
+    },
     sn: {
       details:
         "Zadzisa mashoko echirongwa asingazivikanwi kana wawana uchapupu.",
@@ -77,7 +90,7 @@ export async function companionSnapshot(
   const templates = (
     await ctx.db.query(
       "SELECT id,name,enterprise_type,source,source_date,version,language,steps FROM task_templates WHERE farm_id=$1 AND enterprise_type=$2 ORDER BY (language=$3) DESC,updated_at DESC,id LIMIT 20",
-      [farmId, p.enterprise_type, language],
+      [farmId, p.enterprise_type, accountLanguage],
     )
   ).rows;
   const references = (
@@ -157,6 +170,7 @@ export async function companionSnapshot(
   return {
     mode: "record_based",
     provider: "deterministic_templates",
+    language,
     projectId,
     project: p,
     missingFields,

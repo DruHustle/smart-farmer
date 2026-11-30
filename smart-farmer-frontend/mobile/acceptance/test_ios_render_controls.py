@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import importlib.util
 import io
 import json
+import os
 import struct
 import subprocess
 import tempfile
@@ -101,6 +102,21 @@ class SimulatorControls(unittest.TestCase):
             with patch.object(controls.subprocess, "run", side_effect=tool):
                 self.assertEqual(controls.recognize_frame(frame, "")["rows"], [])
             self.assertEqual(list(Path(private).iterdir()), [])
+
+    def test_each_ocr_pass_uses_one_worker_without_mutating_parent_environment(self):
+        with tempfile.TemporaryDirectory() as private:
+            frame = Path(private) / "current.png"
+            frame.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(8) + struct.pack(">II", 400, 850))
+            with patch.dict(os.environ, {"OMP_THREAD_LIMIT": "4", "TESSDATA_PREFIX": private}), \
+                    patch.object(controls.subprocess, "run", return_value=subprocess.CompletedProcess(
+                        [], 0, stdout=tsv([]).encode())) as tool:
+                controls.recognize_frame(frame, "")
+                self.assertEqual(os.environ["OMP_THREAD_LIMIT"], "4")
+                self.assertEqual(tool.call_count, 2)
+                for call in tool.call_args_list:
+                    self.assertEqual(call.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
+                    self.assertEqual(call.kwargs["env"]["TESSDATA_PREFIX"], private)
+                    self.assertEqual(call.kwargs["timeout"], 20)
 
     def test_rejects_partial_and_symlink_frames_without_reading_the_target(self):
         with tempfile.TemporaryDirectory() as private:
@@ -383,6 +399,39 @@ class SimulatorControls(unittest.TestCase):
                 controls.observe(str(root), "session", str(root / "private.log"))
             recognize.assert_not_called()
             self.assertFalse((folder / "response.json").exists())
+
+    def test_slow_runner_start_does_not_consume_active_observation_window(self):
+        first = "11111111-2222-3333-4444-555555555555"
+        second = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        late = "00000000-2222-3333-4444-555555555555"
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text(first)
+            requests = iter((second, late))
+            def after_response(_seconds):
+                (folder / "request").write_text(next(requests))
+            # First real frame follows 590s of runner installation/launch.
+            # Its next frame must still work after host time 600s, while a
+            # third request cannot renew the single 600s active window.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 590, 601, 1190]), \
+                    patch.object(controls.time, "sleep", side_effect=after_response), \
+                    patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            self.assertEqual(recognize.call_count, 2)
+            self.assertEqual([call.args[0].stem for call in recognize.call_args_list], [first, second])
+            self.assertEqual(json.loads((folder / "response.json").read_text())["id"], second)
+
+    def test_no_request_before_bootstrap_deadline_never_starts_observation(self):
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            with patch.object(controls.time, "monotonic", side_effect=[0, 599, 600]), \
+                    patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            recognize.assert_not_called()
 
 
 if __name__ == "__main__":

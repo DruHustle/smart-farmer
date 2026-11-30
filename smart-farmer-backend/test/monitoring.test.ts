@@ -120,6 +120,57 @@ test('monitoring rules enforce membership, exact units, source identity, replay 
   }finally{await f.close();}
 });
 
+test('recent alerts paginate newest first across timestamp ties without accepting another farm cursor',async()=>{
+  const f=await fixture();try{
+    const ownRule=await f.ok('POST','/monitoring/rules',rule(),201);
+    const other=await f.register();
+    const otherRule=await f.ok('POST','/v1/farms/'+other.farmId+'/monitoring/rules',rule(),201,other);
+    const oldest='f0000000-0000-4000-8000-000000000001';
+    const middle='80000000-0000-4000-8000-000000000002';
+    const tieLower='20000000-0000-4000-8000-000000000003';
+    const tieHigher='e0000000-0000-4000-8000-000000000004';
+    const newest='10000000-0000-4000-8000-000000000005';
+    const insert=async(id:string,createdAt:string,farmId=f.owner.farmId,ruleId=ownRule.id)=>{
+      await f.db.query(`INSERT INTO monitoring_alerts
+        (id,farm_id,rule_id,rule_name,source,metric,value,unit,observed_at,evidence,event_key,created_at)
+        VALUES($1,$2,$3,'Synthetic threshold','weather','temperature_2m',-1,'C',$4,'{}',$1::text,$4)`,
+        [id,farmId,ruleId,createdAt]);
+    };
+    // Deliberately scramble both insertion and UUID order. The equal-time pair
+    // straddles a page boundary, so every alert must still occur exactly once.
+    await insert(oldest,'2026-11-28T08:00:00Z');
+    await insert(tieLower,'2026-11-28T10:00:00Z');
+    await insert(newest,'2026-11-28T11:00:00Z');
+    await insert(middle,'2026-11-28T09:00:00Z');
+    await insert(tieHigher,'2026-11-28T10:00:00Z');
+    const first=await f.ok('GET','/monitoring/alerts?limit=2');
+    assert.deepEqual(first.items.map((item:any)=>item.id),[newest,tieHigher]);
+    assert.equal(first.nextCursor,tieHigher,'the existing UUID cursor format is retained');
+
+    const arriving='30000000-0000-4000-8000-000000000006';
+    await insert(arriving,'2026-11-28T12:00:00Z');
+    const second=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+first.nextCursor);
+    assert.deepEqual(second.items.map((item:any)=>item.id),[tieLower,middle]);
+    assert.equal(second.nextCursor,middle);
+    const third=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+second.nextCursor);
+    assert.deepEqual(third.items.map((item:any)=>item.id),[oldest]);
+    assert.equal(third.nextCursor,null);
+    const seen=[...first.items,...second.items,...third.items].map((item:any)=>item.id);
+    assert.equal(new Set(seen).size,5,'new arrivals must not duplicate or displace the next page');
+    const refreshed=await f.ok('GET','/monitoring/alerts?limit=2');
+    assert.deepEqual(refreshed.items.map((item:any)=>item.id),[arriving,newest]);
+
+    const foreign=randomUUID();
+    await insert(foreign,'2026-11-28T10:30:00Z',other.farmId,otherRule.id);
+    const foreignPage=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+foreign);
+    const absentPage=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+randomUUID());
+    assert.deepEqual(foreignPage,{items:[],nextCursor:null});
+    assert.deepEqual(foreignPage,absentPage,'a foreign cursor must not expose another farm\'s existence or timestamp');
+    assert.equal((await f.request('GET','/monitoring/alerts',undefined,other)).statusCode,404);
+    assert.equal((await f.app.inject({method:'GET',url:f.prefix+'/monitoring/alerts'})).statusCode,401);
+  }finally{await f.close();}
+});
+
 test('sensor thresholds reject stale, uncertain, changed-unit and simulated readings, then queue exactly one opted-in delivery',async()=>{
   const f=await fixture();try{
     const assetId=await f.asset(),b=rule({source:'asset',assetId,metric:'soil_moisture',unit:'%',operator:'below',threshold:20});

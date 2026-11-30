@@ -232,6 +232,7 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
   });
   app.get('/v1/farms/:farmId/projects/:projectId/companion',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId,projectId}=projectParams.parse(req.params);if(!await member(farmId,actor))throw new ApiError('not_found',404);const p=await db.query('SELECT * FROM projects WHERE farm_id=$1 AND id=$2',[farmId,projectId]);if(!p.rowCount)throw new ApiError('project_not_found',404);
-    const {companionSnapshot}=await import('./product/companion.js');return companionSnapshot(ctx,farmId,actor,projectId);
+    const {language}=z.object({language:z.enum(['en','sn','nd']).optional()}).parse(req.query);
+    const {companionSnapshot}=await import('./product/companion.js');return companionSnapshot(ctx,farmId,actor,projectId,language);
   });
 }

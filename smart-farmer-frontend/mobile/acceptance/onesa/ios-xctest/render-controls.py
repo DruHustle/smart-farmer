@@ -181,7 +181,12 @@ def recognize_frame(frame, email, purpose="controls"):
     def read(mode):
         result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", mode, "tsv"],
                                 input=image, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                check=True, timeout=20)
+                                check=True, timeout=20,
+                                # OCR shares the runner with CoreSimulator,
+                                # XCTest and both real API fixtures. Tesseract's
+                                # default OpenMP workers can oversubscribe that
+                                # host; keep one worker for this child only.
+                                env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         return recognize_controls(result.stdout.decode("utf-8"), width, height, email)
 
     screen = read("3")
@@ -255,7 +260,8 @@ def observe(data_path, session, log_name):
 
     stage("observer-started")
     deadline = time.monotonic() + 600
-    while time.monotonic() < deadline:
+    observing = False
+    while (now := time.monotonic()) < deadline:
         if directory is None or not directory.is_dir():
             directory = request_directory(root, session, Path(log_name))
             if directory is None:
@@ -269,6 +275,14 @@ def observe(data_path, session, log_name):
             continue
         parsed = parse_request(request)
         if parsed is not None and parsed[0] != last:
+            if not observing:
+                # xcodebuild starts this observer before its test runner is
+                # installed/launched. Give the actual test its existing 600s
+                # observation window from its first valid frame request, not
+                # from that earlier host startup. Only this first request sets
+                # the deadline; later/duplicate requests cannot extend it.
+                observing = True
+                deadline = now + 600
             request_id, purpose = parsed
             last = request_id
             stage("received-request")

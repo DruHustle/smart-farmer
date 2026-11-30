@@ -29,9 +29,9 @@ export function AdvisorChat({ work, language, projectId, onNativePrompt }: Props
   const [consent, setConsent] = useState(false);
   const [picking, setPicking] = useState(false);
   const pickingRef = useRef(false);
-  const data = usePanel(work, `advisor:${projectId}`, async () => {
+  const data = usePanel(work, `advisor:${projectId}:${language}`, async () => {
     const [context, references, providers] = await Promise.all([
-      work.api.request<Row>(farmPath(work, `/projects/${projectId}/companion`)),
+      work.api.request<Row>(farmPath(work, `/projects/${projectId}/companion?language=${language}`)),
       allPages<Row>(work.api, farmPath(work, '/references')),
       work.api.request<Row>(farmPath(work, '/provider-status')),
     ]);

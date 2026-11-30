@@ -117,9 +117,11 @@ appId: eu.onesa.smartfarmer
 - assertVisible:
     id: invoice-line-0-price
     text: '^12[.]25$'
-# Wait for the iOS editor to settle after scrolling. The recorded tap used
-# a stale frame after the button disappeared from the refreshed hierarchy.
+# iOS exposes controls below the clipped sheet in its accessibility tree.
+# Center this action inside the scroll viewport before tapping; full-screen
+# visibility alone previously selected its center below the sheet bottom.
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: invoice-review-draft
       enabled: true
@@ -149,6 +151,7 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: invoice-line-0-tax-option-0
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: invoice-review-draft
       enabled: true

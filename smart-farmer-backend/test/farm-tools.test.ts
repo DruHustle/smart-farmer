@@ -134,6 +134,35 @@ test('hydroponic and aquaponic systems validate farm projects and preserve zero-
   assert.equal((await f.send('POST',path,{id:randomUUID(),observedAt:now(),source:'No measurement'})).statusCode,400);
 });
 
+test('companion follows the requested UI language without changing account or template content preferences',async t=>{
+  const f=await fixture(t),path='/projects/'+f.crop.id+'/companion';
+  const templateIds={sn:randomUUID(),nd:randomUUID()};
+  for(const language of ['sn','nd'] as const)await f.db.query(`INSERT INTO task_templates
+    (id,farm_id,created_by,name,enterprise_type,source,source_date,language,steps,updated_at)
+    VALUES($1,$2,$3,$4,'crop','Synthetic source','2026-11-28',$5,'[]',$6)`,
+    [templateIds[language],f.owner.farmId,f.owner.userId,'Synthetic '+language+' template',language,
+      language==='sn'?'2026-11-28T08:00:00Z':'2026-11-28T09:00:00Z']);
+  const english=await f.get(path+'?language=en');
+  assert.equal(english.language,'en');
+  assert.equal(english.nextActions.find((item:any)=>item.code==='complete_project_details').title,
+    'Complete the unknown project details when evidence is available.');
+  assert.equal(english.followUpQuestions.at(-1).prompt,
+    'If useful, add a photo of what you observed with sourced measurements.');
+  assert.equal(english.templates[0].id,templateIds.sn,'English UI retains the stored Shona template preference');
+  assert.deepEqual(english.templates.map((item:any)=>item.language),['sn','nd'],'stored content is not relabelled as English');
+  assert.equal((await f.db.query('SELECT language FROM users WHERE id=$1',[f.owner.userId])).rows[0].language,'sn');
+  const savedPreference=await f.get(path);
+  assert.equal(savedPreference.language,'sn');
+  assert.match(savedPreference.nextActions[0].title,/Zadzisa/);
+  const ndebele=await f.get(path+'?language=nd');
+  assert.equal(ndebele.language,'nd');
+  assert.match(ndebele.nextActions[0].title,/Gcwalisa/);
+  assert.equal(ndebele.templates[0].id,templateIds.sn);
+  assert.equal((await f.send('GET',path+'?language=unsupported')).statusCode,400);
+  const outsider=await f.actor();
+  assert.equal((await f.send('GET',path+'?language=en',undefined,outsider)).statusCode,404);
+});
+
 test('advisor supports English, enforces image consent and reports an unconfigured provider truthfully',async t=>{
   env(t,{AI_BASE_URL:'',AI_API_KEY:'',AI_MODEL:''});const f=await fixture(t);
   const path='/projects/'+f.crop.id+'/companion/chat',question={question:'What is recorded?',language:'en',referenceIds:[]};

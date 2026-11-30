@@ -143,6 +143,12 @@ fish/crop stock adjustment follows from a log.
 
 ## Farm advisor and private photographs
 
+`GET /projects/:projectId/companion` accepts an optional `language=en|sn|nd`
+query for the record-based prompts and suggested next actions. The response
+reports that presentation language. Omitting it preserves the account's saved
+content language. This read does not change the account language, translate
+farm records or change which stored task templates are preferred.
+
 The existing `POST /projects/:projectId/companion/chat` now accepts English,
 Shona and Northern Ndebele (`language: en | sn | nd`). It retains `question` and
 selected reviewed `referenceIds`. Optional imagery uses

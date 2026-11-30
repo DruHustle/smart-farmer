@@ -92,6 +92,12 @@ rainfall and weather records.
 | `PATCH /v1/farms/:farmId/monitoring/rules/:ruleId` | Owner or manager | `{version, enabled}`; a stale version returns 409. |
 | `GET /v1/farms/:farmId/monitoring/alerts` | Any member | UUID cursor pagination, `limit` up to 100; retained source evidence. |
 
+Alerts are returned newest first by creation time, with descending UUID order
+breaking equal-time ties. The cursor remains the UUID of the last returned
+alert. Its anchor must belong to the current farm; a missing or foreign-farm
+cursor returns an empty page. New alerts arriving during pagination appear
+when the first page is refreshed, without shifting later pages.
+
 Create-rule input:
 
 ```json

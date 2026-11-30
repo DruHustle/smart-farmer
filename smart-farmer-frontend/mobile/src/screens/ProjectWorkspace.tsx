@@ -131,7 +131,7 @@ function IdentityTimeline({ work, language, identity }: { work: Workspace; langu
 }
 
 function CompanionPanel({ work, language, project, onNavigate }: Props & { onNavigate: (tab: string) => void }) {
-  const data = usePanel(work, `companion:${project.id}:${language}`, async () => { const [context, references] = await Promise.all([work.api.request<Row>(projectPath(work, project, '/companion')), allPages<Row>(work.api, farmPath(work, '/references'))]); return { context, references }; });
+  const data = usePanel(work, `companion:${project.id}:${language}`, async () => { const [context, references] = await Promise.all([work.api.request<Row>(projectPath(work, project, `/companion?language=${language}`)), allPages<Row>(work.api, farmPath(work, '/references'))]); return { context, references }; });
   const [answer, setAnswer] = useState<Row | null>(null);
   const [action, setAction] = useState('');
   return <><Notice text={c(language, 'proposalHint')} />

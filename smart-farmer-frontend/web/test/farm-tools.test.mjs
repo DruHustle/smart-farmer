@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {forecastDays,sensorRuleSource} from '../src/lib/monitoring.ts';
+import {forecastDays,sensorRuleSource,sensorIsStale,forecastIsStale,gatewayState} from '../src/lib/monitoring.ts';
 import {farmToolWords,farmToolPhrases} from '../src/farm-tools-locales.ts';
 import {destination} from '../src/lib/destination.ts';
 import {isQueueable} from '../src/lib/sync.ts';
@@ -12,6 +12,31 @@ test('forecast summaries use the farm day across UTC midnight and retain missing
 test('empty forecasts and nonnumeric provider data cannot become invented zero readings',()=>{
   assert.deepEqual(forecastDays({},'Africa/Harare'),[]);
   assert.deepEqual(forecastDays({time:['invalid','2026-11-28T12:00:00Z'],temperature_2m:[null,'0'],precipitation:[null,'0']},'Africa/Harare'),[{date:'2026-11-28',hours:1,min:null,max:null,rain:null}]);
+});
+test('sensor freshness expires on the client and remains conservative offline, after failure and with invalid clock data',()=>{
+  const now=Date.parse('2026-11-30T12:00:00Z');
+  const sensor={stale:false,observedAt:'2026-11-30T11:59:00Z',staleAfterSeconds:120};
+  assert.equal(sensorIsStale(sensor,true,now),false);
+  assert.equal(sensorIsStale(sensor,false,now),true);
+  assert.equal(sensorIsStale(sensor,true,now+61_000),true);
+  for(const patch of [{stale:true},{observedAt:null},{observedAt:'invalid'},{observedAt:'2026-11-30T13:00:00Z'},{staleAfterSeconds:0},{staleAfterSeconds:NaN}])assert.equal(sensorIsStale({...sensor,...patch},true,now),true);
+});
+test('forecast freshness checks cache age, validity, location and live connection',()=>{
+  const now=Date.parse('2026-11-30T12:00:00Z');
+  const weather={stale:false,locationMatched:true,forecast:{fetchedAt:'2026-11-30T11:00:00Z',validUntil:'2026-12-01T00:00:00Z'}};
+  assert.equal(forecastIsStale(weather,true,now),false);
+  assert.equal(forecastIsStale(weather,false,now),true);
+  assert.equal(forecastIsStale(weather,true,now+6*3600_000),true);
+  for(const patch of [{stale:true},{locationMatched:false},{forecast:{}},{forecast:{...weather.forecast,validUntil:null}},{forecast:{...weather.forecast,validUntil:'2026-11-30T11:30:00Z'}},{forecast:{...weather.forecast,fetchedAt:'2026-11-30T13:00:00Z'}}])assert.equal(forecastIsStale({...weather,...patch},true,now),true);
+});
+test('cached gateway status cannot claim connected after disconnection or heartbeat expiry',()=>{
+  const now=Date.parse('2026-11-30T12:00:00Z'),gateway={state:'online',lastReceivedAt:'2026-11-30T11:59:00Z'};
+  assert.equal(gatewayState(gateway,true,now),'online');
+  assert.equal(gatewayState(gateway,false,now),'offline');
+  assert.equal(gatewayState(gateway,true,now+15*60_000),'offline');
+  assert.equal(gatewayState({...gateway,state:'offline'},true,now),'offline');
+  assert.equal(gatewayState({...gateway,lastReceivedAt:null},true,now),'unknown');
+  assert.equal(gatewayState({...gateway,lastReceivedAt:'2026-11-30T13:00:00Z'},true,now),'unknown');
 });
 test('sensor rule targets retain exact source and unit without mixing asset and gateway identities',()=>{
   assert.deepEqual(sensorRuleSource({source:'asset',metric:'soil_moisture',unit:'%',assetId:'one',gatewayId:null,sourceId:null,edgeAssetId:null}),{source:'asset',metric:'soil_moisture',unit:'%',assetId:'one'});
