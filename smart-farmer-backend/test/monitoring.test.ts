@@ -133,7 +133,7 @@ test('recent alerts paginate newest first across timestamp ties without acceptin
     const insert=async(id:string,createdAt:string,farmId=f.owner.farmId,ruleId=ownRule.id)=>{
       await f.db.query(`INSERT INTO monitoring_alerts
         (id,farm_id,rule_id,rule_name,source,metric,value,unit,observed_at,evidence,event_key,created_at)
-        VALUES($1,$2,$3,'Synthetic threshold','weather','temperature_2m',-1,'C',$4,'{}',$1::text,$4)`,
+        VALUES($1::uuid,$2,$3,'Synthetic threshold','weather','temperature_2m',-1,'C',$4,'{}',$1::uuid::text,$4)`,
         [id,farmId,ruleId,createdAt]);
     };
     // Deliberately scramble both insertion and UUID order. The equal-time pair
