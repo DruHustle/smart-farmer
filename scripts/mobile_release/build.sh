@@ -61,7 +61,7 @@ case "$action" in
         printf 'export NODE_BINARY=%q\n' "$node_bin" > ios/.xcode.env.local
       fi
     fi
-    if [[ -f "$root/scripts/check-store-policies.sh" ]]; then bash "$root/scripts/check-store-policies.sh"; fi
+    if [[ -f "$root/scripts/check-store-policies.sh" ]]; then (cd "$mobile" && bash "$root/scripts/check-store-policies.sh"); fi
     checkpoint
     ;;
   android)
