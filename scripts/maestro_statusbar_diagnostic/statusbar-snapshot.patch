@@ -1,0 +1,64 @@
+--- a/maestro-ios-xctest-runner/maestro-driver-iosUITests/Routes/Handlers/ViewHierarchyHandler.swift
++++ b/maestro-ios-xctest-runner/maestro-driver-iosUITests/Routes/Handlers/ViewHierarchyHandler.swift
+@@ -56,9 +56,9 @@
+         let appHierarchy = try getHierarchyWithFallback(foregroundApp)
+         await SystemPermissionHelper.handleSystemPermissionAlertIfNeeded(appHierarchy: appHierarchy, foregroundApp: foregroundApp)
+                 
+-        let statusBars = logger.measure(message: "Fetch status bar hierarchy") {
+-            fullStatusBars(springboardApplication)
+-        } ?? []
++        let statusBars = try logger.measure(message: "Fetch status bar hierarchy") {
++            try fullStatusBars(springboardApplication)
++        }
+         
+         // Fetch Safari WebView hierarchy for iOS 26+ (runs in separate SafariViewService process)
+         let safariWebViewHierarchy = logger.measure(message: "Fetch Safari WebView hierarchy") {
+@@ -245,16 +245,38 @@
+         return try? elementHierarchy(xcuiElement: alert)
+     }
+     
+-    func fullStatusBars(_ element: XCUIApplication) -> [AXElement]? {
+-        guard element.statusBars.firstMatch.exists else {
+-            return nil
+-        }
+-        
+-        let snapshots = try? element.statusBars.allElementsBoundByIndex.compactMap{ (statusBar) in
+-            try elementHierarchy(xcuiElement: statusBar)
+-        }
+-        
+-        return snapshots
++    func fullStatusBars(_ element: XCUIApplication) throws -> [AXElement] {
++        // Querying individual status bars can record an XCTest failure when a
++        // remote InputUI element becomes stale, ending the HTTP server's test.
++        // Take one throwing snapshot of the stable SpringBoard root instead.
++        try fullStatusBars(snapshot: {
++            try elementHierarchy(xcuiElement: element)
++        })
++    }
++
++    // The injected snapshot boundary lets tests verify that genuine snapshot
++    // failures remain errors instead of becoming an empty successful hierarchy.
++    func fullStatusBars(snapshot: () throws -> AXElement) throws -> [AXElement] {
++        let hierarchy: AXElement
++        do {
++            hierarchy = try snapshot()
++        } catch let error as AppError {
++            throw error
++        } catch {
++            if (error as NSError).isXCUITestTimeout {
++                throw AppError(type: .timeout, message: error.localizedDescription)
++            }
++            throw AppError(message: error.localizedDescription)
++        }
++
++        func collect(_ element: AXElement) -> [AXElement] {
++            if element.elementType == Int(XCUIElement.ElementType.statusBar.rawValue) {
++                return [element]
++            }
++            return (element.children ?? []).flatMap { collect($0) }
++        }
++
++        return collect(hierarchy)
+     }
+     
+     /// Fetches the Safari WebView hierarchy for iOS 26+ where SFSafariViewController

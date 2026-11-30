@@ -1,0 +1,24 @@
+{
+  "upstreamRepository": "https://github.com/mobile-dev-inc/Maestro",
+  "upstreamTag": "cli-2.12.0",
+  "upstreamCommit": "0df4cf3c8cad946e0494f462c6ce4987145cd36f",
+  "officialReleaseSha256": "a6044a84542f522f434c5dc3d609e60c7446d423f3ed1b2ae513f5c48663ec5e",
+  "files": [
+    {
+      "path": "maestro-ios-xctest-runner/maestro-driver-iosUITests/Routes/Handlers/ViewHierarchyHandler.swift",
+      "baseGitBlob": "1561f4dcc7c71d2c22ecc489014a1899636505c5",
+      "baseSha256": "cc55cb4523b9208a6852f85851fef57355b105114bf202932d3d0a2f87ac76a8",
+      "candidateSha256": "9480d804c30078e153ea449caae7a40c6b5819ce5b319e233cabc987daefacf6",
+      "patch": "statusbar-snapshot.patch",
+      "patchSha256": "3a698e8b4db5296fefd590000183c930a6d46c860dab03b16254e9bf92799337"
+    },
+    {
+      "path": "maestro-ios-xctest-runner/maestro-driver-iosUITests/maestro_driver_iosUITests.swift",
+      "baseGitBlob": "e41c4ec88b7b54777dfc4ed93382248c4376f4ac",
+      "baseSha256": "c6055665f7fed629f861d8684697518248b468a15d4931c352b7208ecc940cbe",
+      "candidateSha256": "c18e1a5de50198c116f0e8bb6c68b3f01415b6ed422a68fdc0bfb620b50c33d4",
+      "patch": "statusbar-regressions.patch",
+      "patchSha256": "4c1838406cc796c9fff88d9fbd8740868a4d46c64837d8662851cf3e05a58c53"
+    }
+  ]
+}

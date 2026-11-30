@@ -1,0 +1,54 @@
+name: Maestro status bar diagnostic
+
+on:
+  push:
+    branches: [fix/maestro-ios-statusbar-20261130]
+    paths:
+      - .github/workflows/maestro-statusbar-diagnostic.yml
+      - scripts/maestro_statusbar_diagnostic/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maestro-statusbar-diagnostic-20261130
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare rebuilt control and throwing snapshot driver
+    if: github.repository == 'DruHustle/smart-farmer' && github.event_name == 'push' && github.ref == 'refs/heads/fix/maestro-ios-statusbar-20261130'
+    runs-on: macos-26
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: mobile-dev-inc/Maestro
+          ref: 0df4cf3c8cad946e0494f462c6ce4987145cd36f # cli-2.12.0
+          path: local-tools/worktrees/maestro-statusbar-diagnostic/Maestro
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.1'
+      - name: Build and compare once with the same Xcode and simulator runtime
+        timeout-minutes: 93
+        run: |
+          python3 -B scripts/maestro_statusbar_diagnostic/run.py \
+            --source local-tools/worktrees/maestro-statusbar-diagnostic/Maestro \
+            --work "$RUNNER_TEMP/maestro-statusbar-diagnostic" \
+            --output local-tools/release-verification/maestro-statusbar-diagnostic
+      - name: Retain synthetic diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: maestro-statusbar-comparison
+          path: local-tools/release-verification/maestro-statusbar-diagnostic/
+          if-no-files-found: error
+          retention-days: 3

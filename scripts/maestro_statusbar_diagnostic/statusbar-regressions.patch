@@ -1,0 +1,132 @@
+--- a/maestro-ios-xctest-runner/maestro-driver-iosUITests/maestro_driver_iosUITests.swift
++++ b/maestro-ios-xctest-runner/maestro-driver-iosUITests/maestro_driver_iosUITests.swift
+@@ -1,6 +1,7 @@
+ import XCTest
+ import FlyingFox
+ import os
++import MaestroDriverLib
+ 
+ final class maestro_driver_iosUITests: XCTestCase {
+    
+@@ -114,3 +115,121 @@
+         XCTAssertTrue(result.message.contains("Timed out while evaluating UI query"))
+     }
+ }
++
++final class StatusBarSnapshotTests: XCTestCase {
++    @MainActor
++    func testPreservesStatusBarSubtreesOrderAndMetadata() throws {
++        let time = AXElement(identifier: "clock", frame: ["X": 11, "Y": 4, "Width": 44, "Height": 18], label: "9:41")
++        let first = AXElement(
++            identifier: "primary-status-bar",
++            frame: ["X": 0, "Y": 0, "Width": 402, "Height": 54],
++            elementType: Int(XCUIElement.ElementType.statusBar.rawValue),
++            enabled: true,
++            displayID: 1,
++            windowContextID: 12,
++            children: [time]
++        )
++        let second = AXElement(
++            identifier: "secondary-status-bar",
++            elementType: Int(XCUIElement.ElementType.statusBar.rawValue),
++            children: [AXElement(identifier: "battery", value: "100%")]
++        )
++        let keyboard = AXElement(identifier: "inputView", children: [AXElement(identifier: "keyboard-key")])
++        let root = AXElement(children: [
++            AXElement(identifier: "system-window", children: [first]),
++            keyboard,
++            AXElement(identifier: "other-window", children: [second])
++        ])
++        var calls = 0
++        let result = try ViewHierarchyHandler().fullStatusBars(snapshot: {
++            calls += 1
++            return root
++        })
++
++        XCTAssertEqual(result, [first, second])
++        XCTAssertEqual(calls, 1)
++    }
++
++    @MainActor
++    func testNestedStatusBarIsRetainedInsideItsParentWithoutDuplication() throws {
++        let nested = AXElement(identifier: "nested-status-bar", elementType: Int(XCUIElement.ElementType.statusBar.rawValue))
++        let parent = AXElement(identifier: "parent-status-bar", elementType: Int(XCUIElement.ElementType.statusBar.rawValue), children: [nested])
++        let result = try ViewHierarchyHandler().fullStatusBars(snapshot: {
++            AXElement(children: [parent])
++        })
++        XCTAssertEqual(result, [parent])
++        XCTAssertEqual(result.first?.children, [nested])
++    }
++
++    @MainActor
++    func testSuccessfulSnapshotWithNoStatusBarReturnsEmpty() throws {
++        let result = try ViewHierarchyHandler().fullStatusBars(snapshot: {
++            AXElement(children: [AXElement(identifier: "inputView")])
++        })
++        XCTAssertTrue(result.isEmpty)
++    }
++
++    @MainActor
++    func testStaleSnapshotFailsWithOriginalMessageAndIsNotRetried() throws {
++        let message = "Error kAXErrorInvalidUIElement getting snapshot for element"
++        let error = NSError(domain: "synthetic.snapshot", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
++        var calls = 0
++        XCTAssertThrowsError(try ViewHierarchyHandler().fullStatusBars(snapshot: {
++            calls += 1
++            throw error
++        })) { thrown in
++            guard let actual = thrown as? AppError else { return XCTFail("Expected an AppError") }
++            XCTAssertEqual(actual.type, .internal)
++            XCTAssertEqual(actual.httpResponse.statusCode, .internalServerError)
++            XCTAssertEqual(actual.message, message)
++        }
++        XCTAssertEqual(calls, 1)
++    }
++
++    @MainActor
++    func testUIQueryTimeoutKeepsTimeoutStatusAndOriginalMessage() throws {
++        let message = "Timed out while evaluating UI query."
++        let error = NSError(domain: "com.apple.dt.XCTest.XCTFuture", code: 1000, userInfo: [NSLocalizedDescriptionKey: message])
++        XCTAssertThrowsError(try ViewHierarchyHandler().fullStatusBars(snapshot: { throw error })) { thrown in
++            guard let actual = thrown as? AppError else { return XCTFail("Expected an AppError") }
++            XCTAssertEqual(actual.type, .timeout)
++            XCTAssertEqual(actual.httpResponse.statusCode, .requestTimeout)
++            XCTAssertEqual(actual.message, message)
++        }
++    }
++
++    @MainActor
++    func testMainThreadBusyKeepsTimeoutStatusAndOriginalMessage() throws {
++        let message = "Unable to perform work on main run loop, process main thread busy for 5.0s"
++        let error = NSError(domain: "com.apple.dt.xctest.automation-support.error", code: 6, userInfo: [NSLocalizedDescriptionKey: message])
++        XCTAssertThrowsError(try ViewHierarchyHandler().fullStatusBars(snapshot: { throw error })) { thrown in
++            guard let actual = thrown as? AppError else { return XCTFail("Expected an AppError") }
++            XCTAssertEqual(actual.type, .timeout)
++            XCTAssertEqual(actual.httpResponse.statusCode, .requestTimeout)
++            XCTAssertEqual(actual.message, message)
++        }
++    }
++
++    @MainActor
++    func testUnrelatedErrorWithTimeoutWordsRemainsInternal() throws {
++        let message = "Timed out while evaluating UI query."
++        let error = NSError(domain: "synthetic.unrelated", code: 1000, userInfo: [NSLocalizedDescriptionKey: message])
++        XCTAssertThrowsError(try ViewHierarchyHandler().fullStatusBars(snapshot: { throw error })) { thrown in
++            guard let actual = thrown as? AppError else { return XCTFail("Expected an AppError") }
++            XCTAssertEqual(actual.type, .internal)
++            XCTAssertEqual(actual.httpResponse.statusCode, .internalServerError)
++            XCTAssertEqual(actual.message, message)
++        }
++    }
++
++    @MainActor
++    func testExistingAppErrorIsPreserved() throws {
++        let error = AppError(type: .precondition, message: "synthetic snapshot precondition")
++        XCTAssertThrowsError(try ViewHierarchyHandler().fullStatusBars(snapshot: { throw error })) { thrown in
++            guard let actual = thrown as? AppError else { return XCTFail("Expected an AppError") }
++            XCTAssertEqual(actual.type, error.type)
++            XCTAssertEqual(actual.httpResponse.statusCode, .badRequest)
++            XCTAssertEqual(actual.message, error.message)
++        }
++    }
++}

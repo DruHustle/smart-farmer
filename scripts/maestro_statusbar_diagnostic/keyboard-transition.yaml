@@ -1,0 +1,41 @@
+appId: org.example.maestro.statusbarfixture
+name: Synthetic keyboard transitions
+---
+- launchApp
+- assertVisible: Keyboard transition fixture
+- repeat:
+    times: 12
+    commands:
+      - tapOn:
+          id: fixture-open
+      - assertVisible: Synthetic record
+      - assertVisible:
+          id: fixture-title
+      - assertVisible:
+          id: fixture-body
+      - assertVisible: Keyboard hidden
+      - assertVisible: '^0?9:41.*$'
+      - tapOn:
+          id: fixture-title
+      - inputText: Synthetic title
+      - assertVisible: Synthetic title
+      - assertVisible: Keyboard shown
+      - assertVisible: '^0?9:41.*$'
+      - tapOn:
+          id: fixture-dismiss-keyboard
+      - assertVisible: Keyboard hidden
+      - assertVisible: '^0?9:41.*$'
+      - tapOn:
+          id: fixture-body
+      - inputText: Synthetic body
+      - assertVisible: Synthetic body
+      - assertVisible: Keyboard shown
+      - assertVisible: '^0?9:41.*$'
+      - tapOn:
+          id: fixture-dismiss-keyboard
+      - assertVisible: Keyboard hidden
+      - assertVisible: '^0?9:41.*$'
+      - tapOn:
+          id: fixture-save
+- assertVisible: 'Completed: 12'
+- takeScreenshot: completed-keyboard-transitions
