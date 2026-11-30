@@ -81,7 +81,12 @@ export async function commissioningJourney(browser, ui, api, words, {mismatch = 
     await form.getByRole('alert').filter({hasText:lostResponse ? words.network_error : words.fresh_mfa_required}).waitFor();
     assert.equal(await form.locator('textarea[name="evidence"]').isDisabled(),lostResponse);
     assert.equal(submissions.length,1);
+    // The local return route already matches before the async encrypted save
+    // starts navigation. Wait for the owned exchange, not that old URL/form.
+    const verifiedExchange = context.waitForEvent('response', response =>
+      response.url() === api+'/v1/onesa/sessions' && response.request().method() === 'POST');
     await form.getByRole('button',{name:words.verifyWithOnesa,exact:true}).click();
+    assert.equal((await verifiedExchange).status(),200);
     if (mismatch) {
       await page.getByRole('alert').filter({hasText:words.onesa_account_mismatch}).waitFor();
       assert.deepEqual(revocations,['Bearer foreign-session']);
