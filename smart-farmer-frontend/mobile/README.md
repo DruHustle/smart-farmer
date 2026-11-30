@@ -117,8 +117,8 @@ This is not a diagnosed product fix. The current public repository uses
 Job logs record the actual Xcode/SDK/configuration/architecture. Existing device
 selection, journey assertions, retry policy and deadlines are unchanged. Debug
 simulator cache keys now include Xcode, simulator SDK and configuration, alongside the
-existing OS/architecture/native-input keys. The Release identity digest is
-unchanged. A new passing exact-source run is required; prior archive or simulator
+existing OS/architecture/native-input keys. The Release identity digest also
+binds the simulator session-trace flag. A new passing exact-source run is required; prior archive or simulator
 results do not qualify this comparison.
 
 Both platforms have compiled the final dependency set, including SQLCipher and the document picker, and passed executed native acceptance:
@@ -211,7 +211,19 @@ project planning for approximately 197 seconds, while the earlier Metro
 startup observer had already finished. The separate observer still requires
 execution on the next exact source; it is not a claim that the stall is fixed.
 
-To reproduce in CI, dispatch the Native acceptance workflow for the review branch. Development APK and simulator binaries are cached by OS/architecture/native dependencies/configuration/source, with current JavaScript served by Metro. The iPhone Onesa Release cache also includes bundled app source, Xcode/SDK versions and the fixture API origin. Android creates a disposable local debug identity. iOS simulator uses ad-hoc signing. No production keystore, Apple team or release profile is invented. Documentation-only edits do not rebuild native apps.
+The iPhone Onesa simulator qualification enables the existing bounded session
+trace for Join touch/press delivery, handler entry, invitation request completion
+or failure, and the unchanged online guard's blocked result. The flag is part of
+the embedded Release bundle's cache digest; store builds do not enable it.
+An owned per-case log observer retains only parsed, fixed Join categories, the
+existing Today-workspace committed marker as a console-delivery baseline, and
+bounded timing/sequence fields, at most 128 records. It discards raw log text and stops
+when the case ends, after 15 minutes, or at its bounded input/record limit.
+Observer failure cannot replace the native result. Missing records remain
+inconclusive when console delivery was not established. This observation does
+not replay Join, change input/auth/network gates, or relax any assertion/deadline.
+
+To reproduce in CI, dispatch the Native acceptance workflow for the review branch. Development APK and simulator binaries are cached by OS/architecture/native dependencies/configuration/source, with current JavaScript served by Metro. The iPhone Onesa Release cache also includes bundled app source, Xcode/SDK versions, the fixture API origin and the session-trace flag. Android creates a disposable local debug identity. iOS simulator uses ad-hoc signing. No production keystore, Apple team or release profile is invented. Documentation-only changes do not automatically trigger native acceptance.
 
 ## Physical release acceptance
 

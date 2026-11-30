@@ -97,7 +97,24 @@ run_identity_flow() {
     # Keep the installed app and its hosted Safari sheet under one UI driver
     # for cold, remembered-account and denial flows. Preserve the device and
     # the real issuer cookies between a role's cold and active phases.
-    bash "$dir/ios-xctest/browser.sh" test "$device" "$phase_role" "$phase_state"
+    local identity_status=0 join_observer_pid=''
+    if [[ "${EXPO_PUBLIC_NATIVE_SESSION_TRACE:-0}" == 1 ]]; then
+      # FD 9 is owned by this optional per-case observer. Only parsed fixed
+      # records leave its log reader; the native command inherits no writer.
+      if exec 9> >(exec node "$dir/join-trace-observer.cjs" "$device" \
+        > "$evidence/ios-$phase_role-$phase_state-join-trace.txt" 2>/dev/null); then
+        join_observer_pid=$!
+      fi
+    fi
+    bash "$dir/ios-xctest/browser.sh" test "$device" "$phase_role" "$phase_state" 9>&- || identity_status=$?
+    if [[ -n "$join_observer_pid" ]]; then
+      # An observer that already exited can close its pipe. Keep any SIGPIPE
+      # inside this subshell and preserve the original native exit status.
+      (printf '%s\n' stop >&9) 2>/dev/null || true
+      exec 9>&-
+      wait "$join_observer_pid" 2>/dev/null || true
+    fi
+    return "$identity_status"
   fi
 }
 status=0

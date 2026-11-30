@@ -30,14 +30,28 @@ export function WorkspaceScreen({ session, repository, language, onLanguage, onE
   useEffect(() => { traceSession(`tab_${tab}`, 'committed'); }, [tab]);
 
   async function joinFarm() {
+    let requestStarted = false;
+    traceSession('join_action', 'start');
     const joined = await work.onlineAction(async () => {
-      await work.api.request('/v1/invitations/accept', 'POST', {token: invitation.trim()});
+      requestStarted = true;
+      traceSession('join_request', 'start');
+      try {
+        await work.api.request('/v1/invitations/accept', 'POST', {token: invitation.trim()});
+        traceSession('join_request', 'complete');
+      } catch (error) { traceSession('join_request', 'failed'); throw error; }
     });
+    traceSession('join_action', joined ? 'complete' : requestStarted ? 'failed' : 'blocked');
     if (joined) { setInvitation(''); await work.refresh(); }
   }
   const invitationCard = <Card title={t.join}><Text style={styles.muted}>{t.invitationHint}</Text>
     <Field testID="first-farm-invitation" label={t.invitationCode} value={invitation} onChangeText={setInvitation} secureTextEntry autoCapitalize="none" autoCorrect={false}/>
-    <Button testID="first-farm-join" title={t.join} disabled={!invitation.trim() || !work.online || nativeBusy} busy={work.busy} onPress={() => { void joinFarm(); }}/>
+    <Button testID="first-farm-join" title={t.join} disabled={!invitation.trim() || !work.online || nativeBusy} busy={work.busy}
+      onTouchStart={() => traceSession('join_touch', 'start')}
+      onTouchEnd={() => traceSession('join_touch', 'complete')}
+      onTouchCancel={() => traceSession('join_touch', 'cancelled')}
+      onPressIn={() => traceSession('join_press', 'start')}
+      onPressOut={() => traceSession('join_press', 'complete')}
+      onPress={() => { traceSession('join_press', 'received'); void joinFarm(); }}/>
   </Card>;
 
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={insets.top}>

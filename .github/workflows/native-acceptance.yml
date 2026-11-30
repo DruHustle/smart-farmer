@@ -198,6 +198,7 @@ jobs:
       DATABASE_URL: postgresql://native_ci@127.0.0.1:5432/smart_farmer_test
       IOS_CONFIGURATION: ${{ matrix.suite == 'onesa' && 'Release' || 'Debug' }}
       EXPO_PUBLIC_API_URL: ${{ matrix.suite == 'onesa' && 'https://127.0.0.1:46502' || 'http://127.0.0.1:3001' }}
+      EXPO_PUBLIC_NATIVE_SESSION_TRACE: ${{ matrix.suite == 'onesa' && '1' || '0' }}
       MAESTRO_DRIVER_STARTUP_TIMEOUT: '60000'
     steps:
       - uses: actions/checkout@v4
@@ -245,7 +246,7 @@ jobs:
             node --version
             xcodebuild -version
             xcrun --sdk iphonesimulator --show-sdk-version
-            printf '%s\n' "$IOS_CONFIGURATION" "$EXPO_PUBLIC_API_URL"
+            printf '%s\n' "$IOS_CONFIGURATION" "$EXPO_PUBLIC_API_URL" "$EXPO_PUBLIC_NATIVE_SESSION_TRACE"
           } | shasum -a 256 | cut -d ' ' -f 1)
           echo "prefix=identity-release-$digest-" >> "$GITHUB_OUTPUT"
       - name: Restore matching native iOS simulator binary
