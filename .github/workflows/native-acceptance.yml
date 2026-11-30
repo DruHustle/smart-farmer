@@ -179,7 +179,8 @@ jobs:
         # A diagnostic-only draft PR can run Onesa iPhone first, without
         # spending three simulator jobs on code unrelated to the failure.
         # Remove [ios-onesa-only] and requalify all suites before merging.
-        suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || ((inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
+        # Main releases require the independent invoice check as well.
+        suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || (((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
     # Compare the standard ARM environment after unresolved Intel UI stalls.
     # This is an environment qualification, not a claim that the stalls are fixed.
     runs-on: macos-26
