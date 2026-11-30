@@ -5,22 +5,22 @@ import {previewFeatures, previewDestination} from '../src/lib/preview.ts';
 import {destination, pages} from '../src/lib/destination.ts';
 import {catalog} from '../src/locales.ts';
 
-test('the signed-out preview shows six distinct features, each returning to a recognised app route', () => {
-  assert.equal(previewFeatures.length, 6);
+test('the signed-out preview shows nine distinct features, each returning to a recognised app route', () => {
+  assert.equal(previewFeatures.length, 9);
   assert.equal(new Set(previewFeatures.map(f => f.page)).size, previewFeatures.length);
   for (const {page} of previewFeatures) {
     assert.ok(pages.includes(page), page);
     const path = previewDestination(page);
     assert.equal(destination(new URL(path, 'https://farmer.example.test')).page, page, path);
   }
-  assert.deepEqual(previewFeatures.map(f => f.page), ['today', 'farm', 'services', 'market', 'forum', 'reports']);
+  assert.deepEqual(previewFeatures.map(f => f.page), ['today', 'farm', 'advisor', 'weather', 'market', 'services', 'accounting', 'reports', 'forum']);
 });
 
 test('every preview word exists in English, Shona and isiNdebele', () => {
-  const keys = new Set(['previewTitle', 'previewIntro', 'previewSample', 'previewSampleNote', 'previewOpen']);
+  const keys = new Set(['previewTitle', 'previewIntro', 'previewOpen', 'previewNavigation', 'previewFeatures', 'previewMobileApps', 'mobileTitle', 'mobileComingSoon']);
   for (const feature of previewFeatures) {
     keys.add(feature.title); keys.add(feature.text);
-    for (const row of feature.sample) keys.add(row.text);
+    if (feature.pending) keys.add(feature.pending);
   }
   for (const lang of ['sn', 'nd', 'en']) for (const key of keys) {
     assert.equal(typeof catalog[lang][key], 'string', `${lang}.${key}`);
@@ -29,17 +29,13 @@ test('every preview word exists in English, Shona and isiNdebele', () => {
   assert.notEqual(catalog.sn.previewOpen, catalog.nd.previewOpen);
 });
 
-test('samples are illustrative only: bounded meters and no farm data or API access in the preview', () => {
-  for (const feature of previewFeatures) for (const row of feature.sample) {
-    if (row.meter !== undefined) assert.ok(row.meter >= 0 && row.meter <= 100, `${feature.page}.${row.text}`);
-  }
+test('the static feature tour has no farm data or API access', () => {
   const component = readFileSync(new URL('../src/components/PublicPreview.tsx', import.meta.url), 'utf8');
   const data = readFileSync(new URL('../src/lib/preview.ts', import.meta.url), 'utf8');
   for (const source of [component, data]) {
     assert.doesNotMatch(source, /\bfetch\(|\brequest\(|lib\/api|Vault|localStorage|sessionStorage/);
   }
-  // Every card is labelled as an example and carries a sign-in action named after its feature.
-  assert.match(component, /<figcaption>\{t\.previewSample\}<\/figcaption>/);
+  // Every card carries a sign-in action named after its feature.
   assert.match(component, /aria-label=\{`\$\{t\.previewOpen\}: \$\{title\}`\}/);
 });
 
