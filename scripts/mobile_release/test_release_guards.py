@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -128,6 +130,56 @@ class SourceGuardTests(unittest.TestCase):
         with patch("release.ci_gate.verify") as checks, self.assertRaises(ValueError):
             release.check_source(self.config, self.sha, root=self.root, env=env, work=self.work)
         checks.assert_not_called()
+
+    def test_source_cli_before_auth_verifies_the_prepared_checkout_and_current_main(self):
+        origin = Path(self.directory.name) / "origin.git"
+        subprocess.run(["git", "init", "--bare", str(origin)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "origin", "main")
+        release.stamp_native(self.config, self.record, "android", self.root, work=self.work)
+        env = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_REPOSITORY": self.config["repository"], "GITHUB_SHA": self.sha}
+        argv = ["release.py", "source", "--source-sha", self.sha, "--build-number", "17"]
+        check_source = release.check_source
+        with patch("release.load_config", return_value=self.config), \
+                patch("release.check_source", side_effect=lambda config, expected, **kwargs:
+                      check_source(config, expected, root=self.root, env=env, **kwargs)), \
+                patch("release.ci_gate.verify") as checks:
+            with patch.object(sys, "argv", argv + ["--work", str(self.work)]):
+                release.main()
+            checks.assert_called_once_with(self.config, self.sha, env)
+            checks.reset_mock()
+            with patch.object(sys, "argv", argv), self.assertRaisesRegex(ValueError, "Tracked source is not clean"):
+                release.main()
+            (self.root / "backend/policy.ts").write_text("changed source\n")
+            with patch.object(sys, "argv", argv + ["--work", str(self.work)]), \
+                    self.assertRaisesRegex(ValueError, "outside the authorized"):
+                release.main()
+            checks.assert_not_called()
+
+
+class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
+    def test_google_oidc_is_android_only_and_follows_reviewed_prepared_source(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        header, jobs_text = workflow.split("\njobs:\n", 1)
+        jobs = dict(re.findall(r"^  ([a-z_]+):\n(.*?)(?=^  [a-z_]+:\n|\Z)", jobs_text, re.M | re.S))
+        android = jobs["android"]
+        self.assertNotIn("id-token:", header + "".join(body for name, body in jobs.items() if name != "android"))
+        self.assertRegex(android, r"permissions:\n(?:      [^\n]+\n)*      id-token: write")
+        steps = android.split("\n      - ")[1:]
+        auth_index = next(index for index, step in enumerate(steps) if "uses: google-github-actions/auth@" in step)
+        auth = steps[auth_index]
+        for condition in ("env.GOOGLE_PLAY_AUTH_MODE == 'workload_identity_federation'",
+                          "inputs.play_console_reviewed == true", "github.run_attempt == '1'"):
+            self.assertIn(condition, next(line for line in auth.splitlines() if line.strip().startswith("if:")))
+        self.assertIn("create_credentials_file: false", auth)
+        self.assertIn("export_environment_variables: false", auth)
+        self.assertIn("access_token_scopes: https://www.googleapis.com/auth/androidpublisher", auth)
+        self.assertIn("release.py source", steps[auth_index - 1])
+        self.assertIn('--work "$RUNNER_TEMP/onesa-mobile-release"', steps[auth_index - 1])
+        self.assertTrue(any("release.py sign --platform android" in step for step in steps[:auth_index - 1]))
+        self.assertIn("release.py upload --platform android", steps[auth_index + 1])
+        self.assertIn("GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google_play_auth.outputs.access_token }}", steps[auth_index + 1])
 
 
 class FarmerPrivacyAggregationTests(unittest.TestCase):

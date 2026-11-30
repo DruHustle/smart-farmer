@@ -34,10 +34,15 @@ import source_guard
 ROOT = Path(__file__).resolve().parents[2]
 SECRET_NAMES = {
     "android": ("ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64", "ANDROID_PLAY_UPLOAD_STORE_PASSWORD",
-                "ANDROID_PLAY_UPLOAD_KEY_PASSWORD", "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"),
+                "ANDROID_PLAY_UPLOAD_KEY_PASSWORD", "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "GOOGLE_PLAY_ACCESS_TOKEN"),
     "ios": ("APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD",
             "APPLE_PROVISIONING_PROFILE_BASE64", "APP_STORE_CONNECT_PRIVATE_KEY"),
 }
+GOOGLE_PLAY_JSON = "service_account_json"
+GOOGLE_PLAY_WIF = "workload_identity_federation"
+GOOGLE_PLAY_PROVIDER = "projects/756595281178/locations/global/workloadIdentityPools/smart-farmer-github/providers/github"
+GOOGLE_PLAY_PUBLISHER = "smart-farmer-play-publisher@onesa-mobile-releases.iam.gserviceaccount.com"
+OIDC_REQUEST_NAMES = ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")
 VARIABLE_NAMES = {
     "android": ("ANDROID_PLAY_UPLOAD_ALIAS", "ANDROID_PLAY_UPLOAD_CERT_SHA256"),
     "ios": ("APPLE_TEAM_ID", "APPLE_DISTRIBUTION_CERT_SHA256", "APP_STORE_CONNECT_KEY_ID",
@@ -61,7 +66,7 @@ def command(*args, cwd=None, data=None, env=None, quiet=True, timeout=180):
 
 
 def public_environment():
-    names = set(sum((list(v) for v in SECRET_NAMES.values()), []))
+    names = set(sum((list(v) for v in SECRET_NAMES.values()), []) + list(OIDC_REQUEST_NAMES))
     return {k: v for k, v in os.environ.items() if k not in names and k != "GITHUB_TOKEN"}
 
 
@@ -111,8 +116,29 @@ def fingerprint(value):
     return normalized
 
 
+def google_play_auth_mode(env=os.environ):
+    """Validate the selected credential route; never infer a JSON fallback."""
+    mode = env.get("GOOGLE_PLAY_AUTH_MODE") or GOOGLE_PLAY_JSON
+    require(mode in {GOOGLE_PLAY_JSON, GOOGLE_PLAY_WIF}, "Invalid GOOGLE_PLAY_AUTH_MODE")
+    provider = env.get("GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER", "")
+    account = env.get("GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL", "")
+    if mode == GOOGLE_PLAY_WIF:
+        require(provider == GOOGLE_PLAY_PROVIDER,
+                "Invalid GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER; use the dedicated Smart Farmer provider resource")
+        require(account == GOOGLE_PLAY_PUBLISHER,
+                "Invalid GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL; use the dedicated Smart Farmer publisher")
+    else:
+        require(not provider and not account,
+                "Google Play federation inputs require GOOGLE_PLAY_AUTH_MODE=workload_identity_federation")
+    return mode
+
+
 def preflight(platform, env=os.environ):
-    missing = [key for key in SECRET_NAMES[platform] + VARIABLE_NAMES[platform] if not env.get(key, "").strip()]
+    optional = {"GOOGLE_PLAY_ACCESS_TOKEN"}
+    if platform == "android" and google_play_auth_mode(env) == GOOGLE_PLAY_WIF:
+        optional.add("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+    missing = [key for key in SECRET_NAMES[platform] + VARIABLE_NAMES[platform]
+               if key not in optional and not env.get(key, "").strip()]
     require(not missing, "Missing protected mobile-internal inputs: " + ", ".join(missing))
     if platform == "android":
         fingerprint(env["ANDROID_PLAY_UPLOAD_CERT_SHA256"])
@@ -490,7 +516,7 @@ def main():
     if args.command == "contract":
         print(config["repository"], config["appId"], source_version(config))
     elif args.command == "source":
-        check_source(config, args.source_sha)
+        check_source(config, args.source_sha, work=args.work)
         build_number(args.build_number)
     elif args.command == "preflight":
         preflight(args.platform)

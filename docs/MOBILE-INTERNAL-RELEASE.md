@@ -118,12 +118,61 @@ values in this repository's protected `mobile-internal` environment.
 | `ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64` | Base64 bytes of the existing Google Play upload keystore |
 | `ANDROID_PLAY_UPLOAD_STORE_PASSWORD` | Its keystore password |
 | `ANDROID_PLAY_UPLOAD_KEY_PASSWORD` | The independently confirmed upload-key password |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Existing service account with access to this Play app |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Required only for the legacy `service_account_json` authentication mode |
 
 | Android variable | Purpose |
 | --- | --- |
 | `ANDROID_PLAY_UPLOAD_ALIAS` | Existing upload-key alias |
 | `ANDROID_PLAY_UPLOAD_CERT_SHA256` | SHA-256 fingerprint independently read from Play Console |
+| `GOOGLE_PLAY_AUTH_MODE` | `workload_identity_federation` for keyless Google authentication; unset or `service_account_json` retains the legacy JSON route |
+| `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` | Required in WIF mode: `projects/756595281178/locations/global/workloadIdentityPools/smart-farmer-github/providers/github` |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` | Required in WIF mode: `smart-farmer-play-publisher@onesa-mobile-releases.iam.gserviceaccount.com` |
+
+### Keyless Google Play authentication
+
+Smart Farmer can use GitHub OIDC and Google Workload Identity Federation (WIF)
+without creating a service-account JSON key. Select the explicit WIF mode and the
+dedicated provider and publisher above. Preflight verifies their exact identities
+and all Android signing inputs without requiring an access token before the build.
+Unknown modes, mismatched identities, or WIF variables without explicit WIF mode
+stop the release. A configured WIF route never falls back to a stored JSON key.
+To retain the legacy route, leave the two WIF identity variables empty and supply
+the existing JSON credential.
+
+Only the Android job has `id-token: write`. After compilation and signing, the
+workflow rechecks current main, the exact independent CI results and the prepared
+source snapshot. The pinned `google-github-actions/auth` action then requests a
+600-second service-account access token with only the
+`https://www.googleapis.com/auth/androidpublisher` OAuth scope. Its condition also
+requires this dispatch's Console acknowledgement and run attempt 1. The action
+creates no credential file and exports no Google environment variables. Only the
+following upload step receives `GOOGLE_PLAY_ACCESS_TOKEN`; the uploader repeats
+the source and store gates before any Play write. A missing or malformed token
+leaves the signed receipt unchanged. Build subprocesses receive neither the token
+nor GitHub's OIDC request variables.
+
+The provider trusts GitHub's `https://token.actions.githubusercontent.com` issuer
+with its default canonical provider audience. Its `google.subject` mapping is
+`assertion.sub`, and its attribute condition restricts all of these claims:
+
+```text
+assertion.repository_id == '1444706892' &&
+assertion.repository_owner_id == '51920419' &&
+assertion.repository == 'DruHustle/smart-farmer' &&
+assertion.ref == 'refs/heads/main' &&
+assertion.sub == 'repo:DruHustle/smart-farmer:environment:mobile-internal' &&
+assertion.workflow_ref == 'DruHustle/smart-farmer/.github/workflows/mobile-internal-release.yml@refs/heads/main'
+```
+
+The matching environment subject has `roles/iam.workloadIdentityUser` on only the
+dedicated publisher service account. The account still needs app-specific Play
+Console access, and the required Google APIs must be enabled. WIF authenticates
+the release identity; it does not grant Play app permissions or satisfy store
+setup, signing, native acceptance or Console review gates. No service-account
+key creation policy needs to be relaxed. These protected settings are account
+configuration; the workflow does not create or alter the provider or IAM bindings.
+
+### Android artifact identity
 
 The key password is not assumed to equal the store password. An existing direct APK
 `android-distribution` key is not automatically the Play upload key. No replacement
@@ -138,6 +187,8 @@ the pinned customer API origin, a nonempty bundled index and every JavaScript
 entry that index references. Missing or stale assets, a different origin and a
 remote WebView URL stop before upload. Expo IPA validation still requires its
 nonempty standalone JavaScript bundle.
+
+### Apple signing and TestFlight
 
 | Apple secret | Purpose |
 | --- | --- |
@@ -234,3 +285,7 @@ References: [Apple upload guidance](https://developer.apple.com/help/app-store-c
 [Google bundle upload](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.bundles/upload),
 [Google commit review behavior](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit),
 and [Google Console/API concurrency](https://developers.google.com/android-publisher/concurrency-considerations).
+
+Keyless authentication references: [Google WIF for deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines),
+[Google authentication action v3.0.0](https://github.com/google-github-actions/auth/tree/7c6bc770dae815cd3e89ee6cdf493a5fab2cc093),
+and [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc).
