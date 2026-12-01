@@ -1263,6 +1263,7 @@ export const english: Words = {
   harvestExample: "A harvest, recorded.",
   harvestExampleDetail: "Sample record. Save the field and the kilos harvested. Find them together in your recent records.",
   sampleMaizeField: "North maize field",
+  discardActivityDraft: "Discard this unsent draft and its selected attachments?",
   activityDraftSaved: "Draft saved on this device. Reopen this entry to continue.",
   activityDraftFailed: "This draft could not be saved on this device. Keep it open and try again.",
   draftFilesHint: "Photos and voice notes are saved when you submit the record. Add them again if you leave first.",

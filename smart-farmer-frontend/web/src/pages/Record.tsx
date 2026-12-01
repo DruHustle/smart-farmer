@@ -69,6 +69,19 @@ export function RecordActivity({initialProject, onClose}: {initialProject: strin
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {void flush();}, 250);
   }
+  async function discard() {
+    if (saving.current || !window.confirm(t.discardActivityDraft)) return;
+    saving.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    await writing.current;
+    try {
+      await vault.mutate(next => {
+        const drafts = next.data[farm.id]?.activityDrafts;
+        if (drafts?.[slot]?.id === draftId) delete drafts[slot];
+      });
+      onClose();
+    } catch {saving.current = false; setDraftStatus('failed');}
+  }
   async function close() {if (!saving.current && await flush()) onClose();}
   const stockKind = kind === 'input_use' || kind === 'harvest'; const stock = data.stock.find(s => s.id === stockId);
   return <Modal title={t.record} onClose={() => void close()}><p className="muted">{t.recordHint}</p>
@@ -109,5 +122,6 @@ export function RecordActivity({initialProject, onClose}: {initialProject: strin
   </Form></div>
     {draftStatus && <p role="status" className="muted small">{draftStatus === 'saved' ? t.activityDraftSaved : draftStatus === 'saving' ? t.working : t.activityDraftFailed}</p>}
     {files.length > 0 && <p className="muted small">{t.draftFilesHint}</p>}
+    {draftStatus && <button type="button" className="text-button" onClick={() => void discard()}>{t.removeDraft}</button>}
   </Modal>;
 }

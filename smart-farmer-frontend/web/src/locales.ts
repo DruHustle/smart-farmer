@@ -38,6 +38,7 @@ export const phrases = {
   harvestExample: ['Muenzaniso wegoho rakanyorwa', 'Isibonelo sesivuno esibhaliweyo'],
   harvestExampleDetail: ['Uyu muenzaniso. Nyora munda nemakirogiramu awakakohwa. Uchazviwana muzvinyorwa zvako zvichangobva kuitwa.', 'Lesi yisibonelo. Bhala insimu lamakhilogiramu owavunileyo. Uzawathola kumarekhodi akho asanda kubhalwa.'],
   sampleMaizeField: ['Munda wechibage wekuchamhembe', 'Insimu yomumbu esenyakatho'],
+  discardActivityDraft: ['Bvisa zvawanyora zvisati zvatumirwa nemafaira awasarudza?', 'Susa okungakathunyelwa lamafayela owakhethileyo?'],
   activityDraftSaved: ['Zvawanyora zvachengetwa pamudziyo uno. Vhura zvakare kuti uenderere mberi.', 'Okubhalileyo kugcinwe kulumakhalekhukhwini. Vula futhi ukuze uqhubeke.'],
   activityDraftFailed: ['Zvawanyora hazvina kuchengetwa pamudziyo uno. Siya zvakavhurika woedza zvakare.', 'Okubhalileyo akugcinwanga. Kuyekele kuvulekile uzame futhi.'],
   draftFilesHint: ['Mifananidzo nemanzwi zvinochengetwa paunotumira chinyorwa. Kana ukabuda usati watumira, zviwedzere zvakare.', 'Imifanekiso lamazwi kugcinwa nxa uthumela irekhodi. Kufake futhi nxa uphuma ungakathumeli.'],
