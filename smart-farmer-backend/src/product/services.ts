@@ -247,6 +247,14 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
       .omit({ id: true })
       .partial()
       .extend({
+        // Creation defaults must not reset omitted PATCH fields.
+        terms: z.string().max(1500).optional(),
+        resourceAssetId: uuid.nullable().optional(),
+        minimumCharge: money.optional(),
+        mobilisationCharge: money.optional(),
+        cancellationTerms: z.string().max(1500).optional(),
+        capability: z.string().max(1500).optional(),
+        availabilityNote: z.string().max(1500).optional(),
         version: z.number().int().positive(),
         reason: text,
         active: z.boolean().optional(),
