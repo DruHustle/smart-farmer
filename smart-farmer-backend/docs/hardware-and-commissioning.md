@@ -23,6 +23,8 @@ A real gateway must provide recent observations bound to the current hash. Read-
 
 Changing model, controller, firmware or integration mapping invalidates commissioning, rotates away the existing credential and terminates outstanding commands. Authorized commands become rejected; previously dispatched commands become outcome-unknown. Existing observations and audits remain. Ordinary field offline queues cannot contain equipment commands.
 
+Asset edits and owner integration changes recheck current farm authority under the same farm lock as membership changes. Removing an operator or demoting them below manager rejects their queued commands and marks already dispatched commands outcome-unknown. A later pre-write acknowledgement is refused, so the maintained gateway cannot use it to proceed with control. Authenticated terminal device feedback can still resolve an unexpired unknown outcome; revocation does not claim to undo a write that already happened.
+
 ## Commissioning record for each asset
 
 1. Identify make/model, serial/asset label, controller, firmware and source protocol documentation/version. Photograph labels and retain the authorized evidence in private farm records.

@@ -8,7 +8,7 @@ Node 24 processes run independently from the API and clients. Install with `npm 
 | Equipment adapter | `npm run hardware` | Approved HTTP, MQTT, Modbus TCP or Modbus RTU mappings |
 | Camera gateway | `npm run camera` | Allowlisted ONVIF discovery/events and bounded RTSP capture for requested live views/event clips |
 
-`npm test` exercises real local HTTP and MQTT servers, a Modbus TCP server, Modbus RTU framing/CRC over an isolated Linux serial pseudo-terminal, ONVIF SOAP responses, unsupported operations, expiry, stale readings and replay rules. These fixtures do not establish compatibility with a farm device. The backend's `test/edge-http.test.ts` also starts the simulator against the real API/PostgreSQL, interrupts connectivity, restarts it and verifies that expired control does not execute.
+`npm test` exercises real local HTTP and MQTT servers, a Modbus TCP server, Modbus RTU framing/CRC over an isolated Linux serial pseudo-terminal, ONVIF SOAP responses, unsupported operations, expiry, stale readings and replay rules. It also starts the maintained hardware gateway against synthetic HTTP cloud/device services: a refused pre-write acknowledgement produces no device write, while an accepted acknowledgement permits one journalled write. These fixtures do not establish compatibility with a farm device. The backend's `test/edge-http.test.ts` also starts the simulator against the real API/PostgreSQL, interrupts connectivity, restarts it and verifies that expired control does not execute.
 
 ## Simulator
 

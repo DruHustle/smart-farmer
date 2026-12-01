@@ -74,6 +74,98 @@ test('equipment: capability gates, freshness, interlocks, command replay, feedba
   }finally{await f.close();}
 });
 
+for(const revocation of ['membership','role'] as const)test(`equipment: ${revocation} revocation refuses a pre-write acknowledgement but retains late physical feedback`,async()=>{
+  const f=await fixture();try{
+    const manager=await f.register('revoked_operator');
+    await f.db.query("INSERT INTO memberships(user_id,farm_id,role) VALUES($1,$2,'manager')",[manager.userId,f.owner.farmId]);
+    const asset=randomUUID();
+    assert.equal((await f.request('POST',`${f.prefix}/assets`,{id:asset,name:'Revocation fixture',category:'pump',protocol:'simulator'})).statusCode,201);
+    assert.equal((await f.request('POST',`${f.prefix}/assets/${asset}/simulate`,{running:false,interlockOk:true})).statusCode,200);
+    const credential=await f.request('POST',`${f.prefix}/assets/${asset}/gateway-token`,{});
+    assert.equal(credential.statusCode,200,credential.body);
+    const edge={headers:{authorization:`Bearer ${credential.json().token}`}};
+    const command={id:randomUUID(),command:'start',confirmed:true,expiresAt:new Date(Date.now()+60000).toISOString()};
+    assert.equal((await f.request('POST',`${f.prefix}/assets/${asset}/commands`,command,manager)).statusCode,201);
+    assert.equal((await f.request('POST','/v1/edge/commands/next',{},edge)).json().command.id,command.id);
+    const revoked=revocation==='membership'
+      ?await f.request('DELETE',`${f.prefix}/members/${manager.userId}`)
+      :await f.request('PATCH',`${f.prefix}/members/${manager.userId}`,{role:'worker'});
+    assert.equal(revoked.statusCode,revocation==='membership'?204:200,revoked.body);
+    const read=async()=>(await f.db.query('SELECT status,reason,completed_at,acknowledged_at FROM equipment_commands WHERE id=$1',[command.id])).rows[0];
+    const before=await read();
+    assert.equal(before.status,'outcome_unknown');
+    assert.equal(before.reason,revocation==='membership'?'actor_membership_revoked':'actor_role_revoked');
+    assert.ok(before.completed_at);
+    assert.equal(before.acknowledged_at,null);
+    const ack=await f.request('POST',`/v1/edge/commands/${command.id}/result`,{status:'acknowledged'},edge);
+    assert.equal(ack.statusCode,409,ack.body);
+    assert.equal(ack.json().error,'command_terminal');
+    assert.deepEqual(await read(),before,'Refused acknowledgement must not reopen or rewrite revoked command state');
+    assert.equal((await f.db.query("SELECT count(*) FROM command_audit WHERE command_id=$1 AND status='acknowledged'",[command.id])).rows[0].count,'0');
+    const feedback={status:'confirmed',feedback:{running:true,interlock_ok:true}};
+    const late=await f.request('POST',`/v1/edge/commands/${command.id}/result`,feedback,edge);
+    assert.equal(late.statusCode,200,late.body);
+    assert.equal(late.json().status,'confirmed');
+    assert.equal(late.json().reason,before.reason);
+    assert.equal((await f.request('POST',`/v1/edge/commands/${command.id}/result`,feedback,edge)).statusCode,200,'Identical terminal feedback remains replayable');
+    assert.equal((await f.request('POST',`/v1/edge/commands/${command.id}/result`,{status:'acknowledged'},edge)).statusCode,409);
+    assert.equal((await f.request('POST','/v1/edge/commands/next',{},edge)).json().command,null);
+  }finally{await f.close();}
+});
+
+for(const change of ['metadata','integration'] as const)test(`equipment: ${change} rechecks authority after an owner demotion wins the farm lock`,async()=>{
+  const f=await fixture();let assetLocker:pg.PoolClient|undefined,membershipLocker:pg.PoolClient|undefined;
+  let changeRequest:Promise<any>|undefined,demotionRequest:Promise<any>|undefined;
+  try{
+    const actor=await f.register('asset_editor');
+    await f.db.query('INSERT INTO memberships(user_id,farm_id,role) VALUES($1,$2,$3)',[actor.userId,f.owner.farmId,change==='integration'?'owner':'manager']);
+    const asset=randomUUID();
+    assert.equal((await f.request('POST',`${f.prefix}/assets`,{id:asset,name:'Unchanged fixture',model:'Reviewed model',category:'pump',protocol:'simulator'})).statusCode,201);
+    assert.equal((await f.request('POST',`${f.prefix}/assets/${asset}/simulate`,{running:false,interlockOk:true})).statusCode,200);
+    assert.equal((await f.request('POST',`${f.prefix}/assets/${asset}/gateway-token`,{})).statusCode,200);
+    const command={id:randomUUID(),command:'start',confirmed:true,expiresAt:new Date(Date.now()+60000).toISOString()};
+    assert.equal((await f.request('POST',`${f.prefix}/assets/${asset}/commands`,command)).statusCode,201);
+    const read=async()=>(await f.db.query('SELECT name,model,version,configuration,configuration_hash,integration_state,gateway_token_hash FROM assets WHERE id=$1',[asset])).rows[0];
+    const before=await read();
+    assetLocker=await f.db.connect();await assetLocker.query('BEGIN');
+    await assetLocker.query('SELECT id FROM assets WHERE id=$1 FOR UPDATE',[asset]);
+    const assetPid=Number((await assetLocker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    membershipLocker=await f.db.connect();await membershipLocker.query('BEGIN');
+    await membershipLocker.query('SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2 FOR UPDATE',[f.owner.farmId,actor.userId]);
+    const membershipPid=Number((await membershipLocker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    const waitFor=async(predicate:(row:any)=>boolean,message:string)=>{
+      const deadline=Date.now()+8000;
+      while(Date.now()<deadline){
+        const rows=(await f.db.query("SELECT pid,query,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock'")).rows;
+        const row=rows.find(predicate);if(row)return row;
+        await new Promise(resolve=>setTimeout(resolve,30));
+      }
+      assert.fail(message);
+    };
+    demotionRequest=f.request('PATCH',`${f.prefix}/members/${actor.userId}`,{role:'worker'});
+    const demotion=await waitFor(row=>String(row.query).includes('SELECT role FROM memberships')&&row.blockers.includes(membershipPid),'Owner demotion must hold the farm lock while waiting for the target membership');
+    changeRequest=change==='metadata'
+      ?f.request('PATCH',`${f.prefix}/assets/${asset}`,{version:before.version,name:'Must not change',model:'Unreviewed model',reason:'Synthetic stale-authority request'},actor)
+      :f.request('POST',`${f.prefix}/assets/${asset}/integration`,{version:before.version,protocol:'http',connectionRef:'fixture',telemetry:[{name:'running',unit:'boolean',address:'running'},{name:'interlock_ok',unit:'boolean',address:'interlock_ok'}],commands:[{name:'start',address:'/start',value:true}],reason:'Synthetic stale-authority request'},actor);
+    // Both source versions pass the initial role check. The corrected request
+    // waits on the farm; the old request incorrectly goes straight to the asset.
+    await waitFor(row=>(String(row.query).includes('SELECT id FROM farms')&&row.blockers.includes(Number(demotion.pid)))||(String(row.query).includes('SELECT * FROM assets')&&row.blockers.includes(assetPid)),'Asset request must reach its transactional lock after the initial authority check');
+    await membershipLocker.query('COMMIT');membershipLocker.release();membershipLocker=undefined;
+    const demoted=await demotionRequest;assert.equal(demoted.statusCode,200,demoted.body);
+    assert.equal((await f.db.query('SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2',[f.owner.farmId,actor.userId])).rows[0].role,'worker');
+    await assetLocker.query('COMMIT');assetLocker.release();assetLocker=undefined;
+    const changed=await changeRequest;
+    assert.equal(changed.statusCode,404,changed.body);
+    assert.deepEqual(await read(),before,'Demoted actor cannot mutate asset identity, verification, mappings or gateway credentials');
+    assert.equal((await f.db.query('SELECT status FROM equipment_commands WHERE id=$1',[command.id])).rows[0].status,'authorized','Refused configuration change must not invalidate another operator\'s command');
+    assert.equal((await f.db.query("SELECT count(*) FROM audit_events WHERE farm_id=$1 AND entity_id=$2 AND action IN ('updated','integration_changed')",[f.owner.farmId,asset])).rows[0].count,'0');
+  }finally{
+    for(const locker of [membershipLocker,assetLocker])if(locker){await locker.query('ROLLBACK').catch(()=>{});locker.release();}
+    await Promise.allSettled([changeRequest,demotionRequest].filter(Boolean));
+    await f.close();
+  }
+});
+
 test('equipment command creation and owner revocation serialize; queued actuation is rejected',async()=>{
   const f=await fixture();let locker:pg.PoolClient|undefined;
   let commandRequest:Promise<any>|null=null,revokeRequest:Promise<any>|null=null;
