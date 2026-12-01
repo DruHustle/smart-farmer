@@ -15,7 +15,7 @@ import {forumJourneys} from './browser-forum.mjs';
 import {trackingJourneys} from './browser-tracking.mjs';
 import {nodeRedJourneys} from './browser-node-red.mjs';
 import {catalog} from '../src/locales.ts';
-import { registrationJourney } from './browser-registration.mjs';
+import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
 import {guestJourney, previewJourney} from './browser-preview.mjs';
 import {appStoreListings} from '../src/components/app-store-listings.ts';
 
@@ -128,6 +128,7 @@ try {
   pass('Localized return links have a 44px touch target and open the native callback on phones');
   await registrationJourney(browser, ui, api, sn.createOnesaAccount,'user');
   await registrationJourney(browser, ui, api, sn.requestOnesaAdmin,'admin');
+  await deniedSignInJourney(browser, ui, api, catalog.en);
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
   pass('Signed-out visitors see six labelled feature samples without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px)');

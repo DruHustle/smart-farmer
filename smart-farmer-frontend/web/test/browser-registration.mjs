@@ -45,3 +45,41 @@ export async function registrationJourney(browser, ui, api, label, audience) {
     await page.waitForURL(destination);
   } finally { await context.close(); }
 }
+
+export async function deniedSignInJourney(browser, ui, api, words) {
+  const context = await browser.newContext({serviceWorkers:'block'});
+  try {
+    const page = await context.newPage();
+    const issuer = 'https://farmer-provider.example.test/';
+    const callback = ui + '/auth/onesa/callback';
+    const destination = ui + '/?page=reports';
+    let providerError = 'access_denied';
+    let exchanges = 0;
+    await page.addInitScript(() => localStorage.setItem('smart-farmer-language','en'));
+    await page.route(api + '/v1/onesa/config', route => route.fulfill({
+      headers:{'Access-Control-Allow-Origin':ui},
+      json:{issuer,clientId:'synthetic-farmer',audience:'https://farmer-api.example.test',callback},
+    }));
+    await page.route(api + '/v1/onesa/sessions', route => {
+      exchanges++;
+      return route.fulfill({status:403});
+    });
+    await page.route(issuer + 'authorize?**', route => {
+      const state = new URL(route.request().url()).searchParams.get('state');
+      const url = new URL(callback);
+      url.search = new URLSearchParams({state,iss:issuer,error:providerError,error_description:'private fixture detail'});
+      return route.fulfill({status:302,headers:{Location:url.href}});
+    });
+    await page.goto(destination);
+    for (const [error, label] of [['access_denied', words.signInAccessDenied], ['temporarily_unavailable', words.onesa_unavailable]]) {
+      providerError = error;
+      await page.getByRole('button',{name:words.onesaSignIn,exact:true}).click();
+      const notice = page.getByRole('alert').filter({hasText:label});
+      await notice.waitFor();
+      assert.equal(await notice.innerText(),label);
+      assert.equal(page.url(),destination);
+      assert.doesNotMatch(await page.locator('body').innerText(),/private fixture detail/);
+      assert.equal(exchanges,0);
+    }
+  } finally { await context.close(); }
+}

@@ -34,7 +34,9 @@ export async function finishOnesa(url: URL): Promise<Vault> {
     const target = new URL(saved.returnTo, location.origin);
     if (target.origin === location.origin) history.replaceState(null, '', destination(target).path);
   }
-  if (singleton('error') === 'access_denied') throw new Error('signInCancelled');
+  const providerError = singleton('error');
+  if (providerError === 'access_denied') throw new Error('signInAccessDenied');
+  if (providerError === 'temporarily_unavailable' || providerError === 'server_error') throw new Error('onesa_unavailable');
   if (!code || url.searchParams.has('error')) throw new Error('unauthorized');
   const {vaultKey, ...identity} = await request<SessionIdentity & {vaultKey:string}>('/v1/onesa/sessions','',
     jsonBody({code,verifier:saved.verifier,nonce:saved.nonce,language:saved.language}));
