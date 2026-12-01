@@ -8,15 +8,18 @@ const tabs: readonly Tab[] = ['today', 'farm', 'record', 'forum', 'more'];
 export function useWorkspaceTab(repository: LocalRepository, onError: (error: unknown) => void) {
   const [tab, setTab] = useState<Tab>('today');
   const selected = useRef(false);
+  const reportError = useRef(onError);
+  reportError.current = onError;
+  // Prompt renders and same-account reauthentication must retain the mounted form.
   useEffect(() => {
     let active = true;
     selected.current = false;
     setTab('today');
     repository.preference<Tab>('workspaceTab').then(saved => {
       if (active && !selected.current && saved && tabs.includes(saved)) setTab(saved);
-    }).catch(reason => { if (active) onError(reason); });
+    }).catch(reason => { if (active) reportError.current(reason); });
     return () => { active = false; };
-  }, [repository, onError]);
+  }, [repository]);
 
   function selectTab(next: Tab) {
     selected.current = true;

@@ -84,6 +84,8 @@ Camera configuration covers capability flags, detection zones, active schedules,
 
 Build first (`npm ci && npm run build`). `scripts/backup.mjs create` takes an exported repeatable-read PostgreSQL snapshot, dumps that exact snapshot, and copies/checksums every referenced field/camera object from the selected store. The snapshot lock prevents retention or garbage collection from deleting those objects during capture. The bundle is encrypted with AES-256-GCM; only a private owner-readable 32-byte `BACKUP_KEY_FILE` is accepted. Keep that key off the database/media host and test recovery access.
 
+Native `pg_dump` and `pg_restore` receive the selected connection URL's explicit `sslmode`, `sslrootcert`, `sslcert` and `sslkey` settings. URL values take precedence over the corresponding `PGSSL*` environment defaults; omitted values retain those defaults. Use `verify-full` for external PostgreSQL and make the referenced certificate files available to the backup account.
+
 Direct creation:
 
 ```sh

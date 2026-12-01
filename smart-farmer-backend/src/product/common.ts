@@ -53,6 +53,22 @@ export async function project(
     "project_not_found",
   );
 }
+/** Hold current product authority before locking any commercial resource. */
+export async function lockProductMembership(
+  c: pg.PoolClient,
+  farmId: string,
+  actor: string,
+  roles: string[] = manageRoles,
+) {
+  const membership = (
+    await c.query(
+      "SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2 FOR SHARE",
+      [farmId, actor],
+    )
+  ).rows[0];
+  if (!membership || !roles.includes(membership.role))
+    throw new ApiError("not_found", 404);
+}
 export async function idempotent<T>(
   ctx: Context,
   farmId: string | null,
@@ -61,21 +77,16 @@ export async function idempotent<T>(
   body: unknown,
   action: (c: pg.PoolClient) => Promise<T>,
   roles: string[] = manageRoles,
+  // Keep existing request scopes/IDs while rechecking seller authority on replay.
+  authorizationFarmId: string | null = farmId,
 ) {
   const hash = sha256(JSON.stringify(body));
   return ctx.transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `product:${id}`,
     ]);
-    if (farmId) {
-      const m = (
-        await c.query(
-          "SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2 FOR SHARE",
-          [farmId, actor],
-        )
-      ).rows[0];
-      if (!m || !roles.includes(m.role)) throw new ApiError("not_found", 404);
-    }
+    if (authorizationFarmId)
+      await lockProductMembership(c, authorizationFarmId, actor, roles);
     const old = (
       await c.query("SELECT * FROM product_requests WHERE id=$1", [id])
     ).rows[0];

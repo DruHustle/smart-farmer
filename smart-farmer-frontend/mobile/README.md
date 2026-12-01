@@ -93,6 +93,15 @@ entered form and request ID stay in place; verification never submits a command
 or commissioning request. Local and legacy password challenges remain explicit,
 and an unknown server mode disables submission.
 
+The saved workspace tab is loaded when the account's encrypted repository opens
+or changes. Native permission prompts and same-account token replacement retain
+the current tab and mounted form. A late preference read cannot override a tab
+the user has selected; errors from the current read reach the current session's
+handler, while closed or replaced repositories cannot report into the workspace.
+The portable lifecycle regressions run the actual hook with the matching,
+development-only React renderer. They do not substitute for native permission,
+scroll position or provider callback acceptance.
+
 Before an explicit commissioning submission, the exact request is retained as
 an encrypted, farm-scoped review record, excluding password and confirmation.
 The asset version is pinned when the form opens; background refresh cannot

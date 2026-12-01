@@ -30,6 +30,8 @@ Run backend tests with an explicit isolated `TEST_DATABASE_URL`. The integration
 
 Membership changes and removals recheck the acting owner's role inside the farm-locked transaction. A request queued before that owner is demoted cannot restore its own authority or remove another member. PostgreSQL concurrency tests cover both cases while preserving the last-owner guard.
 
+Owner settings use the same farm-first membership lock. A settings request waiting behind an owner demotion or removal is refused after that change commits, before changing privacy/provider opt-ins, retention, timezone or the settings audit. Current owners retain the existing partial-update and repeat-request behavior.
+
 Grazing boundary creation acknowledges success only after the boundary and its audit entry commit. An immediate list refresh can then see the saved boundary; a commit rejection returns an error and rolls both records back. Controlled commit-order tests and the PostgreSQL tracking fixture cover these cases.
 
 No real farm measurements, animal counts, balances, hardware credentials, payment-provider settlement or native signing identities are supplied as seed data. Unknown facts stay unknown. Demonstration/test fixtures are isolated and must not be published as real listings or farm data.

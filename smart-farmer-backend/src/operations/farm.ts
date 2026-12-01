@@ -5,6 +5,7 @@ import { advisorImage } from "../farm-tools/advisor-image.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ApiError, audit, type Context } from "../context.js";
+import { lockFarmMembership } from "../integrations/common.js";
 import {
   authorize,
   managers,
@@ -170,9 +171,10 @@ export function registerFarmOperations(app: FastifyInstance, ctx: Context) {
         throw new ApiError("invalid_timezone");
       }
     return ctx.transaction(async (c) => {
+      await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
       const old = requireRow(
         (
-          await c.query("SELECT * FROM farms WHERE id=$1 FOR UPDATE", [
+          await c.query("SELECT * FROM farms WHERE id=$1", [
             a.farmId,
           ])
         ).rows[0],

@@ -62,6 +62,7 @@ export function registerAssetOperations(app: FastifyInstance, ctx: Context) {
       .strict()
       .parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockFarmMembership(c, a.farmId, a.userId, managers);
       const old = requireRow(
         (
           await c.query(
@@ -178,6 +179,7 @@ export function registerAssetOperations(app: FastifyInstance, ctx: Context) {
       )
         throw new ApiError("feedback_mapping_required");
       return ctx.transaction(async (c) => {
+        await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
         const old = requireRow(
           (
             await c.query(

@@ -99,6 +99,76 @@ async function fixture() {
   };
 }
 
+for (const change of ["demoted", "removed"] as const) {
+  test(`farm settings refuse an owner ${change} while the request waits for the farm lock`, async () => {
+    const f = await fixture();
+    let blocker: pg.PoolClient | null = null;
+    let transactionOpen = false;
+    let pending: Promise<any> | null = null;
+    try {
+      const remainingOwner = await f.register();
+      await f.db.query("INSERT INTO memberships(user_id,farm_id,role) VALUES($1,$2,'owner')",
+        [remainingOwner.userId, f.owner.farmId]);
+      const before = (await f.db.query("SELECT timezone,operations_settings FROM farms WHERE id=$1", [f.owner.farmId])).rows[0];
+      const beforeAudit = (await f.db.query(
+        "SELECT count(*)::int AS count FROM audit_events WHERE farm_id=$1 AND entity_type='farm' AND action='settings_changed'",
+        [f.owner.farmId],
+      )).rows[0].count;
+      const input = { confirmed: true, aiEnabled: true, dataSharingEnabled: true,
+        mediaRetentionDays: 90, timezone: "Africa/Johannesburg" };
+
+      blocker = await f.db.connect();
+      await blocker.query("BEGIN");
+      transactionOpen = true;
+      const pid = (await blocker.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+      // Use the same farm-first lock order as the owner membership route. The
+      // uncommitted change lets the other request's initial check still see owner.
+      await blocker.query("SELECT id FROM farms WHERE id=$1 FOR NO KEY UPDATE", [f.owner.farmId]);
+      await blocker.query(change === "demoted"
+        ? "UPDATE memberships SET role='worker' WHERE farm_id=$1 AND user_id=$2"
+        : "DELETE FROM memberships WHERE farm_id=$1 AND user_id=$2", [f.owner.farmId, f.owner.userId]);
+      pending = Promise.resolve(f.request("PATCH", f.prefix + "/settings", input));
+      let blocked = false;
+      for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+        blocked = (await f.db.query(
+          "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT%FROM farms WHERE id=$1 FOR%UPDATE') AS blocked",
+          [pid],
+        )).rows[0].blocked;
+        if (blocked) break;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      assert.equal(blocked, true, "The settings request reached and is waiting behind this exact farm transaction");
+      await blocker.query("COMMIT");
+      transactionOpen = false;
+      const denied = await pending;
+      const after = (await f.db.query("SELECT timezone,operations_settings FROM farms WHERE id=$1", [f.owner.farmId])).rows[0];
+      const afterAudit = (await f.db.query(
+        "SELECT count(*)::int AS count FROM audit_events WHERE farm_id=$1 AND entity_type='farm' AND action='settings_changed'",
+        [f.owner.farmId],
+      )).rows[0].count;
+      assert.equal(denied.statusCode, 404, JSON.stringify({ response: denied.json(), stored: after, beforeAudit, afterAudit }));
+      assert.equal(denied.json().error, "not_found");
+      assert.deepEqual(after, before);
+      assert.equal(afterAudit, beforeAudit, "Denied settings cannot opt into data sharing or record a settings-change audit");
+
+      // The same valid payload and its repeat still work for the current owner.
+      const saved = await f.ok("PATCH", f.prefix + "/settings", input, 200, remainingOwner);
+      const repeated = await f.ok("PATCH", f.prefix + "/settings", input, 200, remainingOwner);
+      assert.equal(saved.aiEnabled, true);
+      assert.equal(saved.dataSharingEnabled, true);
+      assert.equal(saved.mediaRetentionDays, 90);
+      assert.deepEqual(repeated, saved);
+    } finally {
+      if (blocker) {
+        if (transactionOpen) await blocker.query("ROLLBACK");
+        blocker.release();
+      }
+      await pending?.catch(() => {});
+      await f.close();
+    }
+  });
+}
+
 test("farm locations, observed weather, owner settings and sourced read-only Companion preserve unknowns and tenant boundaries", async () => {
   const f = await fixture();
   let server: any;
