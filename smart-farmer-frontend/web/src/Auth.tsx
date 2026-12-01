@@ -3,7 +3,7 @@ import {useEffect, useRef, useState, type FormEvent} from 'react';
 import type {Lang, SessionIdentity, Snapshot} from './types';
 import {catalog, errorLabel, languageOptions} from './locales';
 import {apiOrigin, request, jsonBody} from './lib/api';
-import {Vault} from './lib/vault';
+import {hasSavedFarmPasswordRecords, Vault} from './lib/vault';
 import {nativeReturnLink} from './lib/native-return';
 import {beginOnesa, finishOnesa, type OnesaConfig} from './lib/onesa';
 import {destination, pagePath, registrationReturn, registrationUrl, rememberRegistration, takeRegistration, type Page} from './lib/destination';
@@ -23,6 +23,7 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   const [nativeLink, setNativeLink] = useState<string | null>(null);
   const [onesa, setOnesa] = useState<OnesaConfig | null>(null);
   const [localCredentials, setLocalCredentials] = useState(false);
+  const [savedFarmRecords, setSavedFarmRecords] = useState(false);
   const [configFailure, setConfigFailure] = useState(false);
   const [configAttempt, setConfigAttempt] = useState(0);
   // Highlight the feature a shared link or earlier action was heading for (never the default home route).
@@ -37,6 +38,13 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   const words = useRef(t);
   afterLogin.current = onLogin;
   words.current = t;
+  useEffect(() => {
+    let active = true;
+    void hasSavedFarmPasswordRecords(apiOrigin).then(found => {
+      if (active) setSavedFarmRecords(found);
+    }).catch(() => { /* Storage may be unavailable in private browsing. */ });
+    return () => {active = false;};
+  }, []);
   useEffect(() => {
     let mounted = true;
     if (location.pathname === '/auth/onesa/callback') {
@@ -148,6 +156,9 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       await signIn(username, password);
     } catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}
   }
+  const accountLinks: Mode[] = localCredentials ? ['join', 'recover'] : [];
+  if (mode === 'offlineUnlock' && !localCredentials) accountLinks.push('signIn');
+  if (mode !== 'offlineUnlock' && savedFarmRecords) accountLinks.push('offlineUnlock');
   if (nativeLink) return <main className="auth-screen"><section className="auth-card"><h1>Smart Farmer</h1><a className="primary" href={nativeLink}>{t.returnToApp}</a></section></main>;
   if (createdAccount) return <div className="auth-screen"><main className="recovery-screen"><div className="brand"><span className="brand-mark"><Icon name="lock"/></span><strong>Smart Farmer</strong></div><section className="auth-card"><h1>{t.recoveryCode}</h1><p>{t.keepCode}</p><div className="secret-result"><code>{createdAccount.recoveryCode}</code></div><p className="muted small">{t.recoveryHint}</p>{message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy} onClick={() => void continueAfterRegistration()}>{busy ? t.working : t.savedCode}</button></section></main></div>;
   if (challenge) return <div className="auth-screen"><main className="recovery-screen"><div className="brand"><span className="brand-mark"><Icon name="lock"/></span><strong>Smart Farmer</strong></div><section className="auth-card"><h1>{t.recoverDrafts}</h1><p className="muted">{t.recoveryArchiveHint}</p><form className="form-grid" onSubmit={async e => {e.preventDefault(); const previous = String(new FormData(e.currentTarget).get('previousPassword')); setBusy(true); setMessage(''); try {const v = await Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial, previous); onLogin(v);} catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}}}><Field label={t.previousPassword}><input name="previousPassword" type="password" required autoComplete="current-password"/></Field><button className="primary" disabled={busy}>{t.recoverDrafts}</button><button type="button" className="secondary" disabled={busy} onClick={() => {setBusy(true); void Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial).then(onLogin).catch(error => setMessage(errorLabel(t, error))).finally(() => setBusy(false));}}>{t.freshCache}</button>{message && <p className="notice error" role="alert">{message}</p>}</form></section></main></div>;
@@ -169,10 +180,10 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
         {(localCredentials || mode === 'offlineUnlock') && <form noValidate onSubmit={submit} className="form-grid" aria-label={t[mode]}><Field label={t.username}><input name="username" required minLength={3} maxLength={80} pattern="[A-Za-z0-9._\-]+" autoComplete="username" autoCapitalize="none" spellCheck={false}/></Field>
           {mode === 'join' && <Field label={t.invitationToken}><input name="invitationToken" required autoComplete="off" spellCheck={false}/></Field>}
           {mode === 'recover' && <Field label={t.recoveryCode}><input name="recoveryCode" required autoComplete="off" spellCheck={false}/></Field>}
-          <Field label={mode === 'recover' ? t.newPassword : t.password} hint={t.passwordHint}><input name="password" type="password" required minLength={12} maxLength={128} autoComplete={mode === 'register' || mode === 'recover' || mode === 'join' ? 'new-password' : 'current-password'}/></Field>
+          <Field label={mode === 'recover' ? t.newPassword : t.password} hint={mode === 'offlineUnlock' ? undefined : t.passwordHint}><input name="password" type="password" required minLength={12} maxLength={128} autoComplete={mode === 'register' || mode === 'recover' || mode === 'join' ? 'new-password' : 'current-password'}/></Field>
           {mode === 'register' && <Field label={t.farmName}><input name="farmName" required maxLength={100} placeholder="Lawfield Farm"/></Field>}
-          {message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy}>{busy ? t.working : t.continue}<Icon name="chevron" size={18}/></button>
-        </form>}<div className="auth-links">{(localCredentials ? ['join', 'recover', 'offlineUnlock'] as const : mode === 'offlineUnlock' ? ['signIn'] as const : ['offlineUnlock'] as const).map(item => <button type="button" key={item} className="text-button" onClick={() => {setMode(item); setMessage('');}}>{t[item]}</button>)}</div>
+          {message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy}>{busy ? t.working : mode === 'offlineUnlock' ? t.offlineUnlock : t.continue}<Icon name="chevron" size={18}/></button>
+        </form>}{accountLinks.length > 0 && <div className="auth-links">{accountLinks.map(item => <button type="button" key={item} className="text-button" onClick={() => {setMode(item); setMessage('');}}>{t[item]}</button>)}</div>}
       </section></main></div>
     <section className="harvest-example" aria-labelledby="sample-harvest">
       <div className="guide-copy"><img src="/images/smart-farmer-avatar.webp" width="56" height="56" alt=""/><div><h2 id="sample-harvest">{t.harvestExample}</h2><p>{t.harvestExampleDetail}</p></div></div>
