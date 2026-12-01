@@ -184,6 +184,18 @@ try {
   await context.setOffline(true); await page.locator('.record-fab').click();
   const modal = page.locator('dialog'); await modal.getByLabel(sn.kind, {exact: true}).selectOption('input_use'); await modal.getByLabel(sn.stockItem, {exact: true}).selectOption(stock.id); await modal.getByLabel(sn.quantity, {exact: true}).fill('2');
   await modal.getByLabel(sn.when, {exact: true}).fill('2026-11-03T09:30'); await modal.getByLabel(sn.note, {exact: true}).fill(note);
+  await expectVisible(modal.getByText(sn.activityDraftSaved));
+  await screenshot('field-entry-draft.png');
+  await modal.getByRole('button', {name: sn.close, exact: true}).click();
+  await modal.waitFor({state: 'hidden'});
+  await page.locator('.record-fab').click();
+  assert.equal(await modal.getByLabel(sn.note, {exact: true}).inputValue(), note);
+  assert.equal(await modal.getByLabel(sn.stockItem, {exact: true}).inputValue(), stock.id);
+  assert.equal(await modal.getByLabel(sn.when, {exact: true}).inputValue(), '2026-11-03T09:30');
+  assert.equal(await modal.getByLabel(sn.quantity, {exact: true}).inputValue(), '2');
+  await modal.getByLabel(sn.quantity, {exact: true}).fill('3');
+  await modal.getByLabel(sn.quantity, {exact: true}).fill('2');
+  await screenshot('field-entry-resumed.png');
   await modal.locator('summary').click();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQImWPQyPOGIwbiOABrsw4RL3IbzwAAAABJRU5ErkJggg==', 'base64');
   await modal.locator('input[type=file]').first().setInputFiles({name: 'field-evidence.png', mimeType: 'image/png', buffer: png});
