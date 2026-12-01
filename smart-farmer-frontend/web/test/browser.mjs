@@ -211,7 +211,11 @@ try {
   assert.equal(await page.locator('.outbox-row').count(), 2);
   await page.reload(); await expectVisible(page.getByRole('button', {name: sn.offlineUnlock, exact: true}));
   assert.ok(!(await page.locator('body').innerText()).includes(note));
-  await page.getByRole('button', {name: sn.offlineUnlock, exact: true}).click(); await page.getByLabel(sn.username, {exact: true}).fill(username); await page.getByLabel(sn.password, {exact: true}).fill(password); await page.getByRole('button', {name: sn.continue, exact: true}).click();
+  await page.getByRole('button', {name: sn.offlineUnlock, exact: true}).click();
+  await expectVisible(page.getByText(sn.offlineUnlockHint, {exact: true}));
+  await page.getByLabel(sn.username, {exact: true}).fill(username);
+  await page.getByLabel(sn.password, {exact: true}).fill(password);
+  await page.getByRole('button', {name: sn.offlineUnlock, exact: true}).click();
   await expectVisible(page.locator('.farm-switch')); await page.getByLabel(sn.language, {exact: true}).selectOption('nd'); await expectVisible(page.locator('.mobile-nav').getByRole('button', {name: nd.today, exact: true}));
   await page.getByLabel(nd.language, {exact: true}).selectOption('sn'); await more('sync', sn.syncPanel); assert.equal(await page.locator('.outbox-row').count(), 2);
   await context.setOffline(false); await page.getByRole('button', {name: sn.sync, exact: true}).click();
