@@ -35,6 +35,7 @@ appId: eu.onesa.smartfarmer
     timeout: 60000
 - assertVisible:
     id: device-unlock
+    text: '^Vhura zvinyorwa zvepurazi zvakachengetwa$'
 - assertVisible:
     id: device-reauthenticate
     text: '^Pinda zvakare paindaneti$'
