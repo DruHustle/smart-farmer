@@ -70,7 +70,7 @@ linked response after its listing is archived; a new response still requires an
 active listing.
 
 - `POST /v1/market/reports` authenticated `{id,listingId?:uuid,requestId?:uuid,reason}`. `GET /v1/farms/:farmId/moderation` M shows reports against own published resources; `POST /moderation/:reportId/resolve` M `{id,action:archive|dismiss,note}`; all actions audited. Operators use explicit environment-configured moderator IDs, no self-assigned global moderator permission. Global moderator queue `/v1/market/moderation` only configured moderators.
-- `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; existing POST `/v1/reviews` unchanged.
+- `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; POST `/v1/reviews` keeps the existing request contract. A service review holds the customer's current management membership before writing or replaying it; purchase reviews remain bound to the buyer account.
 
 ## Machinery & Services extensions
 
@@ -154,6 +154,8 @@ Comparison candidates accept optional `soilFit`, `areaFit`, `equipmentFit`, `mar
 Project performance also includes `usage` (fuel/labour/irrigation-session quantities grouped by their recorded units) and farm-local `workByDay`. Counters omit reversed activities and historical-only animal flows. An estimated weight sample stays labelled as a sample; estimated biomass is not a census, and no feed-conversion ratio is asserted without measured cohort weight gain. `GET /incidents/:incidentId/history` returns paginated follow-up audit entries with actor, old/new states, reason and timestamps.
 
 Invitation listing now follows `{items,nextCursor}`, with `limit` and UUID `cursor`; invitation secrets are never included in that feed.
+
+Invitation creation and deletion use the same farm-first membership locking as role changes and acceptance. The current role is checked before changing the invitation, including the owner requirement for inviting another manager. A demotion or removal that commits first cannot leave a newly issued stale invitation or delete another pending invitation. The secret is returned only after the creation transaction commits, with `Cache-Control: no-store`.
 
 ### Migration and verification
 

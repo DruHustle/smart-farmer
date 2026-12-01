@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {ApiError, audit, type Context, manageRoles} from './context.js';
 import {hashPassword, verifyPassword, sha256, token} from './security.js';
 import {idempotent} from './product/common.js';
+import {lockFarmMembership} from './integrations/common.js';
 import {NODE_RED_CAPABILITY} from './node-red/types.js';
 
 const uuid=z.string().uuid();
@@ -163,11 +164,14 @@ export function registerIdentity(app:FastifyInstance, ctx:Context, localCredenti
     const b=z.object({role:z.enum(['manager','worker','adviser','viewer']),expiresInHours:z.number().int().min(1).max(168).default(72)}).strict().parse(req.body);
     if(b.role==='manager'&&!await member(farmId,id,['owner']))throw new ApiError('owner_required',403);
     const invitationId=randomUUID(),value=token(),expiresAt=new Date(Date.now()+b.expiresInHours*3_600_000).toISOString();
-    await db.query('INSERT INTO invitations(id,farm_id,token_hash,role,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[invitationId,farmId,sha256(value),b.role,id,expiresAt]);
+    await transaction(async c=>{
+      await lockFarmMembership(c,farmId,id,b.role==='manager'?['owner']:manageRoles);
+      await c.query('INSERT INTO invitations(id,farm_id,token_hash,role,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[invitationId,farmId,sha256(value),b.role,id,expiresAt]);
+    });
     reply.header('Cache-Control','no-store');return reply.code(201).send({id:invitationId,token:value,expiresAt});
   });
   app.get('/v1/farms/:farmId/invitations',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId}=farmParams.parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);const q=z.object({limit:z.coerce.number().int().min(1).max(100).default(100),cursor:uuid.optional()}).parse(req.query);const r=await db.query('SELECT id,role,expires_at,accepted_at,created_at FROM invitations WHERE farm_id=$1 AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT $3',[farmId,q.cursor??null,q.limit+1]);return {items:r.rows.slice(0,q.limit),nextCursor:r.rows.length>q.limit?r.rows[q.limit-1].id:null};});
-  app.delete('/v1/farms/:farmId/invitations/:invitationId',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId,invitationId}=z.object({farmId:uuid,invitationId:uuid}).parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);await db.query('DELETE FROM invitations WHERE farm_id=$1 AND id=$2 AND accepted_at IS NULL',[farmId,invitationId]);return reply.code(204).send();});
+  app.delete('/v1/farms/:farmId/invitations/:invitationId',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId,invitationId}=z.object({farmId:uuid,invitationId:uuid}).parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);await transaction(async c=>{await lockFarmMembership(c,farmId,id,manageRoles);await c.query('DELETE FROM invitations WHERE farm_id=$1 AND id=$2 AND accepted_at IS NULL',[farmId,invitationId]);});return reply.code(204).send();});
   app.post('/v1/invitations/accept',{config:{rateLimit:{max:10,timeWindow:'1 minute'}}},async(req,reply)=>{
     if (!localCredentials && !req.headers.authorization) throw new ApiError('onesa_sign_in_required',403);
     const b=z.object({token:z.string().length(43),username:username.optional(),password:password.optional(),language:language.optional()}).strict().parse(req.body);
