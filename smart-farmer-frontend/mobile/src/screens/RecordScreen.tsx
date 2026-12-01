@@ -8,10 +8,12 @@ import { activityKinds, type ActivityPayload, type Language, type RecordDraft } 
 import { Button, Card, Choice, Field, Notice, styles } from '../ui';
 import type { Workspace } from '../use-workspace';
 
-export function RecordScreen({ work, language, nativeBusy, onNativePrompt }: { work: Workspace; language: Language; nativeBusy: boolean; onNativePrompt: (value: boolean) => void }) {
+export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpenFarm }: { onOpenFarm: () => void; work: Workspace; language: Language; nativeBusy: boolean; onNativePrompt: (value: boolean) => void }) {
   const t = textFor(language);
   const [draft, setDraft] = useState<RecordDraft | null>(null);
   const current = useRef<RecordDraft | null>(null);
+  const submitting = useRef(false);
+  const attached = useRef(false);
   const [saving, setSaving] = useState(false);
   const snapshot = work.snapshot;
   const adviser = work.selectedFarm?.role === 'adviser';
@@ -20,18 +22,18 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt }: { w
 
   useEffect(() => {
     let active = true;
+    attached.current = true;
     setDraft(null); current.current = null;
     if (snapshot) void (async () => {
-      const previous = await work.repository.draft(work.farmId);
-      const value = previous ? { ...previous, taskId: previous.taskId || '' } : newDraft();
-      if (!previous) await work.repository.saveDraft(work.farmId, value);
+      const stored = await work.repository.openDraft(work.farmId, newDraft());
+      const value = { ...stored, taskId: stored.taskId || '' };
       if (active) { current.current = value; setDraft(value); }
     })().catch(work.setError);
-    return () => { active = false; };
+    return () => { active = false; attached.current = false; };
   }, [work.farmId, Boolean(snapshot)]);
 
   function update(patch: Partial<RecordDraft>) {
-    if (!current.current) return;
+    if (!current.current || submitting.current) return;
     const next = { ...current.current, ...patch };
     current.current = next; setDraft(next);
     void work.repository.saveDraft(work.farmId, next).catch(work.setError);
@@ -39,7 +41,8 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt }: { w
 
   async function submit() {
     const value = current.current;
-    if (!value || !snapshot || saving || nativeBusy) return;
+    if (!value || !snapshot || submitting.current || nativeBusy) return;
+    submitting.current = true;
     setSaving(true); work.setNotice('');
     try {
       if (adviser && (!['observation', 'rain'].includes(value.kind) || value.taskId || value.stockItemId || value.amount || value.currency)) throw new Error('adviser_observation_only');
@@ -62,16 +65,16 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt }: { w
         if (!task) throw new Error('invalid_input');
         body.taskId = task.id; body.taskVersion = task.version;
       }
-      await work.repository.enqueue({ id: value.id, farmId: work.farmId, kind: 'activity', body: { ...body }, state: 'pending', attempts: 0, lastError: null, createdAt: new Date().toISOString() }, true);
       const next = { ...newDraft(), projectId: value.projectId };
-      await work.repository.saveDraft(work.farmId, next);
-      current.current = next; setDraft(next); await work.reloadLocal(); work.setNotice('savedLocally');
-      if (work.online) void work.sync();
-    } catch (error) { work.setError(error); } finally { setSaving(false); }
+      await work.repository.enqueue({ id: value.id, farmId: work.farmId, kind: 'activity', body: { ...body }, state: 'pending', attempts: 0, lastError: null, createdAt: new Date().toISOString() }, next);
+      if (attached.current) { current.current = next; setDraft(next); work.setNotice('savedLocally'); }
+      await work.reloadLocal(work.farmId);
+      if (attached.current && work.online) void work.sync();
+    } catch (error) { if (attached.current) work.setError(error); } finally { submitting.current = false; if (attached.current) setSaving(false); }
   }
 
   if (!snapshot) return <Notice text={t.neverSynced} />;
-  if (!projects.length) return <Card title={t.record}><Text style={styles.text}>{t.empty}</Text><Text style={styles.caption}>{t.newProject}</Text></Card>;
+  if (!projects.length) return <Card title={t.record}><Text style={styles.text}>{t.empty}</Text><Button secondary title={t.farm} onPress={onOpenFarm} /></Card>;
   if (!draft) return <Text style={styles.text}>{t.loading}</Text>;
   if (draft.kind === 'cost' && !work.canManage) return <Notice text={t.access_revoked} />;
   const projectTasks = snapshot.tasks.filter(task => task.project_id === draft.projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));

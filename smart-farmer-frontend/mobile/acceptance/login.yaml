@@ -7,6 +7,7 @@ appId: eu.onesa.smartfarmer
     id: auth-language
     text: '^English$'
 - assertVisible: '^Farm with insight[.] Move with confidence[.]$'
+- takeScreenshot: farmer-guide-welcome
 - tapOn:
     id: auth-language
 - tapOn:

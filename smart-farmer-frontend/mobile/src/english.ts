@@ -95,6 +95,7 @@ export const coreEnglish = {
   "assignee": "Assigned to",
   "unassigned": "Unassigned",
   "due": "Due",
+  "taskOverdue": "Overdue",
   "newTask": "Schedule work",
   "start": "Start",
   "complete": "Complete",

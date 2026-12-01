@@ -22,6 +22,13 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: record-save
 - tapOn:
+    id: tab-today
+- scrollUntilVisible:
+    element:
+      text: '^Native durable offline observation$'
+    direction: DOWN
+- takeScreenshot: today-shows-pending-record
+- tapOn:
     id: tab-more
 - scrollUntilVisible:
     element:
