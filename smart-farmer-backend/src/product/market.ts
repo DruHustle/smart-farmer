@@ -19,6 +19,7 @@ import { getObjectStore } from "../integrations/media.js";
 import {
   auth,
   idempotent,
+  lockProductMembership,
   listQuery,
   page,
   row,
@@ -305,6 +306,7 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
       .strict()
       .parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.actor);
       const snap = row(
         (
           await c.query("SELECT farm_id FROM market_listings WHERE id=$1", [
@@ -410,6 +412,7 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
       if (!a) return;
       const { listingId } = z.object({ listingId: uuid }).parse(req.params);
       return ctx.transaction(async (c) => {
+        await lockProductMembership(c, a.farmId, a.actor);
         const l = row(
           (
             await c.query(
@@ -834,6 +837,8 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
         ).rows[0];
         return { ...next, orderId };
       },
+      manageRoles,
+      b.status === "withdrawn" ? null : snapshot.farm_id,
     );
     return reply.code(out.replayed ? 200 : 201).send(out.body);
   });

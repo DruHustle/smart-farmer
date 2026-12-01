@@ -43,6 +43,12 @@ New enterprise types: `fish_breeder`, `fish_hatchery` (hatchery current_count re
 
 ## Marketplace extensions
 
+Listing edits and archives, seller offer decisions and offer-decision retries
+recheck the current owner/manager membership inside the transaction before any
+commercial resource changes. Membership revocation serializes with that check.
+Existing offer request IDs, actor/body checks and stored request scopes remain
+valid; buyer withdrawal continues to use the buyer's own account authority.
+
 Existing stock listing/order/payment routes retain shapes and gain:
 
 - Listing create: existing fields plus optional `animalProjectId` **instead of** `stockItemId`, `category:produce|input|animal|equipment|other`, `grade`, `condition`, `priceBasis`, `availabilityAt`, `expiresAt`, `expectedHarvest:boolean` (defaultfalse), `photoMediaIds:uuid[]`. Expected harvest is explicitly provisional and cannot reserve unproduced stock. Animal listings derive live count and use `bird|rabbit|fish`, not duplicate stock inventory.
