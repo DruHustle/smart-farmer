@@ -18,26 +18,38 @@ appId: eu.onesa.smartfarmer
     commands:
       - tapOn:
           id: tab-record
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      # AutoFill can consume the first tap while the signed-in screen appears.
-      # Repeat only this navigation, as in the existing forum-offline journey.
-      - repeat:
-          times: 2
-          while:
-            notVisible:
-              id: tab-record
-              selected: true
-          commands:
-            - runFlow: dismiss-password-save.yaml
-            - tapOn:
-                id: tab-record
-                enabled: true
-      - runFlow: dismiss-password-save.yaml
+          enabled: true
       - extendedWaitUntil:
           visible:
             id: tab-record
             selected: true
           timeout: 5000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The iOS driver can miss the selected flag even when its own hierarchy
+      # reports it true. Navigate at most twice and verify the actual form.
+      - repeat:
+          times: 2
+          while:
+            notVisible:
+              id: record-project
+          commands:
+            - tapOn:
+                id: tab-record
+                enabled: true
+      - runFlow: dismiss-password-save.yaml
+# A restored tab can already be scrolled below the project picker. Start from
+# the workspace header before looking down for the private record form.
+- scrollUntilVisible:
+    element:
+      id: workspace-language
+    direction: UP
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: record-project
+      enabled: true
+    direction: DOWN
+    timeout: 20000

@@ -94,11 +94,4 @@ appId: eu.onesa.smartfarmer
     timeout: 20000
 - tapOn:
     id: sheet-close
-- tapOn:
-    id: tab-record
-    enabled: true
-- extendedWaitUntil:
-    visible:
-      id: tab-record
-      selected: true
-    timeout: 5000
+- runFlow: select-record-tab.yaml
