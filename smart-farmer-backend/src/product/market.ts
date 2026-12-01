@@ -677,6 +677,8 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
             [b.id, enquiryId, actor, b.message],
           )
         ).rows[0],
+      manageRoles,
+      e.buyer_id === actor ? null : e.farm_id,
     );
     return reply.code(out.replayed ? 200 : 201).send(out.body);
   });
@@ -1000,6 +1002,17 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
       })
       .strict()
       .parse(req.body);
+    // Resolve authority even for archived listings so existing receipts remain
+    // replayable by a current seller without permitting a new publication.
+    const listingFarmId = b.listingId
+      ? row(
+          (
+            await ctx.db.query("SELECT farm_id FROM market_listings WHERE id=$1", [
+              b.listingId,
+            ])
+          ).rows[0],
+        ).farm_id
+      : null;
     const out = await idempotent(
       ctx,
       null,
@@ -1016,7 +1029,7 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
           ).rows[0],
         );
         if (b.listingId) {
-          const l = row(
+          row(
             (
               await c.query(
                 "SELECT farm_id FROM market_listings WHERE id=$1 AND status='active'",
@@ -1024,8 +1037,6 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
               )
             ).rows[0],
           );
-          if (!(await isSeller(ctx, l.farm_id, actor)))
-            throw new ApiError("not_found", 404);
         }
         return (
           await c.query(
@@ -1034,6 +1045,8 @@ export function registerMarket(app: FastifyInstance, ctx: Context) {
           )
         ).rows[0];
       },
+      manageRoles,
+      listingFarmId,
     );
     return reply.code(out.replayed ? 200 : 201).send(out.body);
   });

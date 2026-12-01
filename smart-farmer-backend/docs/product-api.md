@@ -53,6 +53,16 @@ Existing stock listing/order/payment routes retain shapes and gain:
 - `GET/POST /v1/market/listings/:listingId/enquiries`: authenticated buyer/seller; POST `{id,message}`. `POST /v1/market/enquiries/:enquiryId/messages` `{id,message}`; only participants; GET enquiry includes messages.
 - `GET/POST /v1/market/listings/:listingId/offers`: authenticated buyer/seller; POST `{id,quantity,amount,currency,message?,expiresAt}`. Amount is the total offer. `POST /v1/market/offers/:offerId/status` seller `{id,version,status:accepted|rejected}` or buyer `{...,status:withdrawn}`. Acceptance creates an atomic reservation order at agreed amount, never a second unreserved promise. Responses include orderId.
 - `GET/POST /v1/market/requests`: public browse/authenticated creation `{id,title,category,quantity,unit,area,details,expiresAt}`. `PATCH /v1/market/requests/:id` owner `{version,reason,status:open|closed,...editable fields}`. `GET/POST /requests/:id/responses` participants, POST `{id,message,listingId?}`; supplier deliberately shares listing, private farm data never exposed.
+
+Seller enquiry messages and buying responses that include a listing recheck and
+hold current seller membership inside the transaction, before writing or replaying
+a receipt. A role change that wins the lock prevents the later seller action.
+The enquiry's original buyer and personal responses without a listing remain
+independent of seller membership. Existing request IDs retain their null farm
+scope and original actor/payload binding. A current seller may replay an existing
+linked response after its listing is archived; a new response still requires an
+active listing.
+
 - `POST /v1/market/reports` authenticated `{id,listingId?:uuid,requestId?:uuid,reason}`. `GET /v1/farms/:farmId/moderation` M shows reports against own published resources; `POST /moderation/:reportId/resolve` M `{id,action:archive|dismiss,note}`; all actions audited. Operators use explicit environment-configured moderator IDs, no self-assigned global moderator permission. Global moderator queue `/v1/market/moderation` only configured moderators.
 - `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; existing POST `/v1/reviews` unchanged.
 
