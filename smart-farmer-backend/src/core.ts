@@ -84,6 +84,13 @@ export async function finance(client:pg.PoolClient,o:{farmId:string,projectId:st
 const pageQuery=z.object({limit:z.coerce.number().int().min(1).max(100).default(100),cursor:uuid.optional()});
 function page(rows:Record<string,unknown>[],limit:number) {const hasMore=rows.length>limit;const items=rows.slice(0,limit);return {items,nextCursor:hasMore?items.at(-1)?.id:null};}
 
+async function lockCoreMembership(client:pg.PoolClient,farmId:string,actorId:string,roles:string[]) {
+  // Hold current authority before replay, source writes or resource locks.
+  const role:string|undefined=(await client.query('SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2 FOR SHARE',[farmId,actorId])).rows[0]?.role;
+  if(role===undefined||!roles.includes(role))throw new ApiError('not_found',404);
+  return role;
+}
+
 export function registerCore(app:FastifyInstance,ctx:Context) {
   const {db,user,member,transaction}=ctx;
   app.get('/v1/farms/:farmId/projects',async(req,reply)=>{
@@ -92,14 +99,18 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
   });
   app.post('/v1/farms/:farmId/projects',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);const p=projectInput.parse(req.body);const id=p.id??randomUUID(),hash=sha256(JSON.stringify(p));
-    const inserted=await db.query('INSERT INTO projects(id,farm_id,name,crop,irrigation,planting_date,variety,objective,area_ha,stage,enterprise_type,as_of_date,opening_count,current_count,count_basis,details,created_by,payload_hash,location_id,onboarding_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT(id) DO NOTHING RETURNING id,version',[id,farmId,p.name,p.crop,p.irrigation,p.plantingDate,p.variety,p.objective,p.areaHa,p.stage,p.enterpriseType,p.asOfDate,p.openingCount,p.countBasis,JSON.stringify(p.details),actor,hash,p.locationId,p.onboardingMode]);
-    if(inserted.rowCount)return reply.code(201).send(inserted.rows[0]);
-    const previous=await db.query('SELECT payload_hash,created_by,version FROM projects WHERE farm_id=$1 AND id=$2',[farmId,id]);if(!previous.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(previous.rows[0],hash,actor);return {id,version:previous.rows[0].version};
+    const outcome=await transaction(async c=>{
+      await lockCoreMembership(c,farmId,actor,manageRoles);
+      const inserted=await c.query('INSERT INTO projects(id,farm_id,name,crop,irrigation,planting_date,variety,objective,area_ha,stage,enterprise_type,as_of_date,opening_count,current_count,count_basis,details,created_by,payload_hash,location_id,onboarding_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT(id) DO NOTHING RETURNING id,version',[id,farmId,p.name,p.crop,p.irrigation,p.plantingDate,p.variety,p.objective,p.areaHa,p.stage,p.enterpriseType,p.asOfDate,p.openingCount,p.countBasis,JSON.stringify(p.details),actor,hash,p.locationId,p.onboardingMode]);
+      if(inserted.rowCount)return {created:true,body:inserted.rows[0]};
+      const previous=await c.query('SELECT payload_hash,created_by,version FROM projects WHERE farm_id=$1 AND id=$2',[farmId,id]);if(!previous.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(previous.rows[0],hash,actor);return {created:false,body:{id,version:previous.rows[0].version}};
+    });return reply.code(outcome.created?201:200).send(outcome.body);
   });
   app.patch('/v1/farms/:farmId/projects/:projectId',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId,projectId}=projectParams.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);
     const p=z.object({version:z.number().int().positive(),reason:z.string().trim().min(1).max(1000),name:z.string().trim().min(1).max(100).optional(),crop:z.string().trim().min(1).max(80).optional(),irrigation:z.boolean().optional(),plantingDate:z.iso.date().nullable().optional(),variety:z.string().max(100).nullable().optional(),objective:z.string().max(200).nullable().optional(),areaHa:z.number().finite().positive().max(1e8).nullable().optional(),stage:z.string().max(100).nullable().optional(),locationId:uuid.nullable().optional(),details:z.record(z.string().max(80),z.union([z.string().max(1000),z.number().finite(),z.boolean(),z.null()])).optional(),status:z.enum(['active','closed']).optional()}).strict().parse(req.body);
     return transaction(async c=>{
+      await lockCoreMembership(c,farmId,actor,manageRoles);
       const r=await c.query('SELECT * FROM projects WHERE farm_id=$1 AND id=$2 FOR NO KEY UPDATE',[farmId,projectId]);if(!r.rowCount)throw new ApiError('project_not_found',404);const old=r.rows[0];
       if(old.version!==p.version)throw new ApiError('version_conflict',409,{current:old});
       if(p.status==='closed'&&old.enterprise_type!=='crop')throw new ApiError('animal_close_event_required',409);
@@ -117,8 +128,10 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
   });
   app.post('/v1/farms/:farmId/activities',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor,[...writeRoles,'adviser']))throw new ApiError('not_found',404);
-    const a=activityInput.parse(req.body);if(await member(farmId,actor,['adviser'])&&(!['observation','rain'].includes(a.kind)||a.stockItemId!==null||a.amount!==null||a.taskId!==null))throw new ApiError('adviser_observation_only',403);if(a.kind==='cost'&&!await member(farmId,actor,manageRoles))throw new ApiError('financial_permission_required',403);
+    const a=activityInput.parse(req.body);
     const hash=sha256(JSON.stringify(a));const outcome=await transaction(async c=>{
+      const role=await lockCoreMembership(c,farmId,actor,[...writeRoles,'adviser']);const manager=manageRoles.includes(role);
+      if(role==='adviser'&&(!['observation','rain'].includes(a.kind)||a.stockItemId!==null||a.amount!==null||a.taskId!==null))throw new ApiError('adviser_observation_only',403);if(a.kind==='cost'&&!manager)throw new ApiError('financial_permission_required',403);
       const inserted=await c.query('INSERT INTO activities(id,farm_id,project_id,actor_id,kind,observed_at,note,quantity,unit,payload_hash,stock_item_id,amount,currency,task_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(farm_id,id) DO NOTHING RETURNING id',[a.id,farmId,a.projectId,actor,a.kind,a.observedAt,a.note,a.quantity,a.unit,hash,a.stockItemId,a.amount,a.currency,a.taskId]);
       if(!inserted.rowCount){const prev=await c.query('SELECT payload_hash,actor_id FROM activities WHERE farm_id=$1 AND id=$2',[farmId,a.id]);checkReplay(prev.rows[0],hash,actor);return false;}
       const sourceProjectId=a.stockItemId?(await c.query('SELECT project_id FROM stock_items WHERE farm_id=$1 AND id=$2',[farmId,a.stockItemId])).rows[0]?.project_id:null;const locked=await c.query('SELECT * FROM projects WHERE farm_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR NO KEY UPDATE',[farmId,[...new Set([a.projectId,sourceProjectId].filter(Boolean))]]);const target=locked.rows.find(p=>p.id===a.projectId);if(!target)throw new ApiError('project_not_found',404);const pr={rows:[target]};if(target.status!=='active')throw new ApiError('project_closed',409);if(a.kind==='input_use'&&sourceProjectId&&sourceProjectId!==a.projectId){await assertReleaseAllowed(c,farmId,sourceProjectId,'transfer');await propagateRestrictions(c,farmId,sourceProjectId,a.projectId,actor);}
@@ -131,7 +144,7 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
       if(a.kind==='cost')await finance(c,{farmId,projectId:a.projectId,actorId:actor,kind:'expense',amount:a.amount!,currency:a.currency!,sourceType:'activity',sourceId:a.id,observedAt:a.observedAt,note:a.note});
       if(a.taskId){
         const task=await c.query('SELECT * FROM tasks WHERE farm_id=$1 AND id=$2 FOR UPDATE',[farmId,a.taskId]);const t=task.rows[0];if(!t||t.project_id!==a.projectId)throw new ApiError('task_project_mismatch',409);
-        if(t.version!==a.taskVersion)throw new ApiError('version_conflict',409,{current:t});if(!await member(farmId,actor,manageRoles)&&t.assignee_id!==actor)throw new ApiError('task_permission_required',403);
+        if(t.version!==a.taskVersion)throw new ApiError('version_conflict',409,{current:t});if(!manager&&t.assignee_id!==actor)throw new ApiError('task_permission_required',403);
         if(t.status==='cancelled'||t.status==='completed')throw new ApiError('task_already_final',409);
         await c.query("UPDATE tasks SET status='completed',evidence=$3,version=version+1,updated_at=now() WHERE farm_id=$1 AND id=$2",[farmId,a.taskId,`activity:${a.id}`]);await audit(c,farmId,actor,'task',a.taskId,'completed','activity_recorded',t,{activityId:a.id});
       }
@@ -146,6 +159,7 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);
     const b=z.object({id:uuid,name:z.string().trim().min(1).max(100),unit:units,quantity,projectId:uuid.nullable().default(null),unitCost:quantity.nullable().default(null),currency:currency.nullable().default(null),grade:z.string().max(100).default(''),locationId:uuid.nullable().default(null),packSize:quantity.refine(v=>v>0).nullable().default(null),packUnit:units.nullable().default(null)}).strict().refine(b=>(b.unitCost===null)===(b.currency===null),'amount_currency_pair_required').parse(req.body);const hash=sha256(JSON.stringify(b));
     if((b.packSize===null)!==(b.packUnit===null))throw new ApiError('pack_pair_required');if(b.packSize!==null)convertQuantity(b.packSize,b.packUnit!,b.unit);if(!['kg','g','l','ml'].includes(b.unit)&&!Number.isInteger(b.quantity))throw new ApiError('whole_count_required');const created=await transaction(async c=>{
+      await lockCoreMembership(c,farmId,actor,manageRoles);
       const ins=await c.query('INSERT INTO stock_items(id,farm_id,project_id,name,unit,quantity,unit_cost,currency,created_by,payload_hash,grade,location_id,pack_size,pack_unit) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(id) DO NOTHING RETURNING id',[b.id,farmId,b.projectId,b.name,b.unit,b.quantity,b.unitCost,b.currency,actor,hash,b.grade,b.locationId,b.packSize,b.packUnit]);
       if(!ins.rowCount){const old=await c.query('SELECT payload_hash,created_by FROM stock_items WHERE farm_id=$1 AND id=$2',[farmId,b.id]);if(!old.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(old.rows[0],hash,actor);return false;}
       await c.query("INSERT INTO stock_movements(id,farm_id,stock_item_id,project_id,actor_id,kind,quantity,unit,source_type,source_id,observed_at) VALUES($1,$2,$3,$4,$5,'opening',$6,$7,'stock_opening',$3,now())",[randomUUID(),farmId,b.id,b.projectId,actor,b.quantity,b.unit]);return true;
@@ -159,6 +173,7 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
     const b=z.object({id:uuid,kind:z.enum(['purchase','loss','consumption','adjustment']),quantity:z.number().finite().min(-1e9).max(1e9).multipleOf(0.000001).refine(n=>n!==0),unit:units,observedAt:when,reason:z.string().trim().min(1).max(1000),amount:money.nullable().default(null),currency:currency.nullable().default(null)}).strict().refine(b=>(b.amount===null)===(b.currency===null),'amount_currency_pair_required').parse(req.body);
     if(b.kind!=='adjustment'&&b.quantity<0)throw new ApiError('positive_quantity_required');if(b.amount!==null&&b.kind!=='purchase')throw new ApiError('purchase_amount_only');const hash=sha256(JSON.stringify(b));
     const created=await transaction(async c=>{
+      await lockCoreMembership(c,farmId,actor,manageRoles);
       const ins=await c.query('INSERT INTO stock_record_requests(id,farm_id,stock_item_id,created_by,payload_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING RETURNING id',[b.id,farmId,itemId,actor,hash]);
       if(!ins.rowCount){const prev=await c.query('SELECT * FROM stock_record_requests WHERE farm_id=$1 AND id=$2',[farmId,b.id]);if(!prev.rowCount||prev.rows[0].stock_item_id!==itemId)throw new ApiError('idempotency_conflict',409);checkReplay(prev.rows[0],hash,actor);return false;}
       const item=await c.query('SELECT project_id FROM stock_items WHERE farm_id=$1 AND id=$2',[farmId,itemId]);if(!item.rowCount)throw new ApiError('stock_not_found',404);const projectId=item.rows[0].project_id;
@@ -172,13 +187,17 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
   app.post('/v1/farms/:farmId/tasks',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);
     const b=z.object({id:uuid,title:z.string().trim().min(1).max(200),projectId:uuid.nullable().default(null),assigneeId:uuid.nullable().default(null),dueAt:when.nullable().default(null),instructions:z.string().max(4000).default('')}).strict().parse(req.body);const hash=sha256(JSON.stringify(b));
-    const r=await db.query('INSERT INTO tasks(id,farm_id,project_id,title,instructions,assignee_id,due_at,created_by,payload_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING RETURNING id',[b.id,farmId,b.projectId,b.title,b.instructions,b.assigneeId,b.dueAt,actor,hash]);
-    if(!r.rowCount){const p=await db.query('SELECT payload_hash,created_by FROM tasks WHERE farm_id=$1 AND id=$2',[farmId,b.id]);if(!p.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(p.rows[0],hash,actor);}return reply.code(r.rowCount?201:200).send({id:b.id,version:1});
+    const created=await transaction(async c=>{
+      await lockCoreMembership(c,farmId,actor,manageRoles);
+      const r=await c.query('INSERT INTO tasks(id,farm_id,project_id,title,instructions,assignee_id,due_at,created_by,payload_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING RETURNING id',[b.id,farmId,b.projectId,b.title,b.instructions,b.assigneeId,b.dueAt,actor,hash]);
+      if(!r.rowCount){const p=await c.query('SELECT payload_hash,created_by FROM tasks WHERE farm_id=$1 AND id=$2',[farmId,b.id]);if(!p.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(p.rows[0],hash,actor);}return !!r.rowCount;
+    });return reply.code(created?201:200).send({id:b.id,version:1});
   });
   app.patch('/v1/farms/:farmId/tasks/:taskId',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId,taskId}=params.extend({taskId:uuid}).parse(req.params);if(!await member(farmId,actor,writeRoles))throw new ApiError('not_found',404);
-    const b=z.object({version:z.number().int().positive(),status:z.enum(['planned','started','completed','blocked','cancelled']).optional(),evidence:z.string().max(4000).optional(),reason:z.string().max(1000).optional(),assigneeId:uuid.nullable().optional(),dueAt:when.nullable().optional(),instructions:z.string().max(4000).optional(),title:z.string().trim().min(1).max(200).optional()}).strict().parse(req.body);const manager=await member(farmId,actor,manageRoles);
+    const b=z.object({version:z.number().int().positive(),status:z.enum(['planned','started','completed','blocked','cancelled']).optional(),evidence:z.string().max(4000).optional(),reason:z.string().max(1000).optional(),assigneeId:uuid.nullable().optional(),dueAt:when.nullable().optional(),instructions:z.string().max(4000).optional(),title:z.string().trim().min(1).max(200).optional()}).strict().parse(req.body);
     return transaction(async c=>{
+      const role=await lockCoreMembership(c,farmId,actor,writeRoles);const manager=manageRoles.includes(role);
       const r=await c.query('SELECT * FROM tasks WHERE farm_id=$1 AND id=$2 FOR UPDATE',[farmId,taskId]);if(!r.rowCount)throw new ApiError('not_found',404);const old=r.rows[0];if(old.version!==b.version)throw new ApiError('version_conflict',409,{current:old});
       if(!manager&&(old.assignee_id!==actor||['assigneeId','dueAt','instructions','title'].some(k=>k in b)))throw new ApiError('task_permission_required',403);
       if(b.status==='completed'&&!b.evidence?.trim())throw new ApiError('completion_evidence_required');
@@ -191,14 +210,18 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
   app.get('/v1/farms/:farmId/incidents',async(req,reply)=>{const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor))throw new ApiError('not_found',404);const q=pageQuery.parse(req.query);const r=await db.query('SELECT * FROM incidents WHERE farm_id=$1 AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT $3',[farmId,q.cursor??null,q.limit+1]);return page(r.rows,q.limit);});
   app.post('/v1/farms/:farmId/incidents',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor,[...writeRoles,'adviser']))throw new ApiError('not_found',404);
-    const b=z.object({id:uuid,projectId:uuid.nullable().default(null),title:z.string().trim().min(1).max(200),description:z.string().max(4000).default(''),severity:z.enum(['low','medium','high','urgent']),assigneeId:uuid.nullable().default(null)}).strict().parse(req.body);if(b.assigneeId&&!await member(farmId,actor,manageRoles))throw new ApiError('assignment_permission_required',403);const hash=sha256(JSON.stringify(b));
-    const r=await db.query('INSERT INTO incidents(id,farm_id,project_id,title,description,severity,assignee_id,created_by,payload_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING RETURNING id',[b.id,farmId,b.projectId,b.title,b.description,b.severity,b.assigneeId,actor,hash]);
-    if(!r.rowCount){const p=await db.query('SELECT payload_hash,created_by FROM incidents WHERE farm_id=$1 AND id=$2',[farmId,b.id]);if(!p.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(p.rows[0],hash,actor);}return reply.code(r.rowCount?201:200).send({id:b.id,version:1});
+    const b=z.object({id:uuid,projectId:uuid.nullable().default(null),title:z.string().trim().min(1).max(200),description:z.string().max(4000).default(''),severity:z.enum(['low','medium','high','urgent']),assigneeId:uuid.nullable().default(null)}).strict().parse(req.body);const hash=sha256(JSON.stringify(b));
+    const created=await transaction(async c=>{
+      const role=await lockCoreMembership(c,farmId,actor,[...writeRoles,'adviser']);if(b.assigneeId&&!manageRoles.includes(role))throw new ApiError('assignment_permission_required',403);
+      const r=await c.query('INSERT INTO incidents(id,farm_id,project_id,title,description,severity,assignee_id,created_by,payload_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING RETURNING id',[b.id,farmId,b.projectId,b.title,b.description,b.severity,b.assigneeId,actor,hash]);
+      if(!r.rowCount){const p=await c.query('SELECT payload_hash,created_by FROM incidents WHERE farm_id=$1 AND id=$2',[farmId,b.id]);if(!p.rowCount)throw new ApiError('idempotency_conflict',409);checkReplay(p.rows[0],hash,actor);}return !!r.rowCount;
+    });return reply.code(created?201:200).send({id:b.id,version:1});
   });
   app.patch('/v1/farms/:farmId/incidents/:incidentId',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId,incidentId}=params.extend({incidentId:uuid}).parse(req.params);if(!await member(farmId,actor,[...writeRoles,'adviser']))throw new ApiError('not_found',404);
-    const b=z.object({version:z.number().int().positive(),status:z.enum(['open','acknowledged','resolved']),note:z.string().max(4000).default(''),assigneeId:uuid.nullable().optional()}).strict().parse(req.body);const manager=await member(farmId,actor,manageRoles);
+    const b=z.object({version:z.number().int().positive(),status:z.enum(['open','acknowledged','resolved']),note:z.string().max(4000).default(''),assigneeId:uuid.nullable().optional()}).strict().parse(req.body);
     return transaction(async c=>{
+      const role=await lockCoreMembership(c,farmId,actor,[...writeRoles,'adviser']);const manager=manageRoles.includes(role);
       const r=await c.query('SELECT * FROM incidents WHERE farm_id=$1 AND id=$2 FOR UPDATE',[farmId,incidentId]);if(!r.rowCount)throw new ApiError('not_found',404);const old=r.rows[0];if(old.version!==b.version)throw new ApiError('version_conflict',409,{current:old});
       if(!manager&&(old.assignee_id!==actor&&old.created_by!==actor||b.assigneeId!==undefined))throw new ApiError('incident_permission_required',403);if(b.status==='resolved'&&!b.note.trim())throw new ApiError('resolution_note_required');
       const next=await c.query('UPDATE incidents SET status=$3,note=$4,assignee_id=$5,version=version+1,updated_at=now() WHERE farm_id=$1 AND id=$2 RETURNING *',[farmId,incidentId,b.status,b.note,b.assigneeId===undefined?old.assignee_id:b.assigneeId]);await audit(c,farmId,actor,'incident',incidentId,b.status,b.note||'incident_progress',old,next.rows[0]);return next.rows[0];
@@ -216,6 +239,7 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
     const actor=await user(req,reply);if(!actor)return;const {farmId,projectId}=projectParams.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);
     const b=z.object({id:uuid,revenueId:uuid,amount:money.refine(v=>v>0),currency,observedAt:when,note:z.string().max(1000).default('')}).strict().parse(req.body);const hash=sha256(JSON.stringify(b));
     const created=await transaction(async c=>{
+      await lockCoreMembership(c,farmId,actor,manageRoles);
       const replay=await c.query('SELECT * FROM manual_payment_records WHERE id=$1',[b.id]);if(replay.rowCount){if(replay.rows[0].farm_id!==farmId||replay.rows[0].revenue_id!==b.revenueId)throw new ApiError('idempotency_conflict',409);checkReplay(replay.rows[0],hash,actor);return false;}
       await guardAccountingEntry(c,farmId,b.revenueId);
       const r=await c.query("SELECT * FROM financial_entries WHERE farm_id=$1 AND project_id=$2 AND id=$3 AND kind='revenue' AND source_type='animal_event' FOR UPDATE",[farmId,projectId,b.revenueId]);if(!r.rowCount)throw new ApiError('animal_revenue_not_found',404);const revenue=r.rows[0];
