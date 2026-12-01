@@ -77,7 +77,7 @@
   "profile": {
     "id": "expo-filesystem-precompiled-58.0.13",
     "configurationFiles": {
-      "package.json": "366c4ede6b45f87f934b57f28643ef0cd7df4317d0acb52120df39ed3a8ee70a",
+      "package.json": "d885e9ea1ff3b6d34f33549425079eebaa1fcdacc6d44f0f2f317757ca336fc3",
       "ios/Podfile": "1a6ad9f939f0cfaafcec2aec7855c1405548fd2ab1a6810f9d26d453dba8168f",
       "ios/Podfile.properties.json": "7673cf5cbbb057d9d79a16cdae654741ecea2b74b86c1be776a9f31de5375679"
     },

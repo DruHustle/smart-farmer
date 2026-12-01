@@ -4,6 +4,14 @@ Version 1, additive to core-api.md and integrations-api.md. All IDs are client U
 
 ## Planning, structured observations and review
 
+Template, stock metadata and opening-balance PATCH requests hold current owner/manager
+membership before locking or updating their records. A demotion or removal that
+commits first prevents the correction and its audit/history effects. Version,
+reason, omitted-field and cross-farm checks retain their existing behavior.
+Project-record creation and replay also recheck the allowed role for that record
+kind: becoming an adviser while a request waits cannot retain worker-only usage
+or readiness permissions; the documented adviser observations remain available.
+
 - `GET/POST /v1/farms/:farmId/locations` R/M. POST `{id,name,kind:plot|house|pond|tank|store|other,areaHa?:number|null,description?:string}`. Private farm locations. Projects accept optional `locationId` and `onboardingMode:new|existing` (default existing).
 - `GET/POST /v1/farms/:farmId/projects/:projectId/records` R/W. POST `{id,type,observedAt,note?,animalId?:uuid|null,details}`. Types and details below. Records document observations without stock/count effects; use existing activity/animal-event routes for physical movement.
   - `assessment`: `{soilType?,waterAvailability?,labourAvailability?,equipmentAvailable?,pastCrops?,objective?,location?,source}` (strings); `usableAreaHa?` number.
@@ -70,7 +78,13 @@ linked response after its listing is archived; a new response still requires an
 active listing.
 
 - `POST /v1/market/reports` authenticated `{id,listingId?:uuid,requestId?:uuid,reason}`. `GET /v1/farms/:farmId/moderation` M shows reports against own published resources; `POST /moderation/:reportId/resolve` M `{id,action:archive|dismiss,note}`; all actions audited. Operators use explicit environment-configured moderator IDs, no self-assigned global moderator permission. Global moderator queue `/v1/market/moderation` only configured moderators.
-- `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; existing POST `/v1/reviews` unchanged.
+- `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; POST `/v1/reviews` keeps the existing request contract. A service review holds the customer's current management membership before writing or replaying it; purchase reviews remain bound to the buyer account.
+
+Saved-search creation serializes the limit check and insertion for the current
+account. When 29 searches already exist, concurrent additions can create only
+one more; the other request returns `409 saved_search_limit`. All 30 remain
+visible, while another account can create its own search independently. Existing
+duplicate-ID conflicts and private-account update/delete behavior are unchanged.
 
 ## Machinery & Services extensions
 
@@ -156,6 +170,8 @@ Comparison candidates accept optional `soilFit`, `areaFit`, `equipmentFit`, `mar
 Project performance also includes `usage` (fuel/labour/irrigation-session quantities grouped by their recorded units) and farm-local `workByDay`. Counters omit reversed activities and historical-only animal flows. An estimated weight sample stays labelled as a sample; estimated biomass is not a census, and no feed-conversion ratio is asserted without measured cohort weight gain. `GET /incidents/:incidentId/history` returns paginated follow-up audit entries with actor, old/new states, reason and timestamps.
 
 Invitation listing now follows `{items,nextCursor}`, with `limit` and UUID `cursor`; invitation secrets are never included in that feed.
+
+Invitation creation and deletion use the same farm-first membership locking as role changes and acceptance. The current role is checked before changing the invitation, including the owner requirement for inviting another manager. A demotion or removal that commits first cannot leave a newly issued stale invitation or delete another pending invitation. The secret is returned only after the creation transaction commits, with `Cache-Control: no-store`.
 
 ### Migration and verification
 

@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "github": {"autoAlias": false},
   "rewrites": [
     {"source": "/v1", "destination": "https://farmer-api.onesa.eu/v1"},
     {"source": "/v1/:path*", "destination": "https://farmer-api.onesa.eu/v1/:path*"},

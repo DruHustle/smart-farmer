@@ -25,6 +25,8 @@ Compose starts a persistent PostgreSQL volume, runs versioned migrations as a se
 
 The API has `/health` for process liveness and `/ready` for database/schema readiness, including the product and operational migrations. API and worker share the same private media volume so retention and orphan cleanup operate on the stored objects. The worker writes a heartbeat checked by `dist/worker-health.js`; a running process alone does not establish worker health. Container restart policy is recovery assistance, not high availability.
 
+Core project, activity, stock, task, incident and manual animal-payment writes hold the actor's current farm membership in their transaction before replay handling or resource changes. Manager-only fields and adviser observation limits use that locked role. A membership removal or demotion that commits first cannot leave a stale write, financial entry or replay receipt; authorized worker progress, adviser observations and same-ID retries retain their existing behavior.
+
 ### Host development
 
 ```sh

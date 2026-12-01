@@ -7,6 +7,7 @@ import { guardAccountingEntry } from "../accounting/bridge.js";
 import {
   auth,
   idempotent,
+  lockProductMembership,
   row,
   text,
   project,
@@ -36,6 +37,7 @@ export function registerFinancialCorrections(
         .strict()
         .parse(req.body);
       return ctx.transaction(async (c) => {
+        await lockProductMembership(c, a.farmId, a.actor);
         const old = row(
           (
             await c.query(

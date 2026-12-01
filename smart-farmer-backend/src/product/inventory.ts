@@ -11,7 +11,7 @@ import {
   stockMovement,
   assertReleaseAllowed,
 } from "../core.js";
-import { auth, idempotent, row, text, listQuery, page } from "./common.js";
+import { auth, idempotent, lockProductMembership, row, text, listQuery, page } from "./common.js";
 export function registerInventory(app: FastifyInstance, ctx: Context) {
   app.patch("/v1/farms/:farmId/stock/:itemId", async (req, reply) => {
     const a = await auth(ctx, req, reply, manageRoles);
@@ -33,6 +33,7 @@ export function registerInventory(app: FastifyInstance, ctx: Context) {
       .strict()
       .parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.actor);
       const old = row(
         (
           await c.query(
