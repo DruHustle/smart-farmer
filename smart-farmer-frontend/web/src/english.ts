@@ -1268,7 +1268,7 @@ export const english: Words = {
   heroRecords: "Records & insights",
   heroUpcoming: "Upcoming: AI answers and live forecasts.",
   returnToApp: "Return to Smart Farmer",
-  signInCancelled: "Sign-in was cancelled. You can try again.",
+  signInAccessDenied: "Access to Smart Farmer was not granted. If you need access, contact your administrator.",
   deletionTitle: "Delete your Smart Farmer account",
   deletionInfo: "Sign in to request deletion of your Smart Farmer account and data. The request will be reviewed. Your sign-in for other products remains active.",
   deletionConfirm: "I want to request deletion of my Smart Farmer account and data.",

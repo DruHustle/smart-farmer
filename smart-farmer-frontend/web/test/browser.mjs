@@ -16,7 +16,7 @@ import {trackingJourneys} from './browser-tracking.mjs';
 import {viewerJourney} from './browser-viewer.mjs';
 import {nodeRedJourneys} from './browser-node-red.mjs';
 import {catalog} from '../src/locales.ts';
-import { registrationJourney } from './browser-registration.mjs';
+import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
 import {guestJourney, previewJourney} from './browser-preview.mjs';
 import {appStoreListings} from '../src/components/app-store-listings.ts';
 
@@ -132,6 +132,7 @@ try {
   await registrationJourney(browser, ui, api, catalog, {language:'nd',newTab:true});
   await registrationJourney(browser, ui, api, catalog, {language:'en',directSignup:true});
   pass('One ordinary signup entry preserves same-tab and new-tab registration returns; configured direct signup retains PKCE, nonce and account-language mapping');
+  await deniedSignInJourney(browser, ui, api, catalog.en);
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
   pass('Signed-out visitors navigate the nine-feature tour and mobile apps section without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px, en 390px)');
