@@ -96,6 +96,22 @@ anchors, 320px layout, accessible tour and mobile section, and feature return ro
 
 Guests can also browse what the API already publishes without credentials: active market listings (`GET /v1/market/listings`, with photos) and service offers (`GET /v1/services`). A shared listing link (`/?listing=<id>`) opens that listing for a guest. Guests never send credentials and cannot write anything. Buying, asking, offering and booking start sign-in and return to the same listing or to services. Farm records, the forum, reports and every management or device action stay behind sign-in. The API answers those with 401 when there is no session.
 
+### Production release order
+
+The GitHub integration creates previews on merge because `github.autoAlias` is
+disabled in `vercel.json`. A successful merge or preview build does not move
+production traffic. This keeps the web client behind the independently deployed
+Identity service and Farmer API when a release requires new server behavior.
+
+After the exact merged source passes its required checks, deploy and verify the
+matching services first. Build that source for Vercel's production environment
+with `VITE_API_URL=https://farmer.onesa.eu`, stage it without assigning domains,
+verify the built API origin and release identity, then promote that production
+build. Recheck `farmer.onesa.eu`, its API rewrites and authenticated workflows.
+Preview environment values must not become the production client's API origin.
+See Vercel's [Git configuration](https://vercel.com/docs/project-configuration/git-configuration)
+and [staged deployment workflow](https://vercel.com/docs/cli/deploy#skip-domain).
+
 ### Private camera deployment
 
 Chrome/Firefox use a lazily loaded HLS player with short-lived, camera-session-scoped Bearer credentials. Requests outside the same API origin and session path are rejected by the player. Safari native HLS uses the backend's HttpOnly session cookie and therefore requires the website and API under the same HTTPS origin, normally through a reverse proxy for `/v1/`. The hosted Vercel site does this in `vercel.json`: it rewrites `/v1/*`, `/health`, `/ready` and `/version` to the API at `https://farmer-api.onesa.eu` (the dedicated Farmer tunnel) with rewrite caching disabled, so build it with `VITE_API_URL=https://farmer.onesa.eu`. `/release.json`, `/healthz` and application routes stay on the static deployment. The server rechecks membership and camera grants on every playlist and segment request. Private stream tokens, snapshots, and clips are never put into a public URL or browser cache. Switching farm or role unmounts the private viewers and revokes local blob URLs.
