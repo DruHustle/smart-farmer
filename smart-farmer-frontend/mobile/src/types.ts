@@ -19,8 +19,8 @@ export type ActivityPayload = {
   quantity: number | null; unit: string | null; stockItemId?: string; amount?: number; currency?: string; taskId?: string; taskVersion?: number;
 };
 export type Activity = {
-  id: string; project_id: string; kind: ActivityKind; observed_at: string; recorded_at: string; note: string;
-  quantity: string | null; unit: string | null;
+  id: string; project_id: string; kind: ActivityKind; observed_at: string; recorded_at?: string; note: string;
+  quantity: string | null; unit: string | null; amount?: string | null; currency?: string | null;
 };
 export type TaskStatus = 'planned' | 'started' | 'completed' | 'blocked' | 'cancelled';
 export type Task = {

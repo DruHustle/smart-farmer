@@ -7,7 +7,7 @@ import { createApi, isLocalApiHost } from '../api';
 import { errorText, textFor } from '../i18n';
 import { accountLanguage, languageOptions } from '../language';
 import type { Language, Session } from '../types';
-import { Button, Card, Choice, Field, KeyboardDismissButton, Notice, styles } from '../ui';
+import { Button, Card, Choice, FarmerBrand, Field, KeyboardDismissButton, Notice, styles } from '../ui';
 
 export function AuthScreen({ origin, language, onLanguage, onSession }: { origin: string; language: Language; onLanguage: (language: Language) => void; onSession: (session: Session) => Promise<void> }) {
   const t = textFor(language);
@@ -119,7 +119,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
   }
 
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
-    <View style={styles.between}><Text style={styles.brand}>Smart Farmer</Text><Choice testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
+    <View style={styles.between}><FarmerBrand /><Choice testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
     <Text style={styles.title} accessibilityRole="header">{t.welcome}</Text><Text style={styles.muted}>{t.intro}</Text>
     {!configFailed && !onesa && !allowLocal && <Text style={styles.muted} accessibilityRole="text">{t.loading}</Text>}
     {configFailed && <Card>

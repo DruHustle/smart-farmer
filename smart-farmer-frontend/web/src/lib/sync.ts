@@ -9,7 +9,15 @@ export type PendingRecord = Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'
 /** Save one user action and all its media references in one encrypted transaction. */
 export async function queueRecords(vault: Vault, entries: PendingRecord[]): Promise<void> {
   if (!entries.length || entries.some(entry => !isQueueable(entry.path, entry.method))) throw new Error('unsafe_outbox_route');
-  await vault.mutate(next => {const createdAt = new Date().toISOString(); next.outbox.push(...entries.map(entry => ({...entry, status: 'pending' as const, attempts: 0, createdAt})));});
+  await vault.mutate(next => {
+    const createdAt = new Date().toISOString();
+    next.outbox.push(...entries.map(entry => ({...entry, status: 'pending' as const, attempts: 0, createdAt})));
+    for (const entry of entries) {
+      if (entry.method !== 'POST' || entry.path !== '/v1/farms/' + entry.farmId + '/activities') continue;
+      const drafts = next.data[entry.farmId]?.activityDrafts;
+      if (drafts) for (const [slot, draft] of Object.entries(drafts)) if (draft.id === entry.id) delete drafts[slot];
+    }
+  });
 }
 export type Send = (entry: OutboxItem, payload: Record<string, unknown>) => Promise<unknown>;
 export async function drainOutbox(vault: Vault, send: Send, includeMedia: boolean, now = () => Date.now()): Promise<void> {

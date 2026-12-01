@@ -1,5 +1,5 @@
-import React, { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type PressableProps, type TextInputProps } from 'react-native';
+import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type PressableProps, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Shared with the web theme (web/src/theme.css): deep green actions, leaf-green headings, a calm
@@ -40,11 +40,36 @@ export const styles = StyleSheet.create({
 });
 
 type ButtonObservers = Pick<PressableProps, 'onTouchStart' | 'onTouchEnd' | 'onTouchCancel' | 'onPressIn' | 'onPressOut'>;
+const ReducedMotion = createContext(true);
+
+export function MotionPreference({ children }: { children: ReactNode }) {
+  const [reduced, setReduced] = useState(true);
+  useEffect(() => {
+    let current = true;
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
+      current = false;
+      setReduced(value);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (current) setReduced(value); }).catch(() => {});
+    return () => { current = false; subscription.remove(); };
+  }, []);
+  return <ReducedMotion.Provider value={reduced}>{children}</ReducedMotion.Provider>;
+}
+
+export function FarmerBrand() {
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: '100%' }}>
+    <Image source={require('../assets/farmer-guide.png')} accessible={false} importantForAccessibility="no"
+      style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.fieldBorder }} />
+    <Text style={[styles.brand, { flexShrink: 1 }]}>Smart Farmer</Text>
+  </View>;
+}
+
 export function Button({ title, onPress, secondary = false, danger = false, disabled = false, busy = false, testID,
   onTouchStart, onTouchEnd, onTouchCancel, onPressIn, onPressOut }: { title: string; onPress: () => void; secondary?: boolean; danger?: boolean; disabled?: boolean; busy?: boolean; testID?: string } & ButtonObservers) {
   return <Pressable onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel} onPressIn={onPressIn} onPressOut={onPressOut}
     testID={testID} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, danger && styles.danger, (disabled || busy) && styles.disabled, pressed && (secondary || danger ? { opacity: 0.75 } : { backgroundColor: colors.greenDark })]}>
-    {busy ? <ActivityIndicator color={secondary ? colors.green : colors.white} /> : <Text style={[styles.buttonText, secondary && styles.secondaryText, danger && styles.dangerText]}>{title}</Text>}
+    <Text style={[styles.buttonText, secondary && styles.secondaryText, danger && styles.dangerText, busy && { opacity: 0 }]}>{title}</Text>
+    {busy ? <ActivityIndicator style={StyleSheet.absoluteFill} color={secondary ? colors.green : colors.white} /> : null}
   </Pressable>;
 }
 
@@ -81,7 +106,8 @@ export function Notice({ text, error = false }: { text: string; error?: boolean 
 }
 
 export function Sheet({ title, visible, onClose, onDismiss, closeLabel, closeTestID = 'sheet-close', keyboardDismissLabel, children, dismissible = true }: { title: string; visible: boolean; onClose: () => void; onDismiss?: () => void; closeLabel: string; closeTestID?: string; keyboardDismissLabel?: string; children: ReactNode; dismissible?: boolean }) {
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss} presentationStyle="overFullScreen">
+  const reducedMotion = useContext(ReducedMotion);
+  return <Modal visible={visible} transparent animationType={reducedMotion ? 'none' : 'slide'} onRequestClose={onClose} onDismiss={onDismiss} presentationStyle="overFullScreen">
     <SafeAreaView style={styles.modalBackdrop}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modal}>
       <View style={[styles.between, styles.modalHeader]}><Text style={[styles.heading, { flex: 1 }]} accessibilityRole="header">{title}</Text>{dismissible ? <Button testID={closeTestID} title={closeLabel} onPress={onClose} secondary /> : null}</View>
       {visible && keyboardDismissLabel ? <KeyboardDismissButton label={keyboardDismissLabel} /> : null}

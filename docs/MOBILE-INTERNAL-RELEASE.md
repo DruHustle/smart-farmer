@@ -274,7 +274,8 @@ responses are never added to artifacts.
 
 Google Play requires its existing app record, initial console setup, Play App
 Signing/upload certificate and internal track. The helper creates one edit, checks
-existing tracks, uploads the hash-bound bundle, changes **only internal**, validates,
+all tracks and verifies the new version code exceeds every code they advertise.
+It uploads the hash-bound bundle, changes **only internal**, validates,
 and commits with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`. It does not replace
 production/closed tracks, cancel an active review, retry a failed commit, or fall
 back to a public track. However, Google's commit operation can also submit
@@ -299,7 +300,11 @@ Apple requires approved API access, the existing app and an existing **internal*
 TestFlight group. The helper checks the app's bundle ID and group ownership before
 upload. It validates/uploads with Apple's CLI, waits up to 30 minutes for the exact
 marketing/build version to process, and assigns that build to the verified internal
-group. It creates no groups/testers/invitations and makes no public App Review
+group and records that assignment in the signed receipt. It then reads the build's
+TestFlight beta details for up to five minutes. A successful job records
+`internalBuildState=IN_BETA_TESTING`. If Apple reports pending compliance,
+expiry or a missing testing state, inspect the assigned build and internal group.
+Verify installation with an eligible tester. It creates no groups/testers/invitations and makes no public App Review
 submission. Apple export-compliance/account-policy requirements may still block
 processing or assignment and must be resolved in the owner's account.
 
@@ -316,6 +321,18 @@ removed, and the helper makes no second upload attempt. Generic tool failures do
 not claim that no upload occurred.
 
 ## Verification
+
+Before web promotion, resolve `farmer.onesa.eu` to its actual Vercel deployment
+and record that deployment ID, source branch and commit. Historical web releases
+have included features from a release branch ahead of `main`. Confirm the
+candidate includes the currently serving capabilities and the intended change.
+Check the callback, privacy and community-guidelines routes and the built
+assets on the prospective deployment. Keep the prior verified production
+deployment available for rollback. To restore it, select that deployment in
+Vercel's production rollback flow and verify the canonical host and the same
+routes again. For a faulty internal native build, halt distribution to the
+affected tester group or track, preserve its receipt and replace it with a
+corrected build whose version counter exceeds the installed release.
 
 Run `python3 -m unittest discover -s scripts/mobile_release -p 'test_*.py'` and
 `python3 scripts/mobile_release/release.py contract` at the root. Tests use synthetic

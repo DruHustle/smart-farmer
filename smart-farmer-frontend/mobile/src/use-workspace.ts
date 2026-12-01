@@ -74,6 +74,12 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     });
     if (!alive.current) return;
     if (result.unauthorized) { onExpired(); return; }
+    if (result.accepted && currentFarm.current === id) {
+      const revision = repository.farmRevision(id);
+      const cached = await repository.snapshot(id);
+      if (cached && alive.current && currentFarm.current === id && revision === repository.farmRevision(id)
+        && currentFarms.current.some(farm => farm.id === id && farm.role === cached.farm.role)) setSnapshot(cached);
+    }
     await reloadLocal(id);
     setProgress(null);
     if (result.failed) setNotice('conflictHint');
