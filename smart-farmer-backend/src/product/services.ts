@@ -9,6 +9,7 @@ import { guardAccountingSource, managedSourceBalance } from "../accounting/bridg
 import {
   auth,
   idempotent,
+  lockProductMembership,
   listQuery,
   page,
   project,
@@ -37,7 +38,8 @@ const serviceInput = z
   })
   .strict();
 const bookingParams = z.object({ bookingId: uuid });
-async function lockBooking(c: PoolClient, bookingId: string, farmId: string) {
+async function lockBooking(c: PoolClient, bookingId: string, farmId: string, actor: string) {
+  await lockProductMembership(c, farmId, actor);
   const snap = row(
     (
       await c.query(
@@ -252,6 +254,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
       .strict()
       .parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.actor);
       const snapshot = row(
         (
           await c.query(
@@ -509,7 +512,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
           booking: o,
           provider,
           customer,
-        } = await lockBooking(c, bookingId, a.farmId);
+        } = await lockBooking(c, bookingId, a.farmId, a.actor);
         if (o.version !== b.version)
           throw new ApiError("version_conflict", 409, { current: o });
         let amount = o.amount,
@@ -705,7 +708,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
       if (!a) return;
       const { bookingId } = bookingParams.parse(req.params);
       return ctx.transaction(async (c) => {
-        await lockBooking(c, bookingId, a.farmId);
+        await lockBooking(c, bookingId, a.farmId, a.actor);
         return {
           items: (
             await c.query(
@@ -750,7 +753,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
       b.id,
       { operation: "service_work", bookingId, ...b },
       async (c) => {
-        const { booking, provider } = await lockBooking(c, bookingId, a.farmId);
+        const { booking, provider } = await lockBooking(c, bookingId, a.farmId, a.actor);
         if (!provider) throw new ApiError("not_found", 404);
         if (booking.status !== "confirmed")
           throw new ApiError("booking_not_confirmed", 409);
@@ -791,7 +794,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
       if (!a) return;
       const { bookingId } = bookingParams.parse(req.params);
       return ctx.transaction(async (c) => {
-        const { booking } = await lockBooking(c, bookingId, a.farmId);
+        const { booking } = await lockBooking(c, bookingId, a.farmId, a.actor);
         const items = (
           await c.query(
             "SELECT * FROM service_payment_records WHERE booking_id=$1 ORDER BY created_at,id",
@@ -850,6 +853,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
             c,
             bookingId,
             a.farmId,
+            a.actor,
           );
           if (
             booking.amount === null ||
@@ -905,6 +909,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
           c,
           bookingId,
           a.farmId,
+          a.actor,
         );
         if (!provider) throw new ApiError("not_found", 404);
         const p = row(
@@ -951,6 +956,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
             c,
             bookingId,
             a.farmId,
+            a.actor,
           );
           if (!provider) throw new ApiError("not_found", 404);
           if (booking.status !== "confirmed")
@@ -1011,6 +1017,7 @@ export function registerServices(app: FastifyInstance, ctx: Context) {
             c,
             bookingId,
             a.farmId,
+            a.actor,
           );
           if (!customer) throw new ApiError("not_found", 404);
           const amendment = row(
