@@ -4,6 +4,14 @@ Version 1, additive to core-api.md and integrations-api.md. All IDs are client U
 
 ## Planning, structured observations and review
 
+Template, stock metadata and opening-balance PATCH requests hold current owner/manager
+membership before locking or updating their records. A demotion or removal that
+commits first prevents the correction and its audit/history effects. Version,
+reason, omitted-field and cross-farm checks retain their existing behavior.
+Project-record creation and replay also recheck the allowed role for that record
+kind: becoming an adviser while a request waits cannot retain worker-only usage
+or readiness permissions; the documented adviser observations remain available.
+
 - `GET/POST /v1/farms/:farmId/locations` R/M. POST `{id,name,kind:plot|house|pond|tank|store|other,areaHa?:number|null,description?:string}`. Private farm locations. Projects accept optional `locationId` and `onboardingMode:new|existing` (default existing).
 - `GET/POST /v1/farms/:farmId/projects/:projectId/records` R/W. POST `{id,type,observedAt,note?,animalId?:uuid|null,details}`. Types and details below. Records document observations without stock/count effects; use existing activity/animal-event routes for physical movement.
   - `assessment`: `{soilType?,waterAvailability?,labourAvailability?,equipmentAvailable?,pastCrops?,objective?,location?,source}` (strings); `usableAreaHa?` number.
@@ -71,6 +79,12 @@ active listing.
 
 - `POST /v1/market/reports` authenticated `{id,listingId?:uuid,requestId?:uuid,reason}`. `GET /v1/farms/:farmId/moderation` M shows reports against own published resources; `POST /moderation/:reportId/resolve` M `{id,action:archive|dismiss,note}`; all actions audited. Operators use explicit environment-configured moderator IDs, no self-assigned global moderator permission. Global moderator queue `/v1/market/moderation` only configured moderators.
 - `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; existing POST `/v1/reviews` unchanged.
+
+Saved-search creation serializes the limit check and insertion for the current
+account. When 29 searches already exist, concurrent additions can create only
+one more; the other request returns `409 saved_search_limit`. All 30 remain
+visible, while another account can create its own search independently. Existing
+duplicate-ID conflicts and private-account update/delete behavior are unchanged.
 
 ## Machinery & Services extensions
 
