@@ -24,6 +24,8 @@ Cross-farm sharing defaults off and is stored as a separate consent choice. Enab
 
 ## Notifications and delivery truth
 
+Manual farm reminders hold the sender's current management membership before creating or replaying the request. Inbox acknowledgements and farm notification preferences also hold a current non-viewer membership while writing. A removal or demotion that commits first cannot create new reminders, acknowledge an inbox item or change its farm delivery preferences. Account-owned channel management, provider consent checks and delivery retry behavior remain separate.
+
 `NOTIFICATION_MODE=disabled` is the default. For isolated tests only, `NOTIFICATION_MODE=simulated` returns simulated outcomes and exposes ownership verification codes. Simulated mode is rejected as configured in production. Set `PROVIDER_SECRET_KEY` to a separately protected 32-byte hex key before using channels; addresses are encrypted with AES-GCM and bound to their channel ID. Preserve this key under the same custody controls as the database backup encryption key, using a distinct key value.
 
 For real delivery set `NOTIFICATION_MODE=live` and configure:

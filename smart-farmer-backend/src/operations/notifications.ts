@@ -2,7 +2,8 @@ import { randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { ApiError, type Context } from "../context.js";
+import { ApiError, writeRoles, type Context } from "../context.js";
+import { lockProductMembership } from "../product/common.js";
 import {
   authorize,
   managers,
@@ -131,14 +132,17 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
       const { notificationId } = z
         .object({ notificationId: uuid })
         .parse(req.params);
-      return requireRow(
-        (
-          await ctx.db.query(
-            "UPDATE notifications SET acknowledged_at=COALESCE(acknowledged_at,now()) WHERE id=$1 AND farm_id=$2 AND user_id=$3 RETURNING id,acknowledged_at",
-            [notificationId, a.farmId, a.userId],
-          )
-        ).rows[0],
-      );
+      return ctx.transaction(async (c) => {
+        await lockProductMembership(c, a.farmId, a.userId, [...writeRoles, "adviser"]);
+        return requireRow(
+          (
+            await c.query(
+              "UPDATE notifications SET acknowledged_at=COALESCE(acknowledged_at,now()) WHERE id=$1 AND farm_id=$2 AND user_id=$3 RETURNING id,acknowledged_at",
+              [notificationId, a.farmId, a.userId],
+            )
+          ).rows[0],
+        );
+      });
     },
   );
   app.get("/v1/farms/:farmId/notification-preferences", async (req, reply) => {
@@ -176,8 +180,9 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
         .strict()
         .refine((v) => (v.quietStart === null) === (v.quietEnd === null))
         .parse(req.body);
-      await (
-        await ctx.db.query(
+      return ctx.transaction(async (c) => {
+        await lockProductMembership(c, a.farmId, a.userId, [...writeRoles, "adviser"]);
+        await c.query(
           "INSERT INTO notification_preferences(farm_id,user_id,in_app,push,email,sms,quiet_start,quiet_end) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(farm_id,user_id) DO UPDATE SET in_app=$3,push=$4,email=$5,sms=$6,quiet_start=$7,quiet_end=$8 RETURNING *",
           [
             a.farmId,
@@ -189,9 +194,9 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
             b.quietStart,
             b.quietEnd,
           ],
-        )
-      ).rows[0];
-      return b;
+        );
+        return b;
+      });
     },
   );
   app.get("/v1/farms/:farmId/notification-channels", async (req, reply) => {
@@ -462,6 +467,7 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
     if (b.audience === "assignee" && !b.userId)
       throw new ApiError("assignee_required");
     return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.userId, managers);
       await operationLock(c, "notification:" + b.id);
       const old = (
         await c.query("SELECT * FROM notification_requests WHERE id=$1", [b.id])
