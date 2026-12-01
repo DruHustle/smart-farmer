@@ -29,6 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
+import { createTransportEvidence } from "./device-fixture/transport-evidence.mjs";
 
 const scripts = dirname(fileURLToPath(import.meta.url)),
   farmer = resolve(scripts, "..");
@@ -218,9 +219,12 @@ async function publicApi(path, data, bearer) {
 }
 const page =
   '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onesa account</title><link rel="stylesheet" href="/portal.css"><div id="root"></div><script src="/portal.js" defer></script></html>';
+const transportEvidence = createTransportEvidence();
 async function listen(origin, isPortal) {
   const handleRequest = (request, response) => {
     const path = new URL(request.url, origin).pathname;
+    const transport = isPortal && request.method === "GET" && path === "/api/v1/identity/auth"
+      ? transportEvidence.observeAuthorize(request, response) : undefined;
     // Record only the known surface and server receipt time. Query strings,
     // state, codes, cookies, and form inputs stay off this evidence channel.
     if (request.method === "GET") {
@@ -249,6 +253,7 @@ async function listen(origin, isPortal) {
           headers,
         },
         (reply) => {
+          transport?.upstreamResponse(reply);
           // The device operator needs to distinguish a UI click from an issuer
           // response. Only emit the finite action and status, never the interaction ID,
           // returned redirect, cookie, request/response body or credential values.
@@ -261,10 +266,12 @@ async function listen(origin, isPortal) {
           reply.pipe(response);
         },
       );
-      upstream.on("error", () => {
+      upstream.on("error", (error) => {
+        transport?.upstreamError(error);
         response.writeHead(502);
         response.end();
       });
+      transport?.upstreamRequest(upstream);
       request.pipe(upstream);
       return;
     }
@@ -314,6 +321,7 @@ async function listen(origin, isPortal) {
   const addresses = origin.hostname === "localhost" ? ["127.0.0.1", "::1"] : [origin.hostname];
   for (const host of addresses) {
     const server = https.createServer(tls, handleRequest);
+    if (isPortal) transportEvidence.observeServer(server, host === "::1" ? "ipv6" : "ipv4");
     servers.push(server);
     server.listen({ port: Number(origin.port), host });
     await once(server, "listening");

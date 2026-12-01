@@ -263,6 +263,26 @@ Observer failure cannot replace the native result. Missing records remain
 inconclusive when console delivery was not established. This observation does
 not replay Join, change input/auth/network gates, or relax any assertion/deadline.
 
+The local Onesa fixture also records bounded transport stages after the
+[native run at `fea61ca`](https://github.com/DruHustle/smart-farmer/actions/runs/46551423319)
+passed cancellation but showed Safari's server-not-responding page for both
+fresh role sign-ins. The earlier finish-only receipts cannot identify whether
+those requests reached TLS, the HTTP listener or the upstream issuer.
+`ONESA_DEVICE_TRANSPORT` adds accepted/secured/closed connection stages and
+authorization arrival, upstream connection/headers/error, stream completion
+and early close. A finish means the response was handed to the operating system,
+not proof of browser receipt. A zero connection ordinal means correlation was
+unavailable; TLS records can include readiness probes and page assets.
+
+Only fixed categories, bounded ordinals, HTTP statuses and numeric timing leave
+the fixture. URLs, peer ports/addresses, headers, bodies, credentials and error
+text are excluded. Tracking stops at 128 connections, 32 authorization requests
+and 509 ordinary records, with at most three fixed limit markers. The strict
+per-phase filter retains earlier run-wide limits so later absence remains
+inconclusive. Real loopback tests check redaction, caps, reuse, refusal and
+unchanged malformed-TLS/HTTP and client-abort behavior. This adds evidence;
+the native transport failure still requires exact-source qualification.
+
 To reproduce in CI, dispatch the Native acceptance workflow for the review branch. Development APK and simulator binaries are cached by OS/architecture/native dependencies/configuration/source, with current JavaScript served by Metro. The iPhone Onesa Release cache also includes bundled app source, Xcode/SDK versions, the fixture API origin and the session-trace flag. Android creates a disposable local debug identity. iOS simulator uses ad-hoc signing. No production keystore, Apple team or release profile is invented. Documentation-only changes do not automatically trigger native acceptance.
 
 ## Physical release acceptance
