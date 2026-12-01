@@ -158,20 +158,24 @@ final class PortalColdTests: XCTestCase {
         }
         let start = app.descendants(matching: .any)["auth-onesa"].firstMatch
         let retry = app.descendants(matching: .any)["auth-onesa-retry"].firstMatch
-        var retriedConfiguration = false
-        let ready = waitFor({
-            guard self.app.state == .runningForeground else { return false }
-            if self.controlReady(start, phase: .startup, owner: .farmer, control: .signIn), start.isEnabled {
-                return true
-            }
-            // A failed configuration request exposes the app's existing Retry.
-            // Exercise it once before beginning any browser authorization.
-            if !retriedConfiguration, self.controlReady(retry, phase: .startup, owner: .farmer, control: .configRetry), retry.isEnabled {
-                retriedConfiguration = true
-                self.checkpoint(.configRetry)
-                retry.tap()
-            }
-            return false
+        let signInReady: () -> Bool = {
+            self.controlReady(start, phase: .startup, owner: .farmer, control: .signIn) && start.isEnabled
+        }
+        let retryReady: () -> Bool = {
+            self.controlReady(retry, phase: .startup, owner: .farmer, control: .configRetry) && retry.isEnabled
+        }
+        let firstResult = waitFor({
+            self.app.state == .runningForeground && (signInReady() || retryReady())
+        }, seconds: 60)
+        XCTAssertTrue(firstResult, "Farmer resolves public sign-in configuration or offers Retry")
+        if firstResult && !signInReady() && retryReady() {
+            checkpoint(.configRetry)
+            retry.tap()
+        }
+        // A user-triggered retry starts a new discovery request. Give it its
+        // own bounded wait and require the actual sign-in control before authorization.
+        let ready = firstResult && waitFor({
+            self.app.state == .runningForeground && signInReady()
         }, seconds: 60)
         let button = try XCTUnwrap(ready ? start : nil, "Installed release Farmer offers Onesa sign-in")
         XCTAssertEqual(button.label, "Sign in", "English UI survives startup and reauthentication")
