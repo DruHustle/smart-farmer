@@ -70,9 +70,29 @@ appId: eu.onesa.smartfarmer
 - assertVisible: Native moderation fixture
 - tapOn:
     id: forum-moderate-.*
+- copyTextFrom:
+    id: '^forum-moderation-reason-label$'
+- evalScript: ${output.forumModerationLabel = maestro.copiedText}
 - tapOn:
     id: forum-moderation-reason
 - inputText: Native owner review hides this synthetic fixture.
+# iOS can resign the field before inputText without failing that command.
+# Its empty field resolves to the captured accessibility label in Maestro.
+# Refocus once only for that empty value; partial or wrong text must fail.
+- copyTextFrom:
+    id: '^forum-moderation-reason$'
+- runFlow:
+    when:
+      platform: iOS
+      true: ${maestro.copiedText === output.forumModerationLabel}
+    commands:
+      - tapOn:
+          id: '^forum-moderation-reason$'
+          enabled: true
+      - inputText: Native owner review hides this synthetic fixture.
+- copyTextFrom:
+    id: '^forum-moderation-reason$'
+- assertTrue: ${maestro.copiedText === 'Native owner review hides this synthetic fixture.'}
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
     element:
@@ -113,9 +133,26 @@ appId: eu.onesa.smartfarmer
 - takeScreenshot: native-forum-owner-hidden-content
 - tapOn:
     id: forum-moderate-.*
+- copyTextFrom:
+    id: '^forum-moderation-reason-label$'
+- evalScript: ${output.forumModerationLabel = maestro.copiedText}
 - tapOn:
     id: forum-moderation-reason
 - inputText: Native owner reviewed and restored the synthetic fixture.
+- copyTextFrom:
+    id: '^forum-moderation-reason$'
+- runFlow:
+    when:
+      platform: iOS
+      true: ${maestro.copiedText === output.forumModerationLabel}
+    commands:
+      - tapOn:
+          id: '^forum-moderation-reason$'
+          enabled: true
+      - inputText: Native owner reviewed and restored the synthetic fixture.
+- copyTextFrom:
+    id: '^forum-moderation-reason$'
+- assertTrue: ${maestro.copiedText === 'Native owner reviewed and restored the synthetic fixture.'}
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
     element:
