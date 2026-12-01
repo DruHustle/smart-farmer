@@ -70,10 +70,10 @@ appId: eu.onesa.smartfarmer
 - assertVisible: Native moderation fixture
 - tapOn:
     id: forum-moderate-.*
-- tapOn:
-    id: forum-moderation-reason
-- inputText: Native owner review hides this synthetic fixture.
-- runFlow: dismiss-keyboard.yaml
+- runFlow:
+    file: forum-moderation-reason.yaml
+    env:
+      FORUM_REASON: Native owner review hides this synthetic fixture.
 - scrollUntilVisible:
     element:
       id: forum-action-consent
@@ -113,10 +113,10 @@ appId: eu.onesa.smartfarmer
 - takeScreenshot: native-forum-owner-hidden-content
 - tapOn:
     id: forum-moderate-.*
-- tapOn:
-    id: forum-moderation-reason
-- inputText: Native owner reviewed and restored the synthetic fixture.
-- runFlow: dismiss-keyboard.yaml
+- runFlow:
+    file: forum-moderation-reason.yaml
+    env:
+      FORUM_REASON: Native owner reviewed and restored the synthetic fixture.
 - scrollUntilVisible:
     element:
       id: forum-action-consent
