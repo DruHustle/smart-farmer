@@ -106,6 +106,7 @@ export async function commissioningJourney(browser, ui, api, words, {mismatch = 
       assert.equal(submissions[0].version,4,'a refreshed asset cannot rebase the already reviewed evidence');
       await form.getByRole('button',{name:words.newCommissioningReview,exact:true}).click();
       await page.waitForFunction(() => document.querySelector('textarea[name="evidence"]')?.value === '');
+      await form.locator('textarea[name="evidence"]').waitFor({state:'visible'});
       assert.equal(await form.locator('input[name="identityVerified"]').isChecked(),false);
       assert.equal(await form.locator('input[name="confirmed"]').isChecked(),false);
       await form.locator('textarea[name="evidence"]').fill(evidence);
@@ -144,6 +145,7 @@ export async function commissioningJourney(browser, ui, api, words, {mismatch = 
       await form.locator('input[name="confirmed"]').check();
       await form.getByRole('button',{name:words.save,exact:true}).click();
       await page.waitForFunction(() => document.querySelector('textarea[name="evidence"]')?.value === '');
+      await form.locator('textarea[name="evidence"]').waitFor({state:'visible'});
       assert.equal(submissions.length,priorSubmissions+2);
       assert.deepEqual(submissions[priorSubmissions+1],submissions[priorSubmissions],'explicit retry preserves the full reviewed payload and request identity');
       assert.deepEqual(revocations,[]);

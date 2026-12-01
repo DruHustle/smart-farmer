@@ -42,6 +42,8 @@ old checklist answers. Reconnecting preserves the form while authorization is
 checked, with submission disabled until that check succeeds. A proven version
 conflict or immutable false required check allows an explicit new review; mutable
 hardware feedback, capability and authorization failures retain uncertain intent.
+Starting a new review or clearing a successful review keeps the equipment details
+open. A restored review opens them initially; later changes respect the user's choice.
 Identity-provider factor enrollment and deployment still need live evidence;
 a returned sign-in alone does not claim successful MFA or physical commissioning.
 
