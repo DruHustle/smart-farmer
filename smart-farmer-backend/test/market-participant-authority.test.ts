@@ -49,17 +49,48 @@ async function fixture() {
   return {db,owner,seller,buyer,listing,enquiry,request,send,post,snapshot,close};
 }
 
-async function waitForBlock(db: pg.Pool, blockerPid: number) {
+async function waitForBlock(db: pg.Pool, blockerPid: number, expected: RegExp) {
   for (let attempt=0; attempt<100; attempt++) {
     const blocked = await db.query(
       "SELECT a.query FROM pg_stat_activity a WHERE a.pid<>pg_backend_pid() AND $1=ANY(pg_blocking_pids(a.pid)) AND a.wait_event_type='Lock'",
       [blockerPid],
     );
-    if (blocked.rowCount) return blocked.rows[0].query as string;
+    // An unrelated activity sample is not proof of the controlled SQL boundary.
+    const waiting = blocked.rows.find(row => typeof row.query==='string' && expected.test(row.query));
+    if (waiting) return waiting.query as string;
     await new Promise(resolve => setTimeout(resolve,30));
   }
   assert.fail('The HTTP request must wait on the exact controlled PostgreSQL transaction');
 }
+
+test('market participant lock polling ignores an unrelated activity sample until the intended SQL boundary', async () => {
+  // Retained CI observation: the blocker/wait check matched while query still
+  // named the preceding authentication read. It is not the controlled boundary.
+  const authentication = 'SELECT s.user_id,s.onesa_grant,s.onesa_token_issuer,u.onesa_subject,u.onesa_issuer FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()';
+  const membership = 'SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2 FOR SHARE';
+  const samples = [[authentication], [], [authentication, membership]];
+  let calls = 0;
+  const db = {query: async (_sql: string, values: unknown[]) => {
+    assert.deepEqual(values, [12345], 'Every poll must keep the same controlled blocker PID');
+    assert.ok(calls < samples.length, 'The matching boundary should settle the poll');
+    const queries = samples[calls++]!;
+    return {rowCount:queries.length, rows:queries.map(query => ({query}))};
+  }} as unknown as pg.Pool;
+  assert.equal(await waitForBlock(db, 12345, /memberships.*FOR SHARE|INSERT INTO buying_responses/), membership);
+  assert.equal(calls, 3, 'An unrelated first sample or first row must not release the controlled transaction');
+});
+
+test('market participant lock polling fails within its existing bound when no intended SQL boundary appears', async () => {
+  let calls = 0;
+  const db = {query: async (_sql: string, values: unknown[]) => {
+    calls++;
+    assert.deepEqual(values, [12345]);
+    return {rowCount:1, rows:[{query:'SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id'}]};
+  }} as unknown as pg.Pool;
+  await assert.rejects(waitForBlock(db, 12345, /memberships.*FOR SHARE|INSERT INTO buying_responses/),
+    /The HTTP request must wait on the exact controlled PostgreSQL transaction/);
+  assert.equal(calls, 100, 'Unrelated samples must not bypass or extend the original poll count');
+});
 
 for (const kind of ['message','linked response'] as const) {
   for (const replay of [false,true]) {
@@ -87,8 +118,9 @@ for (const kind of ['message','linked response'] as const) {
             await blocker.query('SELECT id FROM buying_requests WHERE id=$1 FOR UPDATE', [f.request.id]);
           }
           pending = f.send('POST', path, body, f.seller);
-          const waited = await waitForBlock(f.db, pid);
-          assert.match(waited, kind==='message' || replay ? /pg_advisory_xact_lock/ : /memberships.*FOR SHARE|INSERT INTO buying_responses/);
+          const boundary = kind==='message' || replay ? /pg_advisory_xact_lock/ : /memberships.*FOR SHARE|INSERT INTO buying_responses/;
+          const waited = await waitForBlock(f.db, pid, boundary);
+          assert.match(waited, boundary);
           await blocker.query('COMMIT'); open = false;
           const response = await pending;
           const after = await f.snapshot();
