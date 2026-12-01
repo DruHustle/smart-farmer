@@ -96,6 +96,8 @@ export const coreEnglish = {
   "unassigned": "Unassigned",
   "due": "Due",
   "taskOverdue": "Overdue",
+  "forecastLocationUnknown": "This forecast location has not been confirmed for your farm. Refresh after checking the farm coordinates.",
+  "forecastUnavailable": "No hourly forecast is available for this farm right now.",
   "newTask": "Schedule work",
   "start": "Start",
   "complete": "Complete",
