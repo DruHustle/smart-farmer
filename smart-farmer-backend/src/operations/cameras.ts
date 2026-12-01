@@ -12,6 +12,7 @@ import {
 } from "../integrations/gateway-auth.js";
 import { getObjectStore } from "../integrations/object-store.js";
 import { requireStorageSpace } from "../integrations/storage-quota.js";
+import { lockFarmMembership } from "../integrations/common.js";
 import {
   authorize,
   managers,
@@ -152,6 +153,7 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
       if (new Set(b.zones.map((z) => z.id)).size !== b.zones.length)
         throw new ApiError("duplicate_zone");
       return ctx.transaction(async (c) => {
+        await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
         const asset = requireRow(
           (
             await c.query(
@@ -234,6 +236,7 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
     const { assetId } = cameraParams.parse(req.params),
       { userId } = z.object({ userId: uuid }).strict().parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
       await permitted(a.farmId, a.userId, assetId, c);
       await memberExists(c, a.farmId, userId);
       await c.query(
@@ -263,6 +266,7 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
         .extend({ userId: uuid })
         .parse(req.params);
       return ctx.transaction(async (c) => {
+        await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
         await permitted(a.farmId, a.userId, assetId, c);
         await c.query(
           "DELETE FROM camera_access WHERE asset_id=$1 AND user_id=$2",
@@ -664,6 +668,10 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
       .parse(req.body);
     const { assetId, retentionDays, ...b } = input;
     const result = await ctx.transaction(async (c) => {
+      // Simulator storage needs the farm quota lock. Take it before the asset,
+      // in the same order as owner changes and gateway media uploads.
+      await c.query("SELECT id FROM farms WHERE id=$1 FOR UPDATE", [a.farmId]);
+      await lockFarmMembership(c, a.farmId, a.userId, managers);
       const asset = requireRow(
         (
           await c.query(
@@ -696,24 +704,27 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
       const a = await authorize(ctx, req, reply);
       if (!a) return;
       const { eventId } = z.object({ eventId: uuid }).parse(req.params);
-      const row = requireRow(
-        (
-          await ctx.db.query(
-            "SELECT * FROM camera_events WHERE id=$1 AND farm_id=$2 AND expires_at>now()",
-            [eventId, a.farmId],
-          )
-        ).rows[0],
-      );
-      await permitted(a.farmId, a.userId, row.asset_id);
-      await ctx.db.query(
-        "UPDATE camera_events SET acknowledged_at=COALESCE(acknowledged_at,now()),acknowledged_by=COALESCE(acknowledged_by,$2) WHERE id=$1",
-        [eventId, a.userId],
-      );
-      await ctx.db.query(
-        "UPDATE notifications SET acknowledged_at=COALESCE(acknowledged_at,now()) WHERE entity_type='camera_event' AND entity_id=$1",
-        [eventId],
-      );
-      return { id: eventId, status: "acknowledged" };
+      return ctx.transaction(async (c) => {
+        await lockFarmMembership(c, a.farmId, a.userId);
+        const row = requireRow(
+          (
+            await c.query(
+              "SELECT * FROM camera_events WHERE id=$1 AND farm_id=$2 AND expires_at>now() FOR UPDATE",
+              [eventId, a.farmId],
+            )
+          ).rows[0],
+        );
+        await permitted(a.farmId, a.userId, row.asset_id, c);
+        await c.query(
+          "UPDATE camera_events SET acknowledged_at=COALESCE(acknowledged_at,now()),acknowledged_by=COALESCE(acknowledged_by,$2) WHERE id=$1",
+          [eventId, a.userId],
+        );
+        await c.query(
+          "UPDATE notifications SET acknowledged_at=COALESCE(acknowledged_at,now()) WHERE entity_type='camera_event' AND entity_id=$1",
+          [eventId],
+        );
+        return { id: eventId, status: "acknowledged" };
+      });
     },
   );
   app.post(
@@ -738,6 +749,11 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
         .strict()
         .parse(req.body);
       return ctx.transaction(async (c) => {
+        const role = await lockFarmMembership(c, a.farmId, a.userId, [
+          "owner",
+          "manager",
+          "worker",
+        ]);
         const row = requireRow(
           (
             await c.query(
@@ -747,7 +763,7 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
           ).rows[0],
         );
         await permitted(a.farmId, a.userId, row.asset_id, c);
-        if (b.assigneeId && !(await ctx.member(a.farmId, a.userId, managers)))
+        if (b.assigneeId && !managers.includes(role))
           throw new ApiError("assignment_permission_required", 403);
         await memberExists(c, a.farmId, b.assigneeId);
         await operationLock(c, "camera-incident:" + b.id);
@@ -809,6 +825,11 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
     const auth = await authenticateGateway(ctx.db, req),
       b = eventSchema.parse(req.body);
     return ctx.transaction(async (c) => {
+      // Event inserts also acquire farm foreign-key locks. Keep farm before
+      // asset, matching uploads, before revalidating the gateway credential.
+      await c.query("SELECT id FROM farms WHERE id=$1 FOR NO KEY UPDATE", [
+        auth.farm_id,
+      ]);
       const asset = await lockGateway(c, auth);
       if (asset.category !== "camera") throw new ApiError("not_found", 404);
       return event(c, asset, b);
@@ -890,11 +911,11 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
       const fingerprint = createHash("sha256").update(bytes).digest("hex"),
         key = `${auth.farm_id}/${b.id}-${fingerprint}`;
       return ctx.transaction(async (c) => {
+        await c.query("SELECT id FROM farms WHERE id=$1 FOR UPDATE", [
+          auth.farm_id,
+        ]);
         const asset = await lockGateway(c, auth);
         if (asset.category !== "camera") throw new ApiError("not_found", 404);
-        await c.query("SELECT id FROM farms WHERE id=$1 FOR UPDATE", [
-          asset.farm_id,
-        ]);
         const conf = requireRow(
           (
             await c.query(
@@ -1014,10 +1035,10 @@ export function registerCameras(app: FastifyInstance, ctx: Context) {
       )
         throw new ApiError("invalid_media");
       return ctx.transaction(async (c) => {
-        const asset = await lockGateway(c, auth);
         await c.query("SELECT id FROM farms WHERE id=$1 FOR UPDATE", [
-          asset.farm_id,
+          auth.farm_id,
         ]);
+        const asset = await lockGateway(c, auth);
         const conf = requireRow(
           (
             await c.query(
