@@ -22,6 +22,7 @@ import { basename, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import pg from "pg";
 import { copyIntoEmptyMediaDirectory } from "./backup-media.mjs";
+import { postgresClientEnvironment as childEnv } from "./backup-client-env.mjs";
 
 const magic = Buffer.from("SFBK1");
 const [action, ...args] = process.argv.slice(2);
@@ -47,24 +48,6 @@ const key = await readFile(keyFile);
 if (key.length !== 32)
   throw new Error("Backup key must contain exactly 32 bytes");
 const working = await mkdtemp(join(tmpdir(), "smart-farmer-backup-"));
-const childEnv = (connection) => {
-  const env = { ...process.env };
-  if (connection) {
-    const url = new URL(connection);
-    if (!["postgres:", "postgresql:"].includes(url.protocol))
-      throw new Error("PostgreSQL URL required");
-    Object.assign(env, {
-      PGHOST: url.hostname,
-      PGPORT: url.port || "5432",
-      PGUSER: decodeURIComponent(url.username),
-      PGPASSWORD: decodeURIComponent(url.password),
-      PGDATABASE: decodeURIComponent(url.pathname.slice(1)),
-    });
-    if (url.searchParams.has("sslmode"))
-      env.PGSSLMODE = url.searchParams.get("sslmode");
-  }
-  return env;
-};
 async function execute(
   command,
   argv,
