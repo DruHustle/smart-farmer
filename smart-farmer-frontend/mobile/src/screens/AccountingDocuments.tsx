@@ -5,6 +5,7 @@ import { extractionDraft, type EditableInvoice, type FinancialDocument } from '.
 import { c, usePanel } from '../completion-ui';
 import { sharePrivateReport } from '../exports';
 import { errorText, textFor } from '../i18n';
+import { INVOICE_TRACE_ENABLED, traceInvoice, type InvoiceStage } from '../invoice-trace';
 import { allPages } from '../product';
 import type { Language } from '../types';
 import type { Workspace } from '../use-workspace';
@@ -20,8 +21,13 @@ export function AccountingDocuments(props: Props) {
   const [selected, setSelected] = useState<FinancialDocument | null>(null); const [visible, setVisible] = useState(25);
   const attachments = work.attachments.filter(item => item.accountingDocument && item.state !== 'synced');
   async function upload(id: string, draft: boolean) {
-    try { if (draft) await work.repository.queueAccountingDocument(work.farmId, id); await work.reloadLocal(); await work.sync(true); await data.reload(); }
-    catch (error) { work.setError(error); }
+    let stage: InvoiceStage = 'queue';
+    try {
+      if (draft) { traceInvoice('queue', 'start'); await work.repository.queueAccountingDocument(work.farmId, id); traceInvoice('queue', 'complete'); }
+      stage = 'reload'; traceInvoice(stage, 'start'); await work.reloadLocal(); traceInvoice(stage, 'complete');
+      stage = 'sync'; traceInvoice(stage, 'start'); await work.sync(true); traceInvoice(stage, 'complete');
+      stage = 'panel_reload'; traceInvoice(stage, 'start'); await data.reload(); traceInvoice(stage, 'complete');
+    } catch (error) { traceInvoice(stage, 'failed'); work.setError(error); }
   }
   return <>
     <AccountingCapture {...props} onSelected={() => { void work.reloadLocal(); }} />
@@ -29,7 +35,13 @@ export function AccountingDocuments(props: Props) {
       <Text style={styles.text}>{c(language, item.state)} · {Math.ceil(item.sizeBytes / 1024)} KB · {c(language, 'attempts')}: {item.attempts}/5</Text>
       {item.dataBase64 && item.mimeType.startsWith('image/') ? <Image testID="invoice-local-source-image" source={{ uri: `data:${item.mimeType};base64,${item.dataBase64}` }} resizeMode="contain" style={{ width: '100%', height: 180 }} accessibilityLabel={c(language, 'sourceDocument')} /> : null}
       {item.lastError ? <Notice error text={errorText(language, new Error(item.lastError))} /> : null}
-      {item.state === 'draft' || item.state === 'pending' && item.attempts < 5 ? <Button testID={`invoice-upload-${item.id}`} title={c(language, 'uploadAndExtract')} disabled={!work.online} busy={work.busy} onPress={() => { void upload(item.id, item.state === 'draft'); }} /> : null}
+      {item.state === 'draft' || item.state === 'pending' && item.attempts < 5 ? <Button testID={`invoice-upload-${item.id}`} title={c(language, 'uploadAndExtract')} disabled={!work.online} busy={work.busy}
+        onTouchStart={INVOICE_TRACE_ENABLED ? () => traceInvoice('touch', 'start') : undefined}
+        onTouchEnd={INVOICE_TRACE_ENABLED ? () => traceInvoice('touch', 'complete') : undefined}
+        onTouchCancel={INVOICE_TRACE_ENABLED ? () => traceInvoice('touch', 'cancelled') : undefined}
+        onPressIn={INVOICE_TRACE_ENABLED ? () => traceInvoice('press', 'start') : undefined}
+        onPressOut={INVOICE_TRACE_ENABLED ? () => traceInvoice('press', 'complete') : undefined}
+        onPress={() => { traceInvoice('press', 'received'); void upload(item.id, item.state === 'draft'); }} /> : null}
       {item.state === 'draft' ? <Button secondary title={t.remove} onPress={() => { void work.repository.removeDraftAttachment(work.farmId, item.id).then(() => work.reloadLocal()).catch(work.setError); }} /> : null}
     </Card>)}
     {work.progress ? <Text style={styles.text}>{work.progress.percent}%</Text> : null}

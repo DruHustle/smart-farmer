@@ -6,6 +6,10 @@ on:
         description: Run only the iOS Onesa diagnostic suite; full matrix still required before merge
         type: boolean
         default: false
+      ios_farm_diagnostics:
+        description: Run only the unchanged iOS farm diagnostic suite; full matrix still required before merge
+        type: boolean
+        default: false
       ios_invoice:
         description: Include a separate clean-install iPhone invoice replay
         type: boolean
@@ -30,7 +34,7 @@ jobs:
   android:
     # Draft diagnostic PRs first isolate iOS Onesa. Remove this PR marker
     # and require the complete Android/iOS matrix before any merge.
-    if: ${{ !contains(github.event.pull_request.body, '[ios-onesa-only]') && !(github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics) }}
+    if: ${{ !contains(github.event.pull_request.body, '[ios-onesa-only]') && !(github.event_name == 'workflow_dispatch' && (inputs.ios_onesa_diagnostics || inputs.ios_farm_diagnostics)) }}
     strategy:
       fail-fast: false
       matrix:
@@ -183,7 +187,7 @@ jobs:
         # spending three simulator jobs on code unrelated to the failure.
         # Remove [ios-onesa-only] and requalify all suites before merging.
         # Main releases require the independent invoice check as well.
-        suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || (((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
+        suite: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.ios_farm_diagnostics) && '["farm"]' || ((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || (((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]'))) }}
     # Compare the standard ARM environment after unresolved Intel UI stalls.
     # This is an environment qualification, not a claim that the stalls are fixed.
     runs-on: macos-26
@@ -199,8 +203,14 @@ jobs:
       IOS_CONFIGURATION: ${{ matrix.suite == 'onesa' && 'Release' || 'Debug' }}
       EXPO_PUBLIC_API_URL: ${{ matrix.suite == 'onesa' && 'https://127.0.0.1:46502' || 'http://127.0.0.1:3001' }}
       EXPO_PUBLIC_NATIVE_SESSION_TRACE: ${{ matrix.suite == 'onesa' && '1' || '0' }}
+      EXPO_PUBLIC_NATIVE_INVOICE_TRACE: ${{ (matrix.suite == 'farm' || matrix.suite == 'invoice') && '1' || '0' }}
       MAESTRO_DRIVER_STARTUP_TIMEOUT: '60000'
     steps:
+      - name: Reject conflicting diagnostic selections
+        if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.ios_farm_diagnostics && inputs.ios_onesa_diagnostics) || ((inputs.ios_farm_diagnostics || inputs.ios_onesa_diagnostics) && inputs.ios_invoice)) }}
+        run: |
+          echo 'Choose one diagnostic suite, or the full matrix with an optional invoice replay.' >&2
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 24}
@@ -246,7 +256,7 @@ jobs:
             node --version
             xcodebuild -version
             xcrun --sdk iphonesimulator --show-sdk-version
-            printf '%s\n' "$IOS_CONFIGURATION" "$EXPO_PUBLIC_API_URL" "$EXPO_PUBLIC_NATIVE_SESSION_TRACE"
+            printf '%s\n' "$IOS_CONFIGURATION" "$EXPO_PUBLIC_API_URL" "$EXPO_PUBLIC_NATIVE_SESSION_TRACE" "$EXPO_PUBLIC_NATIVE_INVOICE_TRACE"
           } | shasum -a 256 | cut -d ' ' -f 1)
           echo "prefix=identity-release-$digest-" >> "$GITHUB_OUTPUT"
       - name: Restore matching native iOS simulator binary

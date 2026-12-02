@@ -38,6 +38,12 @@ stop_native_log() {
 finish_native_run() {
   local result=$?
   stop_native_log
+  if [[ "${EXPO_PUBLIC_NATIVE_INVOICE_TRACE:-0}" == 1 && "${EXPO_PUBLIC_API_URL:-}" == http://127.0.0.1:3001 && ( "$NATIVE_SUITE" == farm || "$NATIVE_SUITE" == invoice ) ]]; then
+    # Fixed receipt categories from already retained logs. Never replay a tap,
+    # retain extra private data, or let observation replace the original result.
+    node "$NATIVE_DIR/acceptance/invoice-phases.cjs" "$EVIDENCE/ios-phone-startup.log" "$EVIDENCE/metro.log" \
+      > "$EVIDENCE/ios-invoice-phases.json" 2>/dev/null || true
+  fi
   if (( result != 0 )); then
     # Only enumerated markers, without preceding or following OS/JS log data.
     node "$NATIVE_DIR/acceptance/onesa/signout-phases.mjs" "$EVIDENCE/ios-phone-startup.log" "$EVIDENCE/metro.log"

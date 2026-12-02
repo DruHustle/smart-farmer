@@ -1,4 +1,5 @@
 import { localActivity } from './today';
+import { traceInvoice } from './invoice-trace';
 import type { Attachment, FarmSnapshot, Mutation, OutboxState, RecordDraft } from './types';
 
 type Parameter = string | number | null;
@@ -241,11 +242,16 @@ export class LocalRepository {
   queueAccountingDocument(farmId: string, id: string): Promise<void> {
     if (!UUID.test(farmId) || !UUID.test(id)) throw new Error('invalid_record');
     return this.exclusive(async () => {
+      traceInvoice('queue_entry', 'start');
+      traceInvoice('queue_read', 'start');
       const row = await this.db.getFirstAsync<JsonRow>('SELECT value FROM attachments WHERE farm_id = ? AND id = ?', farmId, id);
+      traceInvoice('queue_read', 'complete');
       if (!row) throw new Error('invalid_record');
       const attachment = JSON.parse(row.value) as Attachment;
       if (!attachment.accountingDocument || attachment.state !== 'draft') throw new Error('invalid_record');
+      traceInvoice('queue_write', 'start');
       await this.db.runAsync('UPDATE attachments SET value = ? WHERE id = ? AND farm_id = ?', JSON.stringify({ ...attachment, state: 'pending' }), id, farmId);
+      traceInvoice('queue_write', 'complete');
     });
   }
 
