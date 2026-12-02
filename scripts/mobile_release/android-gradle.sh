@@ -34,6 +34,10 @@ download "$module.jar" 78b86a47dfdf7697c9bd15da78983fd80da7247d6e02fc106bdf07e03
 
 cat > "$work/foojay.gradle" <<'GRADLE'
 gradle.beforeSettings { settings ->
+    // Leave the implicit plugin repositories of the app and other included builds intact.
+    if (!settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {
+        return
+    }
     settings.pluginManagement.repositories.maven {
         name = 'SmartFarmerPinnedFoojay'
         url = new File(System.getenv('SMART_FARMER_FOOJAY_REPOSITORY')).toURI()
@@ -42,10 +46,6 @@ gradle.beforeSettings { settings ->
                 'org.gradle.toolchains.foojay-resolver-convention.gradle.plugin', '1.0.0')
             includeVersion('org.gradle.toolchains', 'foojay-resolver', '1.0.0')
         }
-    }
-    // Adding the pinned repository removes Gradle's implicit root plugin portal.
-    if (settings.gradle.parent == null) {
-        settings.pluginManagement.repositories.gradlePluginPortal()
     }
 }
 GRADLE
