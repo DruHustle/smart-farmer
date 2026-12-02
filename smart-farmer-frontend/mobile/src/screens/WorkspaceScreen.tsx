@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { accountInitials } from '../account-initials';
 import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorText, label, textFor } from '../i18n';
@@ -65,7 +66,7 @@ export function WorkspaceScreen({ session, repository, language, onLanguage, onE
       if (pulling || nativeBusy) return;
       setPulling(true); void work.refresh().finally(() => setPulling(false));
     }} tintColor={colors.green} />}>
-      <View style={styles.between}><View><FarmerBrand /><Text style={styles.caption}>{session.username} · {label(language, work.selectedFarm?.role || '')}</Text></View><Choice testID="workspace-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
+      <View style={styles.between}><View style={{ flexShrink: 1, minWidth: 0 }}><FarmerBrand /><View style={styles.row}><View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="account-avatar" style={{ width: 32, height: 32, flexShrink: 0, borderRadius: 16, backgroundColor: colors.greenDark, alignItems: 'center', justifyContent: 'center' }}><Text allowFontScaling={false} style={{ color: colors.white, fontSize: 13, fontWeight: '700' }}>{accountInitials(session.username)}</Text></View><Text style={[styles.caption, { flexShrink: 1 }]}>{session.username} · {label(language, work.selectedFarm?.role || '')}</Text></View></View><Choice testID="workspace-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
       {work.farms.length > 1 ? <Choice label={t.farm} value={work.farmId} onChange={id => { if (!nativeBusy) void work.selectFarm(id).catch(work.setError); }} closeLabel={t.close} options={work.farms.map(farm => ({ value: farm.id, label: farm.name }))} /> : <Text style={styles.label}>{work.selectedFarm?.name || (work.farmsLoaded ? t.noFarm : t.checking)}</Text>}
       <View style={styles.between}><View style={[styles.pill, !work.online && styles.warning]}><Text style={styles.caption}>{work.online ? t.online : t.offline}{pending ? ` · ${pending} ${t.pending}` : ''}</Text></View><Button testID="workspace-sync" secondary title={t.sync} disabled={nativeBusy} busy={work.busy} onPress={() => { void work.sync(); }} /></View>
       {stale && work.snapshot ? <Text style={styles.caption}>{t.stale} · {t.lastSync}: {formatFarmTime(work.snapshot.syncedAt, work.snapshot.farm.timezone, language)}</Text> : null}
