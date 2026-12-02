@@ -1132,6 +1132,36 @@ final class PortalColdTests: XCTestCase {
         try assertSeededDiscussion()
         checkpoint(.completed)
     }
+    // The Maestro system status-bar query crashed after a moderation tap.
+    // Query only Farmer-owned controls. Never replay an uncertain write.
+    @MainActor private func submitPreparedForumModeration(expectedReason: String) {
+        continueAfterFailure = false
+        if app.state != .runningForeground { app.activate() }
+        let reason = app.descendants(matching: .any)["forum-moderation-reason"].firstMatch
+        let consent = app.switches["forum-action-consent"].firstMatch
+        let submit = app.buttons["forum-action-submit"].firstMatch
+        XCTAssertTrue(waitFor({
+            self.app.state == .runningForeground && reason.exists &&
+            (reason.value as? String) == expectedReason &&
+            consent.exists && (consent.value as? String) == "1" &&
+            submit.exists && submit.isEnabled && submit.isHittable
+        }, seconds: 25), "Prepared moderation reason, explicit consent and enabled button must remain present")
+        XCTAssertTrue(app.frame.contains(submit.frame), "Moderation button must be inside the app viewport")
+        print("FARMER_FORUM_MODERATION prepared")
+        submit.tap()
+        print("FARMER_FORUM_MODERATION tapped")
+        XCTAssertTrue(submit.waitForNonExistence(timeout: 20), "Moderation sheet must close after the single real tap")
+        print("FARMER_FORUM_MODERATION closed")
+    }
+
+    @MainActor func testSubmitForumHide() {
+        submitPreparedForumModeration(expectedReason: "Native owner review hides this synthetic fixture.")
+    }
+
+    @MainActor func testSubmitForumRestore() {
+        submitPreparedForumModeration(expectedReason: "Native owner reviewed and restored the synthetic fixture.")
+    }
+
     // Only used after the isolated iPad Maestro run captured and identified
     // Apple's exact Save Password? sheet. The system owns this overlay, so a
     // Maestro tap sent to Farmer cannot dismiss it. XCTest can target its owner.

@@ -1,0 +1,43 @@
+appId: eu.onesa.smartfarmer
+---
+- extendedWaitUntil:
+    notVisible:
+      id: forum-action-submit
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: forum-mode
+    centerElement: true
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: forum-mode
+- tapOn:
+    id: forum-mode-option-hidden
+- scrollUntilVisible:
+    element:
+      id: forum-moderate-.*
+    centerElement: true
+    direction: DOWN
+    timeout: 30000
+- assertVisible: Native moderation fixture
+- takeScreenshot: native-forum-owner-hidden-content
+- tapOn:
+    id: forum-moderate-.*
+- runFlow:
+    file: forum-moderation-reason.yaml
+    env:
+      FORUM_REASON: Native owner reviewed and restored the synthetic fixture.
+- scrollUntilVisible:
+    element:
+      id: forum-action-consent
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: forum-action-consent
+- scrollUntilVisible:
+    element:
+      id: forum-action-submit
+      enabled: true
+    direction: DOWN
+    timeout: 30000

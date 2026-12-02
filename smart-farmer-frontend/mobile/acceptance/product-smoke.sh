@@ -24,7 +24,20 @@ if [[ "$NATIVE_PLATFORM" == ios ]]; then
   run_product_flow products-planning
   run_product_flow products-accounting
   run_product_flow products-operations
-  run_product_flow products-workspace
+  # Run 46811171609 failed in Maestro's system status-bar AX snapshot after
+  # a moderation submit. Use short groups and an app-scoped native driver
+  # for the two single writes, with exact server readback between them.
+  test -n "${2:-}" || { echo 'iOS simulator UDID required' >&2; exit 2; }
+  run_product_flow products-workspace-basics
+  run_product_flow products-workspace-forum-report
+  bash "$NATIVE_DIR/acceptance/onesa/ios-xctest/browser.sh" prepare "$2"
+  run_product_flow products-workspace-forum-hide
+  bash "$NATIVE_DIR/acceptance/submit-ios-forum-moderation.sh" "$2" hide
+  node "$NATIVE_DIR/acceptance/fixture.mjs" verify-forum-moderation hide > "$EVIDENCE/ios-forum-hide-state.txt"
+  run_product_flow products-workspace-forum-restore
+  bash "$NATIVE_DIR/acceptance/submit-ios-forum-moderation.sh" "$2" restore
+  node "$NATIVE_DIR/acceptance/fixture.mjs" verify-forum-moderation restore > "$EVIDENCE/ios-forum-restore-state.txt"
+  run_product_flow products-workspace-forum-author
 else
   run_product_flow products
 fi
