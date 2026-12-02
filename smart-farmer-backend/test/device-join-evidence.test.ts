@@ -55,6 +55,57 @@ test('device network observations have a fixed output budget and bounded numeric
   assert.throws(() => createDeviceNetworkEvidence('private-owner'), /Invalid fixture owner/);
 });
 
+test('callback asset observations separate transfer duration from the existing page and config timeline', () => {
+  for (const [path, stage] of [
+    ['/auth/onesa/callback', 'callback-page'], ['/farmer.js', 'callback-script'], ['/farmer.css', 'callback-style'],
+  ]) {
+    assert.equal(deviceNetworkStage('GET', path, false), stage);
+    assert.equal(deviceNetworkStage('GET', path, true), null);
+    assert.equal(deviceNetworkStage('POST', path, false), null);
+    assert.equal(deviceNetworkStage('GET', path + '?code=private-callback-code', false), null);
+  }
+  const receipts: string[] = [];
+  let time = 0, at = 1_796_178_619_565;
+  const probe = createDeviceNetworkEvidence('farmer', (line: string) => receipts.push(line), () => time, () => at);
+  const page = Object.assign(new EventEmitter(), {statusCode:200});
+  probe.request('callback-page', page); time += 5; page.emit('finish');
+  // The HTML route already supplies its HTTP receipt; do not duplicate it.
+  assert.deepEqual(receipts, ['ONESA_DEVICE_NETWORK callback-page start 0 0',
+    'ONESA_DEVICE_NETWORK callback-page finish 200 5']);
+  receipts.length = 0;
+  const script = Object.assign(new EventEmitter(), {statusCode:200, body:'private-body'});
+  probe.request('callback-script', script); time += 27.8; at += 1000;
+  script.emit('finish'); script.emit('close');
+  assert.deepEqual(receipts, ['ONESA_DEVICE_NETWORK callback-script start 0 0',
+    'ONESA_DEVICE_NETWORK callback-script finish 200 27', 'ONESA_DEVICE_HTTP callback-script 200 1796178620565']);
+  assert.equal(script.body, 'private-body');
+  receipts.length = 0;
+  const style = Object.assign(new EventEmitter(), {statusCode:200});
+  probe.request('callback-style', style); time += 90000; style.emit('close'); style.emit('finish');
+  assert.deepEqual(receipts, ['ONESA_DEVICE_NETWORK callback-style start 0 0',
+    'ONESA_DEVICE_NETWORK callback-style close 0 90000']);
+  assert.equal(receipts.join('\n').includes('private'), false);
+});
+
+test('callback timing cannot export malformed clocks or exceed the shared fixed budget', () => {
+  const receipts: string[] = [];
+  let at: unknown = 'private-clock-value';
+  const probe = createDeviceNetworkEvidence('farmer', (line: string) => receipts.push(line), () => 0, () => at);
+  for (at of ['private-clock-value', NaN, Infinity, -1, 999_999_999_999, 10_000_000_000_000, 1_796_178_619_565.5]) {
+    const response = Object.assign(new EventEmitter(), {statusCode:200});
+    probe.request('callback-script', response); response.emit('finish');
+  }
+  assert.equal(receipts.some(line => line.startsWith('ONESA_DEVICE_HTTP')), false);
+  assert.equal(receipts.join('\n').includes('private'), false);
+  at = 1_796_178_619_565;
+  for (let count = 0; count < 1000; count++) {
+    const response = Object.assign(new EventEmitter(), {statusCode:304});
+    probe.request('callback-style', response); response.emit('finish'); response.emit('close');
+  }
+  assert.equal(receipts.length, 128);
+  assert(receipts.every(line => /^ONESA_DEVICE_(NETWORK callback-(script|style) (start|finish) (0|200|304) 0|HTTP callback-style 304 1796178619565)$/.test(line)));
+});
+
 test('isolated invitation observer preserves requests and emits only exact role matches and status', async () => {
   const app = Fastify();
   const directory = mkdtempSync(join(tmpdir(), 'farmer-join-evidence-'));

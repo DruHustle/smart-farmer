@@ -21,7 +21,10 @@ class FailureEvidence(unittest.TestCase):
         valid = ["ONESA_DEVICE_NETWORK config start 0 0",
                  "ONESA_DEVICE_NETWORK forum-feed finish 200 20000",
                  "ONESA_DEVICE_NETWORK config close 0 3600000",
-                 "ONESA_DEVICE_TLS farmer certificate"]
+                 "ONESA_DEVICE_TLS farmer certificate",
+                 "ONESA_DEVICE_NETWORK callback-page finish 200 18",
+                 "ONESA_DEVICE_NETWORK callback-script start 0 0",
+                 "ONESA_DEVICE_NETWORK callback-style close 0 125"]
         invalid = [valid[0] + " " + secret, "prefix " + valid[1],
                    "ONESA_DEVICE_NETWORK " + secret + " finish 200 1",
                    "ONESA_DEVICE_NETWORK config finish 200 3600001",
@@ -33,9 +36,62 @@ class FailureEvidence(unittest.TestCase):
             input="\n".join([valid[0]] + invalid + valid + [valid[0]] * 200) + "\n",
             text=True, capture_output=True, check=True)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[:4], valid)
+        self.assertEqual(lines[:len(valid)], valid)
         self.assertEqual(len(lines), 128)
         self.assertNotIn(secret, result.stdout)
+
+    def test_callback_http_timeline_rejects_private_payloads_and_invalid_timestamps(self):
+        script = (Path(__file__).parent / "onesa/device.sh").read_text()
+        line = next(line for line in script.splitlines() if "awk -v from=" in line and "ONESA_DEVICE_HTTP" in line)
+        program = line.split("'", 2)[1]
+        secret = "private-callback-query-or-body"
+        valid = ["ONESA_DEVICE_HTTP callback-page 200 1796178619565",
+                 "ONESA_DEVICE_HTTP callback-script 200 1796178620565",
+                 "ONESA_DEVICE_HTTP callback-style 304 1796178620566",
+                 "ONESA_DEVICE_HTTP config 200 1796178620570"]
+        invalid = [valid[1] + " " + secret, "prefix " + valid[1],
+                   f"ONESA_DEVICE_HTTP {secret} 200 1796178620565",
+                   "ONESA_DEVICE_HTTP callback-script 0 1796178620565",
+                   "ONESA_DEVICE_HTTP callback-script 600 1796178620565"]
+        invalid += [f"ONESA_DEVICE_HTTP callback-script 200 {value}"
+                    for value in [secret, "179617862056", "0179617862056", "17961786205655", "1.796178620565e12", "1796178620565.0"]]
+        result = subprocess.run(["awk", "-v", "from=1", program],
+            input="\n".join([valid[0]] + invalid + valid + [valid[1]] * 200) + "\n",
+            text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines()[:len(valid)], valid)
+        self.assertEqual(len(result.stdout.splitlines()), 128)
+        self.assertNotIn(secret, result.stdout)
+
+    def test_callback_boundaries_keep_existing_query_results_and_fixed_landmarks_only(self):
+        facts = [
+            ("callbackOwners", "none", "begin"), ("callbackOwners", "none", "returned"),
+            ("callbackLinkExists", "authSheet", "begin"), ("callbackLinkExists", "authSheet", "false"),
+            ("callbackLinkExists", "farmer", "begin"), ("callbackLinkExists", "farmer", "true"),
+            ("callbackLinkHittable", "farmer", "begin"), ("callbackLinkHittable", "farmer", "false"),
+            ("callbackRender", "none", "begin"), ("callbackChrome", "none", "true"),
+            ("callbackHeading", "none", "true"), ("callbackReturn", "none", "false"),
+            ("callbackUniqueReturn", "none", "false"), ("callbackPasswordPrompt", "none", "true"),
+            ("callbackDecline", "none", "true"), ("callbackRender", "none", "returned"),
+        ]
+        secret = "private-callback-code-or-element-value"
+        lines = ["FARMER_XCUI_BOUNDARY returnLink " + " ".join(fact) for fact in facts]
+        log = "\n".join(lines + lines + [lines[0] + " " + secret,
+            f"FARMER_XCUI_BOUNDARY returnLink callbackHeading {secret} true",
+            f"FARMER_XCUI_BOUNDARY returnLink {secret} none true",
+            f"FARMER_XCUI_BOUNDARY returnLink callbackReturn none {secret}",
+            "FARMER_XCUI_BOUNDARY password callbackReturn none true",
+            "prefix " + lines[0]])
+        result = evidence.classify(log, "member", "returnLink")
+        self.assertEqual(result["boundaries"], [dict(checkpoint="returnLink", operation=operation,
+            owner=owner, event=event) for operation, owner, event in facts])
+        self.assertNotIn(secret, json.dumps(result))
+        remembered = evidence.classify("FARMER_XCUI_BOUNDARY rememberedSession callbackLinkExists authSheet true\n",
+                                       "member", "rememberedSession")
+        self.assertEqual(remembered["boundaries"], [dict(checkpoint="rememberedSession", operation="callbackLinkExists",
+            owner="authSheet", event="true")])
+        with patch.object(evidence.subprocess, "run") as run:
+            self.assertEqual(evidence.capture("ignored", Path("/tmp"), "member", "returnLink"), "not-requested")
+            run.assert_not_called()
 
     def test_retry_and_forum_diagnostics_keep_only_fixed_control_facts(self):
         lines = ["FARMER_XCUI_CONTROL retry farmer signIn absent",

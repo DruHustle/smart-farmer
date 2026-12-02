@@ -38,6 +38,9 @@ BOUNDARY_MARKER = re.compile(
     r"FARMER_XCUI_BOUNDARY (" + "|".join(sorted(TIMED_CHECKPOINTS)) + r") "
     r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|configRetryTap|"
     r"keyboardDoneOwners|keyboardDoneLookup|keyboardDoneTap|keyboardPresent|keyboardAbsentOwners|keyboardAbsent|"
+    r"callbackOwners|callbackLinkExists|callbackLinkHittable|callbackUniqueLink|callbackPasswordNotice|"
+    r"callbackPasswordDecline|callbackPasswordTap|callbackRender|callbackChrome|callbackHeading|"
+    r"callbackReturn|callbackUniqueReturn|callbackPasswordPrompt|callbackDecline|"
     r"invitationVisible|unjoinedWorkspace|unjoinedForum|membershipSyncReady|membershipSync|"
     r"invitationEntry|invitationReadback|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "
     r"(none|farmer|safari|authSheet|springboard) (begin|returned|true|false)"
@@ -51,6 +54,8 @@ def boundary_facts(log):
     for line in log.splitlines():
         match = BOUNDARY_MARKER.fullmatch(line)
         if not match or match.groups() in seen:
+            continue
+        if match[2].startswith("callback") and match[1] not in {"returnLink", "rememberedSession"}:
             continue
         seen.add(match.groups())
         facts.append(dict(zip(("checkpoint", "operation", "owner", "event"), match.groups())))

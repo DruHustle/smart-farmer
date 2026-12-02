@@ -64,6 +64,9 @@ final class PortalColdTests: XCTestCase {
     private enum BoundaryOperation: String {
         case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup, configRetryTap
         case keyboardDoneOwners, keyboardDoneLookup, keyboardDoneTap, keyboardPresent, keyboardAbsentOwners, keyboardAbsent
+        case callbackOwners, callbackLinkExists, callbackLinkHittable, callbackUniqueLink
+        case callbackPasswordNotice, callbackPasswordDecline, callbackPasswordTap, callbackRender
+        case callbackChrome, callbackHeading, callbackReturn, callbackUniqueReturn, callbackPasswordPrompt, callbackDecline
         case invitationVisible, unjoinedWorkspace, unjoinedForum, membershipSyncReady, membershipSync
         case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
     }
@@ -84,6 +87,21 @@ final class PortalColdTests: XCTestCase {
         boundary(operation, .begin, owner: owner)
         let result = read()
         boundary(operation, result ? .yes : .no, owner: owner)
+        return result
+    }
+
+    private func callbackBoundary(_ operation: BoundaryOperation, _ event: BoundaryEvent, owner: BoundaryOwner = .none) {
+        guard currentCheckpoint == .returnLink || currentCheckpoint == .rememberedSession else { return }
+        boundary(operation, event, owner: owner)
+    }
+
+    @MainActor private func observeCallback(_ operation: BoundaryOperation, owner: BoundaryOwner = .none,
+                                           _ read: () -> Bool) -> Bool {
+        // Observe the existing query once, in its existing order. No extra
+        // accessibility snapshot, label, element value or wait is introduced.
+        callbackBoundary(operation, .begin, owner: owner)
+        let result = read()
+        callbackBoundary(operation, result ? .yes : .no, owner: owner)
         return result
     }
 
@@ -565,9 +583,17 @@ final class PortalColdTests: XCTestCase {
         }, seconds: 45)
         guard received else { renderObserved(.responseTimedOut); return nil }
         guard let screen else { renderObserved(.recognitionUnavailable); return nil }
+        let labels = Set(screen.rows.map { $0.text })
+        // Fixed facts from this already recognized frame; no new capture or text.
+        callbackBoundary(.callbackChrome, screen.titleBottom != nil ? .yes : .no)
+        callbackBoundary(.callbackHeading, labels.contains("Smart Farmer") ? .yes : .no)
+        let callbackRows = screen.rows.filter { ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"].contains($0.text) }
+        callbackBoundary(.callbackReturn, callbackRows.isEmpty ? .no : .yes)
+        callbackBoundary(.callbackUniqueReturn, callbackRows.count == 1 ? .yes : .no)
+        callbackBoundary(.callbackPasswordPrompt, labels.contains("Save Password?") ? .yes : .no)
+        callbackBoundary(.callbackDecline, labels.contains("Not Now") ? .yes : .no)
         // Cancellation does not receive credentials. Retain one verified
         // pre-input screen using the same pixels that produced its landmarks.
-        let labels = Set(screen.rows.map { $0.text })
         if currentCheckpoint == .consent, !retainedCancelFrame,
            ProcessInfo.processInfo.environment["FARMER_ROLE"] == "cancel",
            labels.contains("systemConsentTitle") ||
@@ -721,7 +747,10 @@ final class PortalColdTests: XCTestCase {
     @MainActor private func tapVisiblePasswordDecline(in owner: XCUIApplication) -> Bool {
         let notice = owner.staticTexts["Securely store your password so it’s filled automatically the next time you need it."].firstMatch
         let decline = owner.buttons["Not Now"].firstMatch
-        guard app.state == .runningForeground, notice.exists, decline.exists, decline.isEnabled else { return false }
+        guard app.state == .runningForeground,
+              observeCallback(.callbackPasswordNotice, owner: boundaryOwner(owner), { notice.exists }),
+              observeCallback(.callbackPasswordDecline, owner: boundaryOwner(owner), { decline.exists }),
+              decline.isEnabled else { return false }
         let screen = app.frame
         let frame = decline.frame
         // Apple's remote AutoFill alert can report a hittable button with an
@@ -729,13 +758,18 @@ final class PortalColdTests: XCTestCase {
         guard !frame.isEmpty, frame.intersection(screen) == frame,
               notice.frame.intersects(screen) else { return false }
         let point = CGVector(dx: frame.midX - screen.minX, dy: frame.midY - screen.minY)
+        callbackBoundary(.callbackPasswordTap, .begin, owner: boundaryOwner(owner))
         app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+        callbackBoundary(.callbackPasswordTap, .returned, owner: boundaryOwner(owner))
         return true
     }
 
     @MainActor private func returnLink(checkPasswordSheet: Bool = true) -> XCUIElement? {
         let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
-        for owner in browserOwners + [springboard] {
+        callbackBoundary(.callbackOwners, .begin)
+        let owners = browserOwners + [springboard]
+        callbackBoundary(.callbackOwners, .returned)
+        for owner in owners {
             if checkPasswordSheet && tapVisiblePasswordDecline(in: owner) { return nil }
             // SafariViewService can expose the real callback link beneath a
             // secondary web view or directly in its embedded accessibility
@@ -743,7 +777,8 @@ final class PortalColdTests: XCTestCase {
             // false-negative after the issuer had served the callback page.
             // Still require the exact localized link and an actual user tap.
             let link = owner.links.matching(names).firstMatch
-            if link.exists && link.isHittable { return link }
+            if observeCallback(.callbackLinkExists, owner: boundaryOwner(owner), { link.exists }) &&
+               observeCallback(.callbackLinkHittable, owner: boundaryOwner(owner), { link.isHittable }) { return link }
         }
         return nil
     }
@@ -754,10 +789,14 @@ final class PortalColdTests: XCTestCase {
         if let owner = issuerOwner {
             let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
             let links = owner.links.matching(names)
-            if links.count == 1, links.firstMatch.isHittable { return .element(links.firstMatch) }
+            if observeCallback(.callbackUniqueLink, owner: boundaryOwner(owner), { links.count == 1 }),
+               observeCallback(.callbackLinkHittable, owner: boundaryOwner(owner), { links.firstMatch.isHittable }) { return .element(links.firstMatch) }
         }
-        return renderedAction(labels: ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"],
-                              landmarks: ["Smart Farmer"], onPasswordSheet: checkPasswordSheet ? onPasswordSheet : nil)
+        callbackBoundary(.callbackRender, .begin)
+        let action = renderedAction(labels: ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"],
+                                    landmarks: ["Smart Farmer"], onPasswordSheet: checkPasswordSheet ? onPasswordSheet : nil)
+        callbackBoundary(.callbackRender, .returned)
+        return action
     }
 
     @MainActor private func returnToFarmer(issuerOwner: XCUIApplication? = nil, afterCancellation: Bool = false) throws {
