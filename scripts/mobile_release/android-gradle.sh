@@ -43,6 +43,10 @@ gradle.beforeSettings { settings ->
             includeVersion('org.gradle.toolchains', 'foojay-resolver', '1.0.0')
         }
     }
+    // Adding the pinned repository removes Gradle's implicit root plugin portal.
+    if (settings.gradle.parent == null) {
+        settings.pluginManagement.repositories.gradlePluginPortal()
+    }
 }
 GRADLE
 
