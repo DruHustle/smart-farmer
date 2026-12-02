@@ -18,8 +18,8 @@ PATTERNS = {
     "runner-exit": r"early unexpected exit|test runner exited|test runner.{0,80}crashed",
 }
 CONTROL_FACT = re.compile(
-    r"^FARMER_XCUI_CONTROL (startup|cancel) (farmer|safari|authSheet) "
-    r"(signIn|configRetry|introduction|developerMenu|localChooser|savedBundle|cancelButton|cancelLink) "
+    r"^FARMER_XCUI_CONTROL (startup|retry|cancel|forum) (farmer|safari|authSheet) "
+    r"(signIn|configRetry|introduction|developerMenu|localChooser|savedBundle|cancelButton|cancelLink|discussion|forumComposer|forumScroll) "
     r"(absent|present|enabled|disabled|visible-frame|not-visible-frame|hittable-query|hittable|not-hittable)$",
     re.MULTILINE,
 )
@@ -36,7 +36,7 @@ TIMING_MARKER = re.compile(r"FARMER_XCUI_TIMING ([A-Za-z]+) (0|[1-9][0-9]{0,6})"
 CHECKPOINT_MARKER = re.compile(r"FARMER_XCUI_CHECKPOINT ([A-Za-z]+)")
 BOUNDARY_MARKER = re.compile(
     r"FARMER_XCUI_BOUNDARY (" + "|".join(sorted(TIMED_CHECKPOINTS)) + r") "
-    r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|"
+    r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|configRetryTap|"
     r"keyboardDoneOwners|keyboardDoneLookup|keyboardDoneTap|keyboardPresent|keyboardAbsentOwners|keyboardAbsent|"
     r"invitationVisible|unjoinedWorkspace|unjoinedForum|membershipSyncReady|membershipSync|"
     r"invitationEntry|invitationReadback|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "

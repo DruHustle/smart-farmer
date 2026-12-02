@@ -195,9 +195,9 @@ def recognize_frame(frame, email, purpose="controls"):
     form = {"Email address", "Password", "Cancel sign-in", "Remember this browser"} <= labels
     if "systemConsentTitle" in labels and {"Cancel", "Continue"} <= labels:
         return screen
-    # Only the cold readiness observation can finish on this visible form.
-    # Later input/readback, cancellation and callback observations still need
-    # their original segmentation passes and their own visible action guards.
+    # Only pre-input cold readiness (including the initial Cancel reveal) can
+    # finish on this visible form. Later input/readback, post-reveal Cancel and
+    # callback observations retain both passes and their visible action guards.
     if purpose == "cold-form" and screen["coldFormReady"]:
         return screen
     # The cold issuer has blank email/password fields. Requiring the fixture

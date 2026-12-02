@@ -29,6 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
+import { createDeviceNetworkEvidence, deviceNetworkStage } from "./device-fixture/network-evidence.mjs";
 
 const scripts = dirname(fileURLToPath(import.meta.url)),
   farmer = resolve(scripts, "..");
@@ -219,8 +220,10 @@ async function publicApi(path, data, bearer) {
 const page =
   '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onesa account</title><link rel="stylesheet" href="/portal.css"><div id="root"></div><script src="/portal.js" defer></script></html>';
 async function listen(origin, isPortal) {
+  const networkEvidence = createDeviceNetworkEvidence(isPortal ? 'portal' : 'farmer');
   const handleRequest = (request, response) => {
     const path = new URL(request.url, origin).pathname;
+    networkEvidence.request(deviceNetworkStage(request.method, path, isPortal), response);
     // Record only the known surface and server receipt time. Query strings,
     // state, codes, cookies, and form inputs stay off this evidence channel.
     if (request.method === "GET") {
@@ -314,6 +317,7 @@ async function listen(origin, isPortal) {
   const addresses = origin.hostname === "localhost" ? ["127.0.0.1", "::1"] : [origin.hostname];
   for (const host of addresses) {
     const server = https.createServer(tls, handleRequest);
+    server.on('tlsClientError', error => networkEvidence.tls(error));
     servers.push(server);
     server.listen({ port: Number(origin.port), host });
     await once(server, "listening");

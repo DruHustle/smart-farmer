@@ -27,10 +27,10 @@ final class PortalColdTests: XCTestCase {
         print("FARMER_XCUI_TIMING \(value.rawValue) \(elapsedMilliseconds)")
     }
 
-    private enum ControlPhase: String { case startup, cancel }
+    private enum ControlPhase: String { case startup, retry, cancel, forum }
     private enum ControlOwner: String { case farmer, safari, authSheet }
-    private enum PreInputControl: String {
-        case signIn, configRetry, cancelButton, cancelLink
+    private enum FixtureControl: String {
+        case signIn, configRetry, cancelButton, cancelLink, discussion, forumComposer, forumScroll
     }
     private enum ControlFact: String {
         case absent, present, enabled, disabled, hittable
@@ -62,7 +62,7 @@ final class PortalColdTests: XCTestCase {
     private var recordedControls = Set<String>()
 
     private enum BoundaryOperation: String {
-        case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup
+        case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup, configRetryTap
         case keyboardDoneOwners, keyboardDoneLookup, keyboardDoneTap, keyboardPresent, keyboardAbsentOwners, keyboardAbsent
         case invitationVisible, unjoinedWorkspace, unjoinedForum, membershipSyncReady, membershipSync
         case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
@@ -96,7 +96,7 @@ final class PortalColdTests: XCTestCase {
     }
 
     @discardableResult private func controlFact(_ phase: ControlPhase, _ owner: ControlOwner,
-                                                _ control: PreInputControl, _ fact: ControlFact) -> Bool {
+                                                _ control: FixtureControl, _ fact: ControlFact) -> Bool {
         let value = [phase.rawValue, owner.rawValue, control.rawValue, fact.rawValue].joined(separator: " ")
         guard recordedControls.count < 64, recordedControls.insert(value).inserted else { return false }
         print("FARMER_XCUI_CONTROL " + value)
@@ -104,7 +104,7 @@ final class PortalColdTests: XCTestCase {
     }
 
     @MainActor private func controlReady(_ element: XCUIElement, phase: ControlPhase,
-                                        owner: ControlOwner, control: PreInputControl) -> Bool {
+                                        owner: ControlOwner, control: FixtureControl) -> Bool {
         guard element.exists else {
             controlFact(phase, owner, control, .absent)
             return false
@@ -159,7 +159,8 @@ final class PortalColdTests: XCTestCase {
         let start = app.descendants(matching: .any)["auth-onesa"].firstMatch
         let retry = app.descendants(matching: .any)["auth-onesa-retry"].firstMatch
         let signInReady: () -> Bool = {
-            self.controlReady(start, phase: .startup, owner: .farmer, control: .signIn) && start.isEnabled
+            self.controlReady(start, phase: self.currentCheckpoint == .configRetry ? .retry : .startup,
+                              owner: .farmer, control: .signIn) && start.isEnabled
         }
         let retryReady: () -> Bool = {
             self.controlReady(retry, phase: .startup, owner: .farmer, control: .configRetry) && retry.isEnabled
@@ -170,13 +171,16 @@ final class PortalColdTests: XCTestCase {
         XCTAssertTrue(firstResult, "Farmer resolves public sign-in configuration or offers Retry")
         if firstResult && !signInReady() && retryReady() {
             checkpoint(.configRetry)
+            boundary(.configRetryTap, .begin, owner: .farmer)
             retry.tap()
+            boundary(.configRetryTap, .returned, owner: .farmer)
         }
         // A user-triggered retry starts a new discovery request. Give it its
         // own bounded wait and require the actual sign-in control before authorization.
         let ready = firstResult && waitFor({
             self.app.state == .runningForeground && signInReady()
         }, seconds: 60)
+        if !ready { _ = controlReady(retry, phase: .retry, owner: .farmer, control: .configRetry) }
         let button = try XCTUnwrap(ready ? start : nil, "Installed release Farmer offers Onesa sign-in")
         XCTAssertEqual(button.label, "Sign in", "English UI survives startup and reauthentication")
         checkpoint(.signInControl)
@@ -523,7 +527,7 @@ final class PortalColdTests: XCTestCase {
     @MainActor private func renderedScreen(purpose: RenderPurpose = .controls) -> RenderedScreen? {
         if purpose == .coldForm {
             guard currentCheckpoint == .consent,
-                  ["member", "admin"].contains(ProcessInfo.processInfo.environment["FARMER_ROLE"] ?? "")
+                  ["cancel", "member", "admin"].contains(ProcessInfo.processInfo.environment["FARMER_ROLE"] ?? "")
             else { return nil }
         }
         guard let session = ProcessInfo.processInfo.environment["FARMER_OCR_SESSION"],
@@ -833,7 +837,7 @@ final class PortalColdTests: XCTestCase {
             let ownerName: ControlOwner = owner === app ? .farmer : owner === safari ? .safari : .authSheet
             let name = "Cancel sign-in"
             let label = NSPredicate(format: "label == %@ OR identifier == %@", name, name)
-            let candidates: [(XCUIElementQuery, PreInputControl)] = [
+            let candidates: [(XCUIElementQuery, FixtureControl)] = [
                 (owner.buttons.matching(label), .cancelButton), (owner.links.matching(label), .cancelLink)
             ]
             for (query, kind) in candidates {
@@ -863,7 +867,11 @@ final class PortalColdTests: XCTestCase {
     @MainActor private func renderedCancel() -> BrowserAction? {
         boundary(.renderedCancelLookup, .begin)
         defer { boundary(.renderedCancelLookup, .returned) }
-        guard let screen = renderedScreen() else { return nil }
+        // Before the sole reveal, the verified blank form is enough to observe
+        // the obstruction. After scrolling, demand a fresh ordinary controls
+        // observation and the actual Cancel action; readiness never cancels.
+        let purpose: RenderPurpose = cancelRevealAttempted ? .controls : .coldForm
+        guard let screen = renderedScreen(purpose: purpose) else { return nil }
         if let action = renderedAction(in: screen, labels: ["Cancel sign-in"],
                                        landmarks: ["Sign in to Onesa", "Remember this browser"]) {
             return action
@@ -902,7 +910,7 @@ final class PortalColdTests: XCTestCase {
         try startOnesaSignIn()
         checkpoint(.consent)
         var cancel: BrowserAction?
-        let visible = awaitBrowser {
+        let visible = awaitBrowser(purpose: .coldForm) {
             cancel = self.portalCancel() ?? self.renderedCancel()
             return cancel != nil
         }
@@ -1074,10 +1082,15 @@ final class PortalColdTests: XCTestCase {
         let title = try XCTUnwrap(ProcessInfo.processInfo.environment["FARMER_DISCUSSION"])
         let discussion = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "forum-open-", title)).firstMatch
         let scroll = app.scrollViews.firstMatch
+        _ = controlReady(discussion, phase: .forum, owner: .farmer, control: .discussion)
+        _ = controlReady(scroll, phase: .forum, owner: .farmer, control: .forumScroll)
         for _ in 0..<8 {
             if discussion.exists && discussion.isHittable { break }
             scroll.swipeUp()
         }
+        _ = controlReady(discussion, phase: .forum, owner: .farmer, control: .discussion)
+        _ = controlReady(app.descendants(matching: .any)["forum-new"].firstMatch,
+                         phase: .forum, owner: .farmer, control: .forumComposer)
         XCTAssertTrue(discussion.exists && discussion.isHittable, "Seeded discussion is visible")
     }
 

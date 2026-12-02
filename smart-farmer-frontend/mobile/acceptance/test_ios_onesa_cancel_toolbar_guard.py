@@ -58,6 +58,26 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         ):
             self.assertIn(required, body)
 
+    def test_only_initial_cancel_reveal_uses_cold_form_then_fresh_controls(self):
+        rendered = SOURCE.split("private func renderedCancel()", 1)[1].split("func testCancelPortal()", 1)[0]
+        self.assertIn("cancelRevealAttempted ? .controls : .coldForm", rendered)
+        self.assertIn("renderedScreen(purpose: purpose)", rendered)
+        self.assertIn('labels: ["Cancel sign-in"]', rendered)
+        for required in ("currentCheckpoint == .consent", 'FARMER_ROLE"] == "cancel"',
+                         "!cancelRevealAttempted", "screen.hasLoopbackChrome", "screen.coldFormReady",
+                         "cancelRevealAttempted = true", "return nil"):
+            self.assertIn(required, rendered)
+        request = SOURCE.split("private func renderedScreen(purpose:", 1)[1].split("guard let session", 1)[0]
+        self.assertIn("if purpose == .coldForm", request)
+        self.assertIn("currentCheckpoint == .consent", request)
+        self.assertIn('["cancel", "member", "admin"]', request)
+        cancel = SOURCE.split("func testCancelPortal()", 1)[1].split("func testColdPortal()", 1)[0]
+        self.assertIn("awaitBrowser(purpose: .coldForm)", cancel)
+        callback = SOURCE.split("private func returnToFarmer(", 1)[1].split("private func rememberedSessionActions", 1)[0]
+        self.assertNotIn(".coldForm", callback)
+        active = SOURCE.split("func testActivePortal()", 1)[1].split("func testDismissSystemPasswordSheet()", 1)[0]
+        self.assertNotIn(".coldForm", active)
+
 
 if __name__ == "__main__":
     unittest.main()
