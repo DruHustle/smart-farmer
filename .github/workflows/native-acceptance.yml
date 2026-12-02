@@ -98,7 +98,9 @@ jobs:
           fi
           npx expo prebuild --no-install --platform android
           cd android
-          ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 2>&1 | tee "$RUNNER_TEMP/native-evidence/android-build.log"
+          bash ../../../scripts/mobile_release/android-gradle.sh ./gradlew \
+            assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 \
+            2>&1 | tee "$RUNNER_TEMP/native-evidence/android-build.log"
       - name: Save successful Android compilation before UI journeys
         if: steps.android-binary.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
