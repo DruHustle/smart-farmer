@@ -1,6 +1,7 @@
 """Ensure iOS equipment panel scrolls to the real resource before actuation.
 
-A visibility tolerance does not waive the tap, authorization or confirmation.
+Window visibility alone does not establish that a row is inside its sheet.
+The bounded pre-scroll does not waive the tap, authorization or confirmation.
 This static guard cannot substitute for real native hardware acceptance.
 """
 import unittest
@@ -14,6 +15,15 @@ class EquipmentSheetVisibility(unittest.TestCase):
         marker = 'id: "asset-open-${ASSET_ID}"'
         self.assertEqual(src.count(marker), 2)
         first = src.index(marker)
+        navigation = src[src.index('- tapOn:\n    id: "more-equipment"'):first]
+        self.assertIn("platform: iOS", navigation)
+        self.assertIn('- assertVisible:\n          id: "sheet-close"', navigation)
+        self.assertEqual(navigation.count("- swipe:"), 1)
+        self.assertIn('start: "50%,75%"', navigation)
+        self.assertIn('end: "50%,35%"', navigation)
+        self.assertIn("duration: 600", navigation)
+        self.assertNotIn("repeat:", navigation)
+        self.assertNotIn("optional:", navigation)
         before = src[max(0, first-150):first]
         self.assertIn("centerElement: false", before)
         self.assertIn("visibilityPercentage: 50", before)
