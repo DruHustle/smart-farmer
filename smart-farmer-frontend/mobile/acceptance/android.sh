@@ -5,6 +5,8 @@ EVIDENCE="$RUNNER_TEMP/native-evidence"
 adb reverse tcp:8081 tcp:8081
 adb reverse tcp:3001 tcp:3001
 adb install -r "$NATIVE_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
+# Set the supported Expo preference before any process, session or form input.
+python3 -B "$NATIVE_DIR/acceptance/android-expo-key-commands.py"
 adb shell am start -n eu.onesa.smartfarmer/.MainActivity
 maestro test --format junit --output "$EVIDENCE/android-login.xml" --test-output-dir "$EVIDENCE/android-login" "$NATIVE_DIR/acceptance/login.yaml"
 touch "$NATIVE_OFFLINE_FLAG"

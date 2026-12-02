@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ApiError, audit, type Context } from "../context.js";
 import { verifyPassword } from "../security.js";
+import { lockFarmMembership } from "../integrations/common.js";
 import { finance, currency, money } from "../core.js";
 import {
   authenticateGateway,
@@ -61,6 +62,7 @@ export function registerAssetOperations(app: FastifyInstance, ctx: Context) {
       .strict()
       .parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockFarmMembership(c, a.farmId, a.userId, managers);
       const old = requireRow(
         (
           await c.query(
@@ -177,6 +179,7 @@ export function registerAssetOperations(app: FastifyInstance, ctx: Context) {
       )
         throw new ApiError("feedback_mapping_required");
       return ctx.transaction(async (c) => {
+        await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
         const old = requireRow(
           (
             await c.query(
@@ -247,8 +250,12 @@ export function registerAssetOperations(app: FastifyInstance, ctx: Context) {
   app.post(
     "/v1/farms/:farmId/assets/:assetId/commissioning",
     async (req, reply) => {
-      const a = await authorize(ctx, req, reply, ["owner"]);
-      if (!a) return;
+      const session = await ctx.authenticatedSession(req, reply, true);
+      if (!session) return;
+      const { farmId } = z.object({ farmId: uuid }).parse(req.params);
+      if (!(await ctx.member(farmId, session.userId, ["owner"])))
+        throw new ApiError("not_found", 404);
+      const a = { userId: session.userId, farmId };
       const { assetId } = assetParams.parse(req.params);
       const b = z
         .object({
@@ -267,19 +274,22 @@ export function registerAssetOperations(app: FastifyInstance, ctx: Context) {
             .strict(),
           evidence: z.string().trim().min(20).max(5000),
           confirmed: z.literal(true),
-          password: z.string().min(1).max(1024),
+          password: z.string().min(1).max(1024).optional(),
         })
         .strict()
         .parse(req.body);
-      const user = (
-        await ctx.db.query("SELECT password_hash FROM users WHERE id=$1", [
-          a.userId,
-        ])
-      ).rows[0];
-      if (!(await verifyPassword(b.password, user.password_hash)))
-        throw new ApiError("reauthentication_required", 403);
+      if (session.commissioningReauthentication === "password") {
+        const user = (
+          await ctx.db.query("SELECT password_hash FROM users WHERE id=$1", [
+            a.userId,
+          ])
+        ).rows[0];
+        if (!b.password || !(await verifyPassword(b.password, user.password_hash)))
+          throw new ApiError("reauthentication_required", 403);
+      }
       const fingerprint = hash({ ...b, password: undefined });
       return ctx.transaction(async (c) => {
+        await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
         await operationLock(c, "commission:" + b.id);
         const prior = (
           await c.query("SELECT * FROM asset_commissioning WHERE id=$1", [b.id])

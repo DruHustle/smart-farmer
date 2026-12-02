@@ -1,5 +1,6 @@
 import type { Language } from './types';
 import { completionText } from './completion-i18n';
+import { coreEnglish } from './english';
 
 const sn = {
   forum: 'Dare', forum_already_reported: 'Watotumira chichemo chemashoko aya.', forum_content_removed: 'Mashoko aya akabviswa. Vandudza dare.',
@@ -11,13 +12,13 @@ const sn = {
   deleteAccount: 'Kumbira kudzima akaundi', deletionDetail: 'Kumbira kudzima akaundi yako yeSmart Farmer nemashoko ako. Chikumbiro ichi ndecheSmart Farmer chete.', deletionConfirm: 'Tumira chikumbiro', deletionPending: 'Chikumbiro chako chagamuchirwa. Chakamirira kuongororwa.', deletionReview: 'Chikumbiro chako chiri kuongororwa.', withdrawDeletion: 'Bvisa chikumbiro', request_in_review: 'Chikumbiro chava kuongororwa.',
   invitationHint: 'Kumbira muridzi kana mutariri wepurazi kuti akupe kodhi yekukokwa.',
   requestOnesaAdmin: 'Kumbira mvumo yemutungamiriri',
-  createOnesaAccount: 'Gadzira akaundi yeOnesa', onesaAccount: 'Akaundi yeOnesa', onesaSignIn: 'Pinda neOnesa', signIn: 'Pinda', register: 'Gadzira purazi', join: 'Gamuchira kukokwa', recover: 'Dzorera kupinda',
+  createOnesaAccount: 'Gadzira akaundi', onesaAccount: 'Akaundi', onesaSignIn: 'Pinda', signIn: 'Pinda', register: 'Gadzira purazi', join: 'Gamuchira kukokwa', recover: 'Dzorera kupinda',
   username: 'Zita rekupinda', password: 'Pasiwedhi', passwordHint: 'Mavara 12 kana kupfuura', farmName: 'Zita repurazi',
   invitationCode: 'Kodhi yekukokwa', recoveryCode: 'Kodhi yekudzorera kupinda', submit: 'Enderera',
   save: 'Chengeta', cancel: 'Kanzura', close: 'Vhara', hideKeyboard: 'Viga kiibhodhi', back: 'Dzokera', refresh: 'Vandudza',
-  logout: 'Buda / chinja mushandisi', lock: 'Kiya', unlock: 'Vhura', locked: 'Zvinyorwa zvakakiyiwa',
-  unlockHint: 'Shandisa kiyi yemudziyo kuti uone zvinyorwa zvako zvawakachengeta.',
-  deviceLock: 'Isa kiyi kana zvigunwe pamudziyo kuti uvhure zvinyorwa usina indaneti. Unogonawo kupinda zvakare paindaneti.',
+  logout: 'Buda / chinja mushandisi', lock: 'Kiya', unlock: 'Vhura zvinyorwa zvepurazi zvakachengetwa', locked: 'Zvinyorwa zvepurazi zvakachengetwa',
+  unlockHint: 'Unogona kuvhura zvinyorwa zvakachengetwa pamudziyo uno pasina indaneti.',
+  deviceLock: 'Isa kiyi pamudziyo kuti uvhure zvinyorwa zvakachengetwa, kana kupinda zvakare paindaneti.',
   reauthenticate: 'Pinda zvakare paindaneti', sessionExpired: 'Nguva yako yekupinda yapera. Zvinyorwa zvisati zvatumirwa zvakachengetwa. Pinda zvakare.',
   switchAccountHint: 'Zvinyorwa zvisati zvatumirwa zvinoramba zvakakiyiwa muakaundi ino. Pinda neakaundi imwe chete kuti uzvitumire.',
   online: 'Indaneti iripo', offline: 'Pasina indaneti', checking: 'Kutarisa kubatana', loading: 'Kumirira…',
@@ -27,8 +28,9 @@ const sn = {
   noPending: 'Hapana chakamirira kutumirwa.', retry: 'Edzazve', attempts: 'Kuedza', savedLocally: 'Zvachengetwa pamudziyo. Zvichatumirwa kana wabatanidza.',
   empty: 'Hapana zvinyorwa parizvino.', unknown: 'Hazvizivikanwi', choose: 'Sarudza', currentUser: 'Akapinda',
   owner: 'Muridzi', manager: 'Mutariri', worker: 'Mushandi', adviser: 'Chipangamazano', veterinarian: 'Chiremba wemhuka',
+  viewer: 'Muoni', viewerAccess: 'Unogona kuona pfupiso yepurazi chete. Chikamu chimwe nechimwe chinoratidza zvinyorwa zvinosvika 50.',
   tasks: 'Mabasa', task: 'Basa', taskTitle: 'Zita rebasa', instructions: 'Mirayiridzo', assignee: 'Anopiwa basa',
-  unassigned: 'Harina kupiwa munhu', due: 'Nguva yakatarwa', newTask: 'Wedzera basa', start: 'Tanga', complete: 'Pedza',
+  unassigned: 'Harina kupiwa munhu', due: 'Nguva yakatarwa', taskOverdue: 'Nguva yebasa yapfuura', forecastLocationUnknown: 'Nzvimbo yefungidziro iyi haina kusimbiswa kupurazi rako. Tarisa nzvimbo yepurazi wozovandudza.', forecastUnavailable: 'Hapana fungidziro yemamiriro ekunze yeawa imwe neimwe yepurazi iri parizvino.', newTask: 'Wedzera basa', start: 'Tanga', complete: 'Pedza',
   planned: 'Rakarongwa', started: 'Ratangwa', completed: 'Rapera', cancelled: 'Rakanzurwa', evidence: 'Zvakaitwa / humbowo',
   reason: 'Chikonzero', taskPending: 'Shanduko yebasa yakamirira kuenderaniswa.', required: 'Zadza mashoko anodiwa.',
   projects: 'Zvirongwa', project: 'Chirongwa', newProject: 'Wedzera chirongwa', projectName: 'Zita rechirongwa',
@@ -105,13 +107,13 @@ const nd: Record<keyof typeof sn, string> = {
   deleteAccount: 'Cela ukusula i-akhawunti', deletionDetail: 'Cela ukusula i-akhawunti yakho ye-Smart Farmer lolwazi lwakho. Isicelo lesi ngese-Smart Farmer kuphela.', deletionConfirm: 'Thumela isicelo', deletionPending: 'Isicelo sakho samukelwe. Silindele ukuhlolwa.', deletionReview: 'Isicelo sakho siyahlolwa.', withdrawDeletion: 'Hoxisa isicelo', request_in_review: 'Isicelo sakho sesihlolwa.',
   invitationHint: 'Cela umnikazi kumbe umphathi wepulazi akunike ikhodi yesimemo.',
   requestOnesaAdmin: 'Cela ukufinyelela njengomphathi',
-  createOnesaAccount: 'Vula i-akhawunti ye-Onesa', onesaAccount: 'I-akhawunti ye-Onesa', onesaSignIn: 'Ngena nge-Onesa', signIn: 'Ngena', register: 'Dala ipulazi', join: 'Yamukela isimemo', recover: 'Buyisela ukungena',
+  createOnesaAccount: 'Vula i-akhawunti', onesaAccount: 'I-akhawunti', onesaSignIn: 'Ngena', signIn: 'Ngena', register: 'Dala ipulazi', join: 'Yamukela isimemo', recover: 'Buyisela ukungena',
   username: 'Ibizo lokungena', password: 'Igama lokudlula', passwordHint: 'Izinhlamvu ezingu-12 kumbe ngaphezulu', farmName: 'Ibizo lepulazi',
   invitationCode: 'Ikhodi yesimemo', recoveryCode: 'Ikhodi yokubuyisela ukungena', submit: 'Qhubeka',
   save: 'Gcina', cancel: 'Khansela', close: 'Vala', hideKeyboard: 'Fihla ikhibhodi', back: 'Buyela', refresh: 'Vuselela',
-  logout: 'Phuma / tshintsha umsebenzisi', lock: 'Khiya', unlock: 'Vula', locked: 'Imibhalo ikhiyiwe',
-  unlockHint: 'Sebenzisa isikhiya socingo ukuze ubone imibhalo yakho oyigcinileyo.',
-  deviceLock: 'Faka isikhiya kumbe izigxivizo zeminwe ocingweni ukuze uvule imibhalo ungela-inthanethi. Ungangena futhi nge-inthanethi.',
+  logout: 'Phuma / tshintsha umsebenzisi', lock: 'Khiya', unlock: 'Vula amarekhodi epulazi agciniweyo', locked: 'Amarekhodi epulazi agciniweyo',
+  unlockHint: 'Ungavula amarekhodi agcinwe kule idivayisi ungela-inthanethi.',
+  deviceLock: 'Faka isikhiya efonini ukuze uvule amarekhodi agciniweyo, kumbe ungene futhi nge-inthanethi.',
   reauthenticate: 'Ngena futhi nge-inthanethi', sessionExpired: 'Isikhathi sakho sokungena siphelile. Imibhalo engakathunyelwa igciniwe. Ngena futhi.',
   switchAccountHint: 'Imibhalo engakathunyelwa ihlala ikhiyiwe kule akhawunti. Ngena nge-akhawunti efanayo ukuze uyithumele.',
   online: 'I-inthanethi ikhona', offline: 'Akula-inthanethi', checking: 'Kukhangelwa ukuxhumana', loading: 'Kulindile…',
@@ -121,8 +123,9 @@ const nd: Record<keyof typeof sn, string> = {
   noPending: 'Akulalutho olulindele ukuthunyelwa.', retry: 'Zama futhi', attempts: 'Imizamo', savedLocally: 'Kugciniwe ocingweni. Kuzathunyelwa lapho usuxhumene.',
   empty: 'Akulamibhalo okwamanje.', unknown: 'Akwaziwa', choose: 'Khetha', currentUser: 'Ongenileyo',
   owner: 'Umnikazi', manager: 'Umphathi', worker: 'Isisebenzi', adviser: 'Umeluleki', veterinarian: 'Udokotela wezifuyo',
+  viewer: 'Umbukeli', viewerAccess: 'Ungabona isifinyezo sepulazi kuphela. Ingxenye ngayinye itshengisa imibhalo efika ku-50.',
   tasks: 'Imisebenzi', task: 'Umsebenzi', taskTitle: 'Ibizo lomsebenzi', instructions: 'Iziqondiso', assignee: 'Onikwe umsebenzi',
-  unassigned: 'Awukanikwa muntu', due: 'Isikhathi esibekiweyo', newTask: 'Engeza umsebenzi', start: 'Qalisa', complete: 'Qeda',
+  unassigned: 'Awukanikwa muntu', due: 'Isikhathi esibekiweyo', taskOverdue: 'Isikhathi somsebenzi sesidlulile', forecastLocationUnknown: 'Indawo yesibikezelo lesi kayikaqinisekiswa epulazini lakho. Hlola indawo yepulazi ubusuvuselela.', forecastUnavailable: 'Okwamanje akulasibikezelo sezulu sehora ngalinye sepulazi leli.', newTask: 'Engeza umsebenzi', start: 'Qalisa', complete: 'Qeda',
   planned: 'Uhleliwe', started: 'Usuqalisiwe', completed: 'Usuphelile', cancelled: 'Ukhanseliwe', evidence: 'Okwenziweyo / ubufakazi',
   reason: 'Isizatho', taskPending: 'Ukutshintsha komsebenzi kulindele ukuhlanganiswa.', required: 'Gcwalisa ulwazi oludingekayo.',
   projects: 'Izinhlelo', project: 'Uhlelo', newProject: 'Engeza uhlelo', projectName: 'Ibizo lohlelo',
@@ -189,8 +192,9 @@ const nd: Record<keyof typeof sn, string> = {
   rate_limited: 'Linda kancane uphinde uzame.', request_failed: 'Kwehlulekile. Khangela okufakileyo kumbe ukuxhumana.',
 };
 
-export const catalogues = { sn, nd };
 export type TextKey = keyof typeof sn;
+const en: Record<TextKey, string> = coreEnglish;
+export const catalogues = { en, sn, nd };
 export function textFor(language: Language) { return catalogues[language]; }
 export function label(language: Language, value: string): string {
   const aliases: Record<string, string> = { planting_date: 'plantingDate', area_ha: 'area', as_of_date: 'asOfDate', current_count: 'currentCount', projectId: 'project', assigneeId: 'assignee', taskId: 'task', damId: 'dam', sireId: 'sire', observedAt: 'when', animalId: 'animal', costAllocations: 'allocations', animal: 'animals', unitCost: 'unitCost' };

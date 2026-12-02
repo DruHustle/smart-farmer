@@ -86,6 +86,27 @@ static int refuse(const char *reason) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 4 && !strcmp(argv[1], "app-identity")) {
+    uint64_t raw_pid;
+    struct proc_bsdinfo before, after;
+    char executable[PROC_PIDPATHINFO_MAXSIZE];
+    if (!decimal(argv[2], &raw_pid) || raw_pid <= 1 || raw_pid > INT_MAX
+      || argv[3][0] != '/' || strlen(argv[3]) >= sizeof(executable)) return refuse("invalid_input");
+    const pid_t pid = (pid_t)raw_pid;
+    if (!process_identity(pid, &before)) return refuse("process_unavailable");
+    memset(executable, 0, sizeof(executable));
+    const int length = proc_pidpath(pid, executable, sizeof(executable));
+    if (length <= 0 || length >= (int)sizeof(executable)
+      || !memchr(executable, '\0', sizeof(executable))) return refuse("process_unavailable");
+    if (strcmp(executable, argv[3]) || !process_identity(pid, &after)
+      || before.pbi_start_tvsec != after.pbi_start_tvsec
+      || before.pbi_start_tvusec != after.pbi_start_tvusec) return refuse("identity_mismatch");
+    // No executable path, process arguments, addresses or environment in output.
+    printf("{\"reason\":\"ready\",\"pid\":\"%" PRIu64 "\",\"uid\":\"%" PRIu64 "\","
+      "\"startSeconds\":\"%" PRIu64 "\",\"startMicros\":\"%" PRIu64 "\"}\n",
+      raw_pid, (uint64_t)before.pbi_uid, before.pbi_start_tvsec, before.pbi_start_tvusec);
+    return 0;
+  }
   if (argc != 7 || (strcmp(argv[1], "once") && strcmp(argv[1], "observe"))) return refuse("invalid_input");
   uint64_t values[5];
   for (size_t i = 0; i < 5; i++) if (!decimal(argv[i + 2], &values[i])) return refuse("invalid_input");

@@ -1,6 +1,20 @@
 appId: eu.onesa.smartfarmer
 ---
 - runFlow: open-fixture-app.yaml
+# A clean installation starts in English. Keep the existing complete Shona
+# farm journey by making its language choice explicitly before any credentials.
+- assertVisible:
+    id: auth-language
+    text: '^English$'
+- assertVisible: '^Farm with insight[.] Move with confidence[.]$'
+- takeScreenshot: farmer-guide-welcome
+- tapOn:
+    id: auth-language
+- tapOn:
+    id: auth-language-option-sn
+- assertVisible:
+    id: auth-language
+    text: '^Shona$'
 - runFlow: credentials.yaml
 # The OS can cover the authenticated navigation immediately after sign-in.
 - runFlow: dismiss-password-save.yaml

@@ -15,6 +15,52 @@ import { join } from "node:path";
 import pg from "pg";
 import { buildApp } from "../src/app.ts";
 import { copyIntoEmptyMediaDirectory } from "../scripts/backup-media.mjs";
+import { postgresClientEnvironment } from "../scripts/backup-client-env.mjs";
+
+test("backup and restore clients use URL certificates without changing TLS verification or inherited fallback", () => {
+  const inherited = {
+    PGSSLMODE: "verify-full",
+    PGSSLROOTCERT: "/inherited/ca.pem",
+    PGSSLCERT: "/inherited/client.pem",
+    PGSSLKEY: "/inherited/client.key",
+    PATH: "/client/bin",
+  };
+  const before = { ...inherited };
+  for (const database of ["smart_farmer_backup_test", "smart_farmer_restore_test"]) {
+    const connection = new URL(`postgresql://fixture:synthetic@localhost:5433/${database}`);
+    connection.searchParams.set("sslmode", "verify-full");
+    connection.searchParams.set("sslrootcert", "/private/backup CA.pem");
+    connection.searchParams.set("sslcert", "/private/client#certificate.pem");
+    connection.searchParams.set("sslkey", "/private/client key.pem");
+    const env = postgresClientEnvironment(connection.href, inherited);
+    assert.equal(env.PGDATABASE, database);
+    assert.equal(env.PGSSLMODE, "verify-full");
+    assert.equal(env.PGSSLROOTCERT, "/private/backup CA.pem");
+    assert.equal(env.PGSSLCERT, "/private/client#certificate.pem");
+    assert.equal(env.PGSSLKEY, "/private/client key.pem");
+    assert.equal(env.PATH, inherited.PATH);
+
+    connection.searchParams.delete("sslcert");
+    connection.searchParams.delete("sslkey");
+    const fallback = postgresClientEnvironment(connection.href, inherited);
+    assert.equal(fallback.PGSSLCERT, inherited.PGSSLCERT);
+    assert.equal(fallback.PGSSLKEY, inherited.PGSSLKEY);
+    assert.equal(fallback.PGSSLROOTCERT, "/private/backup CA.pem");
+  }
+  assert.deepEqual(inherited, before);
+  assert.deepEqual(postgresClientEnvironment(undefined, inherited), inherited);
+});
+
+test("backup client URL parsing forwards only the accepted TLS parameters", () => {
+  const connection = "postgresql://fixture:synthetic@localhost/smart_farmer_backup_test"
+    + "?sslmode=verify-full&PGSSLMODE=disable&rejectUnauthorized=false&sslpassword=synthetic";
+  const env = postgresClientEnvironment(connection, {});
+  assert.equal(env.PGSSLMODE, "verify-full");
+  assert.equal(Object.hasOwn(env, "rejectUnauthorized"), false);
+  assert.equal(Object.hasOwn(env, "sslpassword"), false);
+  assert.equal(Object.hasOwn(env, "PGSSLPASSWORD"), false);
+  assert.throws(() => postgresClientEnvironment("https://localhost/test", {}), /PostgreSQL URL required/);
+});
 
 test("restore media copy accepts missing or empty directories and refuses existing content", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "smart-farmer-media-copy-"));

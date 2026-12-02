@@ -1,5 +1,9 @@
+import copy
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
+import os
 import struct
 import subprocess
 import tempfile
@@ -27,6 +31,30 @@ def tsv(lines):
 
 def screen(lines, email=""):
     return controls.recognize_controls(tsv(lines), 400, 850, email)
+
+
+# Public words and pixel boxes from the retained empty pre-input form. No
+# screenshot, field value, credential or private observation ID is included.
+SAFE_COLD_FORM_TSV = """level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext
+5\t1\t1\t1\t1\t2\t498\t304\t212\t39\t96.318497\tlocalhost
+5\t1\t1\t1\t3\t1\t154\t780\t140\t75\t96.255341\tSign
+5\t1\t1\t1\t3\t2\t313\t780\t61\t57\t96.046021\tin
+5\t1\t1\t1\t3\t3\t392\t785\t62\t53\t93.073540\tto
+5\t1\t1\t1\t3\t4\t473\t781\t204\t57\t92.244057\tOnesa
+5\t1\t4\t1\t1\t1\t409\t1249\t99\t32\t96.108871\tEmail
+5\t1\t4\t1\t1\t2\t525\t1249\t69\t32\t96.396759\tand
+5\t1\t4\t1\t1\t3\t612\t1249\t184\t40\t96.396759\tpassword
+5\t1\t6\t1\t1\t1\t151\t1593\t101\t30\t96.135612\tEmail
+5\t1\t6\t1\t1\t2\t266\t1593\t125\t31\t96.803596\taddress
+5\t1\t7\t1\t1\t1\t151\t1908\t164\t31\t96.295387\tPassword
+5\t1\t8\t1\t1\t1\t271\t2257\t189\t31\t95.719284\tRemember
+5\t1\t8\t1\t1\t2\t471\t2257\t60\t31\t96.582764\tthis
+5\t1\t8\t1\t1\t3\t543\t2257\t140\t31\t96.534103\tbrowser
+"""
+
+
+def safe_cold_form():
+    return controls.recognize_controls(SAFE_COLD_FORM_TSV, 1206, 2622, "")
 
 
 class SimulatorControls(unittest.TestCase):
@@ -74,6 +102,21 @@ class SimulatorControls(unittest.TestCase):
             with patch.object(controls.subprocess, "run", side_effect=tool):
                 self.assertEqual(controls.recognize_frame(frame, "")["rows"], [])
             self.assertEqual(list(Path(private).iterdir()), [])
+
+    def test_each_ocr_pass_uses_one_worker_without_mutating_parent_environment(self):
+        with tempfile.TemporaryDirectory() as private:
+            frame = Path(private) / "current.png"
+            frame.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(8) + struct.pack(">II", 400, 850))
+            with patch.dict(os.environ, {"OMP_THREAD_LIMIT": "4", "TESSDATA_PREFIX": private}), \
+                    patch.object(controls.subprocess, "run", return_value=subprocess.CompletedProcess(
+                        [], 0, stdout=tsv([]).encode())) as tool:
+                controls.recognize_frame(frame, "")
+                self.assertEqual(os.environ["OMP_THREAD_LIMIT"], "4")
+                self.assertEqual(tool.call_count, 2)
+                for call in tool.call_args_list:
+                    self.assertEqual(call.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
+                    self.assertEqual(call.kwargs["env"]["TESSDATA_PREFIX"], private)
+                    self.assertEqual(call.kwargs["timeout"], 20)
 
     def test_rejects_partial_and_symlink_frames_without_reading_the_target(self):
         with tempfile.TemporaryDirectory() as private:
@@ -158,6 +201,237 @@ class SimulatorControls(unittest.TestCase):
         self.assertNotIn(email, json.dumps(result))
         self.assertNotIn("private-password", json.dumps(result))
         self.assertNotIn("fixtureEmail", json.dumps(screen(text, email.upper())))
+
+    def test_real_public_form_is_ready_without_its_offscreen_cancel(self):
+        result = safe_cold_form()
+        self.assertTrue(result["coldFormReady"])
+        self.assertNotIn("Cancel sign-in", {row["text"] for row in result["rows"]})
+        passwords = [row["box"] for row in result["rows"] if row["text"] == "Password"]
+        self.assertEqual(passwords, [[151 / 1206, 1 - 1939 / 2622, 164 / 1206, 31 / 2622]])
+        method = next(row["box"] for row in result["rows"] if row["text"] == "Email and password")
+        self.assertEqual(method[0], 409 / 1206)
+        self.assertAlmostEqual(method[0] + method[2], 796 / 1206)
+        # Only the new method marker uses its whole phrase. Existing action
+        # targets keep the original first-word box used by native taps.
+        email = next(row["box"] for row in result["rows"] if row["text"] == "Email address")
+        self.assertEqual(email, [151 / 1206, 1 - 1623 / 2622, 101 / 1206, 30 / 2622])
+
+    def test_one_actual_password_needs_no_method_marker(self):
+        result = safe_cold_form()
+        result["rows"] = [row for row in result["rows"] if row["text"] != "Email and password" and
+                          not (row["text"] == "Password" and row["box"][1] > .4)]
+        self.assertTrue(controls.cold_form_ready(result))
+
+    def test_remaining_password_ambiguity_is_never_hidden_by_method_geometry(self):
+        original = safe_cold_form()
+        cases = {}
+        missing = copy.deepcopy(original)
+        missing["rows"] = [row for row in missing["rows"] if row["text"] != "Email and password"]
+        missing["rows"].append({"text": "Password", "box": [612 / 1206, 1 - 1289 / 2622, 184 / 1206, 40 / 2622]})
+        cases["unmarked extra"] = missing
+        for label in ("Email and password", "Password"):
+            duplicate = copy.deepcopy(original)
+            row = next(row for row in duplicate["rows"] if row["text"] == label)
+            duplicate["rows"].append(copy.deepcopy(row))
+            cases["duplicate " + label] = duplicate
+        misplaced = copy.deepcopy(original)
+        next(row for row in misplaced["rows"] if row["text"] == "Email and password")["box"][1] = .2
+        cases["method below email"] = misplaced
+        for x in (612 / 1206, .8):
+            unrelated = copy.deepcopy(original)
+            unrelated["rows"].append({"text": "Password", "box": [x, 1 - 1289 / 2622, 184 / 1206, 40 / 2622]})
+            cases["unknown extra at " + str(x)] = unrelated
+        method_only = copy.deepcopy(original)
+        method_only["rows"] = [row for row in method_only["rows"] if row["text"] != "Password" or row["box"][1] > .4]
+        cases["no actual password field"] = method_only
+        duplicate_field = copy.deepcopy(original)
+        field = next(row for row in duplicate_field["rows"] if row["text"] == "Password" and row["box"][1] < .4)
+        duplicate_field["rows"].append(copy.deepcopy(field))
+        cases["two field passwords"] = duplicate_field
+        wrapped = SAFE_COLD_FORM_TSV.replace("5\t1\t4\t1\t1\t3\t612", "5\t1\t4\t1\t2\t3\t612")
+        cases["method phrase crosses lines"] = controls.recognize_controls(wrapped, 1206, 2622, "")
+        middle_line = SAFE_COLD_FORM_TSV.replace("5\t1\t4\t1\t1\t2\t525", "5\t1\t4\t1\t2\t2\t525")
+        cases["middle method token crosses lines"] = controls.recognize_controls(middle_line, 1206, 2622, "")
+        for name, result in cases.items():
+            with self.subTest(name=name):
+                self.assertFalse(controls.cold_form_ready(result))
+
+    def test_only_the_unique_methods_original_password_token_is_classified(self):
+        duplicate_method = """5\t1\t9\t1\t1\t1\t409\t1249\t99\t32\t95\tEmail
+5\t1\t9\t1\t1\t2\t525\t1249\t69\t32\t95\tand
+5\t1\t9\t1\t1\t3\t612\t1249\t184\t40\t95\tpassword
+"""
+        cases = {
+            "malformed phrase": SAFE_COLD_FORM_TSV.replace("96.396759\tand", "96.396759\tor"),
+            "duplicate phrase": SAFE_COLD_FORM_TSV + duplicate_method,
+            "different paragraph": SAFE_COLD_FORM_TSV.replace("5\t1\t4\t1\t1\t3\t612", "5\t1\t4\t2\t1\t3\t612"),
+            "different line": SAFE_COLD_FORM_TSV.replace("5\t1\t4\t1\t1\t3\t612", "5\t1\t4\t1\t2\t3\t612"),
+            "middle token different line": SAFE_COLD_FORM_TSV.replace("5\t1\t4\t1\t1\t2\t525", "5\t1\t4\t1\t2\t2\t525"),
+            "field geometry with a reused line number": SAFE_COLD_FORM_TSV.replace("612\t1249\t184\t40", "612\t1908\t184\t40"),
+            "method words out of horizontal order": SAFE_COLD_FORM_TSV.replace("612\t1249\t184\t40", "100\t1249\t184\t40"),
+            "other token same paragraph and box": SAFE_COLD_FORM_TSV + "5\t1\t4\t1\t1\t4\t612\t1249\t184\t40\t95\tPassword\n",
+            "other token other paragraph same box": SAFE_COLD_FORM_TSV + "5\t1\t9\t1\t1\t1\t612\t1249\t184\t40\t95\tPassword\n",
+        }
+        actual_field = [151 / 1206, 1 - 1939 / 2622, 164 / 1206, 31 / 2622]
+        for name, source in cases.items():
+            with self.subTest(name=name):
+                result = controls.recognize_controls(source, 1206, 2622, "")
+                passwords = [row["box"] for row in result["rows"] if row["text"] == "Password"]
+                self.assertGreaterEqual(len(passwords), 2)
+                self.assertIn(actual_field, passwords)
+                self.assertFalse(result["coldFormReady"])
+
+    def test_cold_readiness_rejects_missing_duplicate_or_misordered_landmarks(self):
+        for label in ("Sign in to Onesa", "Email address", "Remember this browser"):
+            for change in ("remove", "duplicate"):
+                result = safe_cold_form()
+                row = next(row for row in result["rows"] if row["text"] == label)
+                if change == "remove":
+                    result["rows"].remove(row)
+                else:
+                    result["rows"].append(copy.deepcopy(row))
+                with self.subTest(label=label, change=change):
+                    self.assertFalse(controls.cold_form_ready(result))
+        for label, y in (("Sign in to Onesa", .3), ("Email address", .7),
+                         ("Remember this browser", .6)):
+            result = safe_cold_form()
+            next(row for row in result["rows"] if row["text"] == label)["box"][1] = y
+            with self.subTest(label=label, y=y):
+                self.assertFalse(controls.cold_form_ready(result))
+
+    def test_cold_readiness_rejects_bad_geometry_and_unverified_chrome(self):
+        for box in ([-.1, .4, .1, .1], [.95, .4, .1, .1], [.1, .95, .1, .1],
+                    [.1, .4, 0, .1], [.1, .4, .1, 0], [float("nan"), .4, .1, .1],
+                    [.1, float("inf"), .1, .1], [True, .4, .1, .1], [.1, .4, .1],
+                    "not a box"):
+            result = safe_cold_form()
+            next(row for row in result["rows"] if row["text"] == "Email address")["box"] = box
+            with self.subTest(box=box):
+                self.assertFalse(controls.cold_form_ready(result))
+        for edge in (None, True, -1, 0, 2, float("nan"), float("inf")):
+            result = safe_cold_form()
+            result["titleBottom"] = edge
+            with self.subTest(edge=edge):
+                self.assertFalse(controls.cold_form_ready(result))
+        for host in ("localhost.example", "example.com", "localhost:9999"):
+            result = controls.recognize_controls(SAFE_COLD_FORM_TSV.replace("localhost", host), 1206, 2622, "")
+            self.assertFalse(result["coldFormReady"])
+
+    def test_only_cold_readiness_may_finish_before_sparse_segmentation(self):
+        for purpose, expected_passes in (("cold-form", 1), ("controls", 2)):
+            with self.subTest(purpose=purpose), tempfile.TemporaryDirectory() as private:
+                frame = Path(private) / "current.png"
+                frame.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(8) + struct.pack(">II", 1206, 2622))
+                with patch.object(controls.subprocess, "run", return_value=subprocess.CompletedProcess(
+                        [], 0, stdout=SAFE_COLD_FORM_TSV.encode())) as tool:
+                    result = controls.recognize_frame(frame, "", purpose)
+                self.assertTrue(result["coldFormReady"])
+                self.assertEqual(tool.call_count, expected_passes)
+                self.assertFalse(frame.exists())
+                self.assertEqual(tool.call_args_list[0].args[0][-2:], ["3", "tsv"])
+                if purpose == "controls":
+                    self.assertEqual(tool.call_args_list[1].args[0][-2:], ["11", "tsv"])
+
+    def test_controls_keep_sparse_actions_and_recompute_readiness_after_merge(self):
+        second = SAFE_COLD_FORM_TSV + "5\t1\t9\t1\t1\t1\t150\t2450\t110\t30\t95\tCancel\n" + \
+            "5\t1\t9\t1\t1\t2\t270\t2450\t110\t30\t95\tsign-in\n" + \
+            "5\t1\t10\t1\t1\t1\t151\t2000\t164\t31\t95\tPassword\n"
+        with tempfile.TemporaryDirectory() as private:
+            frame = Path(private) / "current.png"
+            frame.write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(8) + struct.pack(">II", 1206, 2622))
+            with patch.object(controls.subprocess, "run", side_effect=[
+                    subprocess.CompletedProcess([], 0, stdout=SAFE_COLD_FORM_TSV.encode()),
+                    subprocess.CompletedProcess([], 0, stdout=second.encode())]) as tool:
+                result = controls.recognize_frame(frame, "", "controls")
+            self.assertEqual(tool.call_count, 2)
+            self.assertIn("Cancel sign-in", {row["text"] for row in result["rows"]})
+            self.assertFalse(result["coldFormReady"])
+
+    def test_request_purpose_is_finite_and_bound_to_a_canonical_uuid(self):
+        request = "11111111-2222-3333-4444-555555555555"
+        self.assertEqual(controls.parse_request(request), (request, "controls"))
+        self.assertEqual(controls.parse_request("cold-form " + request), (request, "cold-form"))
+        for malformed in (None, "", "-" * 36, " " + request, request + "\n",
+                          "controls " + request, "Cold-form " + request, "cold-form  " + request,
+                          "cold-form\n" + request, "cold-form " + request + " extra",
+                          "cold-form " + request.replace("-", "0", 1)):
+            with self.subTest(request=malformed):
+                self.assertIsNone(controls.parse_request(malformed))
+
+    def test_unknown_purpose_never_reads_a_frame_or_calls_ocr(self):
+        with tempfile.TemporaryDirectory() as private:
+            frame = Path(private) / "current.png"
+            frame.write_bytes(b"not read")
+            with patch.object(controls.subprocess, "run") as tool:
+                with self.assertRaises(ValueError):
+                    controls.recognize_frame(frame, "", "other")
+                tool.assert_not_called()
+            self.assertEqual(frame.read_bytes(), b"not read")
+
+    def test_observer_echoes_purpose_and_does_not_reuse_one_uuid_for_another_purpose(self):
+        request = "11111111-2222-3333-4444-555555555555"
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text("cold-form " + request)
+            def after_response(_seconds):
+                (folder / "request").write_text(request)
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 2, 601]), \
+                    patch.object(controls.time, "sleep", side_effect=after_response), \
+                    patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            recognize.assert_called_once_with(folder / (request + ".png"), "", "cold-form")
+            response = json.loads((folder / "response.json").read_text())
+            self.assertEqual((response["id"], response["purpose"]), (request, "cold-form"))
+            self.assertTrue(response["screen"]["coldFormReady"])
+
+    def test_malformed_request_cannot_start_an_observation(self):
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private)
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text("unknown 11111111-2222-3333-4444-555555555555")
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 601]), \
+                    patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            recognize.assert_not_called()
+            self.assertFalse((folder / "response.json").exists())
+
+    def test_slow_runner_start_does_not_consume_active_observation_window(self):
+        first = "11111111-2222-3333-4444-555555555555"
+        second = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        late = "00000000-2222-3333-4444-555555555555"
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text(first)
+            requests = iter((second, late))
+            def after_response(_seconds):
+                (folder / "request").write_text(next(requests))
+            # First real frame follows 590s of runner installation/launch.
+            # Its next frame must still work after host time 600s, while a
+            # third request cannot renew the single 600s active window.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 590, 601, 1190]), \
+                    patch.object(controls.time, "sleep", side_effect=after_response), \
+                    patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            self.assertEqual(recognize.call_count, 2)
+            self.assertEqual([call.args[0].stem for call in recognize.call_args_list], [first, second])
+            self.assertEqual(json.loads((folder / "response.json").read_text())["id"], second)
+
+    def test_no_request_before_bootstrap_deadline_never_starts_observation(self):
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            with patch.object(controls.time, "monotonic", side_effect=[0, 599, 600]), \
+                    patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            recognize.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -30,10 +30,11 @@ export async function lockFarmMembership(
     "SELECT role FROM memberships WHERE farm_id=$1 AND user_id=$2 FOR SHARE",
     [farmId, userId],
   );
-  if (!membership.rowCount || (roles && !roles.includes(membership.rows[0].role))) {
+  const role = membership.rows[0]?.role;
+  if (!role || (roles ? !roles.includes(role) : role === "viewer")) {
     throw new ApiError("not_found", 404);
   }
-  return membership.rows[0].role as string;
+  return role as string;
 }
 export async function operationLock(client: PoolClient, scope: string) {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [scope]);

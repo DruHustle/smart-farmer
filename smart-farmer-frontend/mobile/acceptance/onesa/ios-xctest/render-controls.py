@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import math
 import os
 import re
 import signal
@@ -14,11 +15,73 @@ from collections import defaultdict
 from pathlib import Path
 
 
-LABELS = ("Sign in to Onesa", "Email address", "Password", "Remember this browser",
+LABELS = ("Sign in to Onesa", "Email address", "Password", "Remember this browser", "Email and password",
           "Authenticator or recovery code", "Continue", "Cancel", "Cancel sign-in",
           "Smart Farmer", "Dzokera muSmart Farmer", "Buyela ku-Smart Farmer",
           "Save Password?", "Save", "Not Now")
 LOCAL_BROWSER_TITLES = {"localhost", "localhost:46501", "127.0.0.1", "127.0.0.1:46502"}
+REQUEST_ID = r"[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}"
+
+
+def parse_request(value):
+    # Ordinary observations keep their UUID-only request. The only additional
+    # purpose is the initial, pre-input cold form; it never changes an action.
+    if not isinstance(value, str):
+        return None
+    if re.fullmatch(REQUEST_ID, value):
+        return value, "controls"
+    match = re.fullmatch(r"cold-form (" + REQUEST_ID + r")", value)
+    return (match[1], "cold-form") if match else None
+
+
+def cold_form_ready(screen):
+    """Recognize the ordered public form, without requiring its offscreen Cancel."""
+    def number(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    edge = screen.get("titleBottom")
+    if screen.get("chrome") is not True or not number(edge) or not 0 < edge <= 1:
+        return False
+    rows = screen.get("rows")
+    if not isinstance(rows, list):
+        return False
+    for row in rows:
+        if not isinstance(row, dict):
+            return False
+        box = row.get("box")
+        if (not isinstance(box, list) or len(box) != 4 or
+                not all(number(value) and 0 <= value <= 1 for value in box) or
+                box[2] <= 0 or box[3] <= 0 or
+                box[0] + box[2] > 1.000001 or box[1] + box[3] > 1.000001):
+            return False
+
+    def matches(label):
+        return [row["box"] for row in rows if row.get("text") == label]
+
+    def unique(label):
+        boxes = matches(label)
+        return boxes[0] if len(boxes) == 1 and boxes[0][1] + boxes[0][3] < edge else None
+
+    title, email, remember = (unique(label) for label in
+                              ("Sign in to Onesa", "Email address", "Remember this browser"))
+    if title is None or email is None or remember is None or title[1] <= email[1] + email[3]:
+        return False
+    passwords = matches("Password")
+    if len(passwords) != 1:
+        return False
+    password = passwords[0]
+    if not (email[1] > password[1] + password[3] and password[1] > remember[1] + remember[3]):
+        return False
+    methods = matches("Email and password")
+    if len(methods) > 1:
+        return False
+    if methods:
+        method = methods[0]
+        # This marker spans only the words of the exact, single-line public
+        # method button. Existing action labels still use their first-word box.
+        if not (title[1] > method[1] + method[3] and method[1] > email[1] + email[3]):
+            return False
+    return True
 
 
 def normalize(text):
@@ -53,23 +116,53 @@ def recognize_controls(tsv, width, height, email):
         if token in LOCAL_BROWSER_TITLES and .25 < (x + w/2)/width < .75 and (y + h/2)/height < .18:
             title_bottom = bounds[1] if title_bottom is None else min(title_bottom, bounds[1])
         paragraphs[(row["block_num"], row["par_num"])].append((token, int(row["line_num"]), bounds))
-    for words in paragraphs.values():
+    recognized = []
+    for paragraph, words in paragraphs.items():
         for i, (_, first_line, bounds) in enumerate(words):
             phrase = ""
-            for word, line, _ in words[i:i+10]:
+            phrase_boxes = []
+            phrase_lines = []
+            for j, (word, line, word_box) in enumerate(words[i:i+10], start=i):
                 if line > first_line + 1:
                     break
                 phrase += word
+                phrase_boxes.append(word_box)
+                phrase_lines.append(line)
                 label = labels.get(phrase)
                 if label:
-                    boxes.append({"text": label, "box": bounds})
+                    box = bounds
+                    if label == "Email and password":
+                        if (any(value != first_line for value in phrase_lines) or
+                                max(part[1] for part in phrase_boxes) >= min(part[1] + part[3] for part in phrase_boxes) or
+                                any(right[0] < left[0] + left[2] for left, right in zip(phrase_boxes, phrase_boxes[1:]))):
+                            continue
+                        left = min(part[0] for part in phrase_boxes)
+                        bottom = min(part[1] for part in phrase_boxes)
+                        right = max(part[0] + part[2] for part in phrase_boxes)
+                        top = max(part[1] + part[3] for part in phrase_boxes)
+                        box = [left, bottom, right - left, top - bottom]
+                    recognized.append((paragraph, i, j, {"text": label, "box": box}))
+    methods = [match for match in recognized if match[3]["text"] == "Email and password"]
+    method = methods[0] if len(methods) == 1 else None
+    for paragraph, start, end, box in recognized:
+        # The method's own word is not the Password input label. Suppress only
+        # its original OCR token span, never another token by position/overlap.
+        # Ambiguous method phrases retain every Password for the caller to reject.
+        if (box["text"] == "Password" and method is not None and paragraph == method[0] and
+                method[1] <= start <= end <= method[2]):
+            continue
+        boxes.append(box)
     # Plain Cancel belongs to Apple's prompt. The issuer has its own Cancel sign-in control.
     if not any(box["text"] == "systemConsentTitle" for box in boxes):
         boxes = [box for box in boxes if box["text"] != "Cancel"]
-    return {"width": width, "height": height, "chrome": title_bottom is not None, "titleBottom": title_bottom, "rows": boxes}
+    screen = {"width": width, "height": height, "chrome": title_bottom is not None, "titleBottom": title_bottom, "rows": boxes}
+    screen["coldFormReady"] = cold_form_ready(screen)
+    return screen
 
 
-def recognize_frame(frame, email):
+def recognize_frame(frame, email, purpose="controls"):
+    if purpose not in ("controls", "cold-form"):
+        raise ValueError("Unknown observation purpose")
     # XCTest atomically writes the PNG before publishing its request ID. Unlink
     # it before starting OCR. Neither full frames nor arbitrary OCR text leave
     # the disposable device and Mac.
@@ -88,7 +181,12 @@ def recognize_frame(frame, email):
     def read(mode):
         result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", mode, "tsv"],
                                 input=image, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                check=True, timeout=20)
+                                check=True, timeout=20,
+                                # OCR shares the runner with CoreSimulator,
+                                # XCTest and both real API fixtures. Tesseract's
+                                # default OpenMP workers can oversubscribe that
+                                # host; keep one worker for this child only.
+                                env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         return recognize_controls(result.stdout.decode("utf-8"), width, height, email)
 
     screen = read("3")
@@ -96,6 +194,11 @@ def recognize_frame(frame, email):
     callback = {"Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"} & labels
     form = {"Email address", "Password", "Cancel sign-in", "Remember this browser"} <= labels
     if "systemConsentTitle" in labels and {"Cancel", "Continue"} <= labels:
+        return screen
+    # Only pre-input cold readiness (including the initial Cancel reveal) can
+    # finish on this visible form. Later input/readback, post-reveal Cancel and
+    # callback observations retain both passes and their visible action guards.
+    if purpose == "cold-form" and screen["coldFormReady"]:
         return screen
     # The cold issuer has blank email/password fields. Requiring the fixture
     # email to already appear made every valid first form pay for a second OCR
@@ -113,6 +216,7 @@ def recognize_frame(frame, email):
         matches = [row for row in sparse["rows"] if row["text"] == label]
         if len(matches) > sum(row["text"] == label for row in screen["rows"]):
             screen["rows"] = [row for row in screen["rows"] if row["text"] != label] + matches
+    screen["coldFormReady"] = cold_form_ready(screen)
     return screen
 
 
@@ -156,7 +260,8 @@ def observe(data_path, session, log_name):
 
     stage("observer-started")
     deadline = time.monotonic() + 600
-    while time.monotonic() < deadline:
+    observing = False
+    while (now := time.monotonic()) < deadline:
         if directory is None or not directory.is_dir():
             directory = request_directory(root, session, Path(log_name))
             if directory is None:
@@ -168,11 +273,21 @@ def observe(data_path, session, log_name):
         except FileNotFoundError:
             time.sleep(.1)
             continue
-        if request != last and re.fullmatch(r"[A-Fa-f0-9-]{36}", request):
-            last = request
+        parsed = parse_request(request)
+        if parsed is not None and parsed[0] != last:
+            if not observing:
+                # xcodebuild starts this observer before its test runner is
+                # installed/launched. Give the actual test its existing 600s
+                # observation window from its first valid frame request, not
+                # from that earlier host startup. Only this first request sets
+                # the deadline; later/duplicate requests cannot extend it.
+                observing = True
+                deadline = now + 600
+            request_id, purpose = parsed
+            last = request_id
             stage("received-request")
             try:
-                screen = recognize_frame(directory / (request + ".png"), os.environ.get("TEST_RUNNER_FARMER_EMAIL", ""))
+                screen = recognize_frame(directory / (request_id + ".png"), os.environ.get("TEST_RUNNER_FARMER_EMAIL", ""), purpose)
                 stage("recognized-frame")
             except subprocess.TimeoutExpired:
                 stage("recognizer-timeout")
@@ -181,7 +296,7 @@ def observe(data_path, session, log_name):
                 stage("frame-unavailable")
                 screen = None
             temp = directory / "response.tmp"
-            temp.write_text(json.dumps({"id": request, "screen": screen}))
+            temp.write_text(json.dumps({"id": request_id, "purpose": purpose, "screen": screen}))
             temp.replace(directory / "response.json")
             stage("answered-request")
         time.sleep(.1)

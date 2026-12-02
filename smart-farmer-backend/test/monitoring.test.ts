@@ -65,8 +65,9 @@ test('MET forecast preserves missing hourly precipitation, converts wind and rej
   assert.throws(()=>normalizeOpenMeteo({hourly:{time:[10,10],temperature_2m:[1,2],relative_humidity_2m:[1,2],precipitation:[1,2],wind_speed_10m:[1,2]}},0,0),/invalid_provider_response/);
 });
 
-test('MET refresh identifies the app, truncates coordinates, caches, revalidates and keeps provider failures visible',async()=>{
+test('MET refresh identifies the app, truncates coordinates, caches, revalidates and keeps provider failures visible',async t=>{
   const f=await fixture();let requests=0,notModified=false,fail=false;let s:Awaited<ReturnType<typeof server>>|undefined;
+  const warnings:unknown[][]=[];t.mock.method(console,'warn',(...args:unknown[])=>{warnings.push(args);});
   try{
     await f.ok('PATCH','/settings',{confirmed:true,weatherEnabled:true,latitude:-17.876543,longitude:31.412345});
     s=await server((req,res)=>{
@@ -75,20 +76,23 @@ test('MET refresh identifies the app, truncates coordinates, caches, revalidates
       assert.equal(req.headers['user-agent'],'SmartFarmerTest https://example.invalid');
       if(fail){res.statusCode=503;res.end('unavailable');return;}
       if(notModified){assert.equal(req.headers['if-modified-since'],'Sat, 28 Nov 2026 10:00:00 GMT');res.statusCode=304;res.end();return;}
-      res.setHeader('Content-Type','application/json');res.setHeader('Last-Modified','Sat, 28 Nov 2026 10:00:00 GMT');res.setHeader('Expires',new Date(Date.now()+4*3_600_000).toUTCString());res.end(JSON.stringify(metData()));
+      res.statusCode=203;res.setHeader('Content-Type','application/json');res.setHeader('Last-Modified','Sat, 28 Nov 2026 10:00:00 GMT');res.setHeader('Expires',new Date(Date.now()+4*3_600_000).toUTCString());res.end(JSON.stringify(metData()));
     });
     process.env.WEATHER_PROVIDER='met-no';process.env.MET_WEATHER_USER_AGENT='SmartFarmerTest https://example.invalid';process.env.WEATHER_API_URL=s.url;
     const first=await f.ok('POST','/weather/refresh',{});assert.equal(first.forecast.provider,'met-no');assert.equal(first.stale,false);assert.equal(first.locationMatched,true);
+    assert.equal(warnings.length,1);assert.equal(JSON.parse(String(warnings[0][0])).event,'weather_provider_deprecated');
     await f.ok('POST','/weather/refresh',{});assert.equal(requests,1);
     const nearby=await f.register();
     await f.ok('PATCH','/v1/farms/'+nearby.farmId+'/settings',{confirmed:true,weatherEnabled:true,latitude:-17.876544,longitude:31.412349},200,nearby);
     const shared=await f.ok('POST','/v1/farms/'+nearby.farmId+'/weather/refresh',{},200,nearby);
     assert.equal(requests,1,'two farms with identical rounded provider coordinates share one request');
+    assert.equal(warnings.length,1,'cache hits do not repeat provider deprecation warnings');
     assert.equal(shared.forecast.latitude,-17.876544);assert.equal(shared.locationMatched,true);
     assert.equal(shared.forecast.fetchedAt,first.forecast.fetchedAt,'copying a shared cache preserves its real fetch time');
     await f.db.query("UPDATE weather_refresh_state SET next_attempt_at=now()-interval '1 second'");
     await f.db.query("UPDATE weather_provider_cache SET next_attempt_at=now()-interval '1 second'");notModified=true;
     const validated=await f.ok('POST','/weather/refresh',{});assert.equal(requests,2);assert.deepEqual(validated.forecast.hourly,first.forecast.hourly);
+    assert.equal(warnings.length,1,'a nondeprecated 304 retains forecast evidence without another warning');
     await f.db.query("UPDATE weather_refresh_state SET next_attempt_at=now()-interval '1 second'");
     await f.db.query("UPDATE weather_provider_cache SET next_attempt_at=now()-interval '1 second'");fail=true;
     const failed=await f.request('POST','/weather/refresh',{});assert.equal(failed.statusCode,503);
@@ -113,6 +117,57 @@ test('monitoring rules enforce membership, exact units, source identity, replay 
     await f.db.query("INSERT INTO memberships(farm_id,user_id,role) VALUES($1,$2,'worker')",[f.owner.farmId,outsider.userId]);
     assert.equal((await f.request('POST','/monitoring/rules',rule(),outsider)).statusCode,404);
     assert.equal((await f.ok('GET','/monitoring',undefined,200,outsider)).commandCapability,false);
+  }finally{await f.close();}
+});
+
+test('recent alerts paginate newest first across timestamp ties without accepting another farm cursor',async()=>{
+  const f=await fixture();try{
+    const ownRule=await f.ok('POST','/monitoring/rules',rule(),201);
+    const other=await f.register();
+    const otherRule=await f.ok('POST','/v1/farms/'+other.farmId+'/monitoring/rules',rule(),201,other);
+    const oldest='f0000000-0000-4000-8000-000000000001';
+    const middle='80000000-0000-4000-8000-000000000002';
+    const tieLower='20000000-0000-4000-8000-000000000003';
+    const tieHigher='e0000000-0000-4000-8000-000000000004';
+    const newest='10000000-0000-4000-8000-000000000005';
+    const insert=async(id:string,createdAt:string,farmId=f.owner.farmId,ruleId=ownRule.id)=>{
+      await f.db.query(`INSERT INTO monitoring_alerts
+        (id,farm_id,rule_id,rule_name,source,metric,value,unit,observed_at,evidence,event_key,created_at)
+        VALUES($1::uuid,$2,$3,'Synthetic threshold','weather','temperature_2m',-1,'C',$4,'{}',$1::uuid::text,$4)`,
+        [id,farmId,ruleId,createdAt]);
+    };
+    // Deliberately scramble both insertion and UUID order. The equal-time pair
+    // straddles a page boundary, so every alert must still occur exactly once.
+    await insert(oldest,'2026-11-28T08:00:00Z');
+    await insert(tieLower,'2026-11-28T10:00:00Z');
+    await insert(newest,'2026-11-28T11:00:00Z');
+    await insert(middle,'2026-11-28T09:00:00Z');
+    await insert(tieHigher,'2026-11-28T10:00:00Z');
+    const first=await f.ok('GET','/monitoring/alerts?limit=2');
+    assert.deepEqual(first.items.map((item:any)=>item.id),[newest,tieHigher]);
+    assert.equal(first.nextCursor,tieHigher,'the existing UUID cursor format is retained');
+
+    const arriving='30000000-0000-4000-8000-000000000006';
+    await insert(arriving,'2026-11-28T12:00:00Z');
+    const second=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+first.nextCursor);
+    assert.deepEqual(second.items.map((item:any)=>item.id),[tieLower,middle]);
+    assert.equal(second.nextCursor,middle);
+    const third=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+second.nextCursor);
+    assert.deepEqual(third.items.map((item:any)=>item.id),[oldest]);
+    assert.equal(third.nextCursor,null);
+    const seen=[...first.items,...second.items,...third.items].map((item:any)=>item.id);
+    assert.equal(new Set(seen).size,5,'new arrivals must not duplicate or displace the next page');
+    const refreshed=await f.ok('GET','/monitoring/alerts?limit=2');
+    assert.deepEqual(refreshed.items.map((item:any)=>item.id),[arriving,newest]);
+
+    const foreign=randomUUID();
+    await insert(foreign,'2026-11-28T10:30:00Z',other.farmId,otherRule.id);
+    const foreignPage=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+foreign);
+    const absentPage=await f.ok('GET','/monitoring/alerts?limit=2&cursor='+randomUUID());
+    assert.deepEqual(foreignPage,{items:[],nextCursor:null});
+    assert.deepEqual(foreignPage,absentPage,'a foreign cursor must not expose another farm\'s existence or timestamp');
+    assert.equal((await f.request('GET','/monitoring/alerts',undefined,other)).statusCode,404);
+    assert.equal((await f.app.inject({method:'GET',url:f.prefix+'/monitoring/alerts'})).statusCode,401);
   }finally{await f.close();}
 });
 

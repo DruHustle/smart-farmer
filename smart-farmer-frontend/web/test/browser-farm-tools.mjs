@@ -1,5 +1,6 @@
 /** New farm-tool journeys use the real isolated API/database. No provider is contacted. */
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -40,8 +41,28 @@ export async function farmToolJourneys({browser,ui,api,apiCall,farm,project,toke
   checkpoint('Create and pause a weather alert rule; inspect honest sensor and provider states');
   await nav('weather');form=await expand(w.newRule);await fill(form,{name:`Fixture frost ${unique}`,metric:'temperature_2m',operator:'below',threshold:-2,lookaheadHours:24,cooldownMinutes:360});const rule=await save(form,`${base}/monitoring/rules`);const ruleCard=page.locator('article.record-card').filter({has:page.getByRole('heading',{name:`Fixture frost ${unique}`,exact:true})});const patch=page.waitForResponse(r=>new URL(r.url()).pathname===`${base}/monitoring/rules/${rule.id}`&&r.request().method()==='PATCH');await ruleCard.getByRole('button',{name:w.pause,exact:true}).click();assert.equal((await(await patch).json()).enabled,false);await nav('sensors');assert.equal((await apiCall(`${base}/monitoring`,undefined,token)).commandCapability,false);await page.getByText(w.noSensorsHint,{exact:true}).count();pass('Weather limits save and pause; sensor dashboard exposes source/freshness without equipment controls');
 
+  checkpoint('Farm advisor recorded context and bounded, paginated reference selection');
+  const advisorNote=`Recorded advisor observation ${unique}`;
+  await apiCall(`${base}/projects/${project.id}/records`,{id:randomUUID(),type:'assessment',observedAt:new Date().toISOString(),note:advisorNote,details:{source:'Synthetic field assessment',soilType:'Observed sandy soil'}},token);
+  for(let index=0;index<51;index++)await apiCall(`${base}/references`,{id:randomUUID(),title:`Advisor source ${unique} ${index}`,sourceUrl:'https://example.org/fixture-advisor',publishedOn:today,version:'1',language:'en',content:'Synthetic source for source-selection acceptance.',reviewedBy:'Synthetic reviewer'},token);
+  await nav('advisor');await page.getByLabel(t.project,{exact:true}).selectOption(project.id);
+  await page.getByText(advisorNote,{exact:true}).waitFor();
+  const advisorContext=await apiCall(`${base}/projects/${project.id}/companion?language=en`,undefined,token);
+  assert.equal(advisorContext.language,'en');
+  for(const action of advisorContext.nextActions)await page.getByText(action.title,{exact:true}).waitFor();
+  form=page.locator('form');
+  await form.getByRole('button',{name:t.loadMore,exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('input[name="referenceIds"]').length>50);
+  const referenceOptions=form.locator('input[name="referenceIds"]');
+  for(let index=0;index<8;index++)await referenceOptions.nth(index).check();
+  assert.equal(await referenceOptions.nth(8).isDisabled(),true);
+  await referenceOptions.nth(0).uncheck();assert.equal(await referenceOptions.nth(8).isEnabled(),true);
+  await referenceOptions.nth(8).check();
+  assert.equal(await form.locator('input[name="referenceIds"]:checked').count(),8);
+  pass('Advisor shows actual project observations and English prompts, loads sources after page one and caps selection at eight');
+
   checkpoint('Farm advisor image consent and unconfigured provider truth');
-  await nav('advisor');await page.getByLabel(t.project,{exact:true}).selectOption(project.id);form=page.locator('form');await form.locator('[name="question"]').fill('What farm facts should I record before asking an extension officer?');await form.locator('[name="image"]').setInputFiles({name:'synthetic-pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQImWPQyPOGIwbiOABrsw4RL3IbzwAAAABJRU5ErkJggg==','base64')});assert.equal(await form.locator('[name="imageConsent"]').isChecked(),false);await form.locator('[name="imageConsent"]').check();const answer=await save(form,`${base}/projects/${project.id}/companion/chat`,t.askCompanion);assert.equal(answer.provider,'unconfigured');assert.equal(answer.imageAnalysed,false);await page.getByText(w.imageNotAnalysed,{exact:true}).waitFor();pass('Advisor sends a compact image only after explicit consent and reports that unconfigured AI did not analyse it');
+  await form.locator('[name="question"]').fill('What farm facts should I record before asking an extension officer?');await form.locator('[name="image"]').setInputFiles({name:'synthetic-pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQImWPQyPOGIwbiOABrsw4RL3IbzwAAAABJRU5ErkJggg==','base64')});assert.equal(await form.locator('[name="imageConsent"]').isChecked(),false);await form.locator('[name="imageConsent"]').check();const answer=await save(form,`${base}/projects/${project.id}/companion/chat`,t.askCompanion);assert.equal(answer.provider,'unconfigured');assert.equal(answer.imageAnalysed,false);await page.getByText(w.imageNotAnalysed,{exact:true}).waitFor();pass('Advisor sends a compact image only after explicit consent and reports that unconfigured AI did not analyse it');
 
   checkpoint('Basic-phone setup state and new-page accessibility at small width');
   await nav('basic-phone');await page.getByText(w.noProvider,{exact:true}).waitFor();assert.equal(await page.locator('form').count(),0);await page.setViewportSize({width:320,height:740});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();await writeFile(resolve(artifacts,'farm-tools-axe.json'),JSON.stringify(axe,null,2));assert.deepEqual(axe.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),[]);await page.screenshot({path:resolve(artifacts,'farm-tools-phone.png'),fullPage:true});pass('Basic-phone access shows setup requirements, and new tools pass a 320px accessibility scan');

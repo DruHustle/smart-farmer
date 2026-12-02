@@ -1,5 +1,11 @@
 /** Machine-authored sn / Zimbabwean Northern Ndebele; fluent agricultural review is tracked separately. */
 export const completionPhrases = {
+  verifyWithOnesa: ['Simbisa neOnesa', 'Qinisekisa nge-Onesa'],
+  commissioningOnesaHint: ['Simbisa kuzivikanwa kwako neOnesa, wozodzoka woongorora uye wobvuma. Mashoko ako anochengetwa akavharirwa; muchina haubvumirwi kushanda wega.', 'Qinisekisa ukuthi ungubani nge-Onesa, ubusubuya uhlole njalo uvume. Ulwazi lwakho lugcinwa luvikelwe; umshini kawuvunyelwa ukusebenza ngokuzenzakalela.'],
+  fresh_mfa_required: ['Simbisa zvakare neOnesa, wozodzoka woongorora uye wobvuma.', 'Qinisekisa futhi nge-Onesa, ubusubuya uhlole njalo uvume.'],
+  onesa_account_mismatch: ['Pinda neakaundi yeOnesa yawanga uchishandisa. Ongororo yako yakachengetwa.', 'Ngena nge-akhawunti ye-Onesa obuyisebenzisa. Ukuhlola kwakho kugciniwe.'],
+  newCommissioningReview: ['Tanga ongororo itsva', 'Qalisa ukuhlola okutsha'],
+  commissioning_pending_review: ['Mhinduro yekutanga haisati yasimbiswa. Edza mashoko aya zvakare usati waatanga imwe ongororo.', 'Impendulo yokuqala ayikaqinisekiswa. Zama lolulwazi futhi ungakaqalisi okunye ukuhlola.'],
  permissionChangeHint: ['Basa reakaundi rinotonga mashoko nemabasa aanogona kuwana papurazi iri.', 'Umsebenzi we-akhawunti ulawula ulwazi lemisebenzi angayithola kuleli pulazi.'], revokeConfirm: ['Bvisa kupinda kwemunhu uyu papurazi iri?', 'Susa ukungena kwalumuntu kuleli pulazi?'], operatorModeration: ['Ongororo yemutariri wemusika', 'Ukuhlola komphathi wemakethe'], documents: ['Magwaro', 'Imibhalo'], downloadFile: ['Dhawunirodha faira', 'Dawuniloda ifayela'],
 
   task_assigned: ['Basa rawapihwa', 'Umsebenzi owuphiweyo'], task_due: ['Basa rasvika nguva', 'Isikhathi somsebenzi sesifikile'], incident_attention: ['Dambudziko rinoda kutariswa', 'Isehlakalo esidinga ukunakwa'], maintenance_due: ['Kugadzirisa muchina kwasvika', 'Isikhathi sokulungisa umshini'], equipment_stale: ['Mashoko emuchina anonoka', 'Imibiko yomshini iyaphuza'], camera_attention: ['Chiitiko chekamera', 'Isehlakalo sekhamera'], camera_escalation: ['Chiitiko chekamera hachisati chabvumwa', 'Isehlakalo sekhamera asikaqinisekiswa'], verification: ['Kodhi yekusimbisa', 'Ikhodi yokuqinisekisa'],

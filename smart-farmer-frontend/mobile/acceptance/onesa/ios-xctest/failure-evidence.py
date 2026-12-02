@@ -18,28 +18,110 @@ PATTERNS = {
     "runner-exit": r"early unexpected exit|test runner exited|test runner.{0,80}crashed",
 }
 CONTROL_FACT = re.compile(
-    r"^FARMER_XCUI_CONTROL (startup|cancel) (farmer|safari|authSheet) "
-    r"(signIn|configRetry|introduction|developerMenu|localChooser|savedBundle|cancelButton|cancelLink) "
+    r"^FARMER_XCUI_CONTROL (startup|retry|cancel|forum) (farmer|safari|authSheet) "
+    r"(signIn|configRetry|introduction|developerMenu|localChooser|savedBundle|cancelButton|cancelLink|discussion|forumComposer|forumScroll) "
     r"(absent|present|enabled|disabled|visible-frame|not-visible-frame|hittable-query|hittable|not-hittable)$",
     re.MULTILINE,
 )
+INPUT_MISMATCH = re.compile(
+    r"^FARMER_XCUI_INPUT mfa (missing-or-empty|masked|length-mismatch|case-only|other)$",
+    re.MULTILINE,
+)
+INVITATION_READBACK = re.compile(
+    r"^FARMER_XCUI_INPUT invitation (exact|masked-length|mismatch|unavailable)$",
+    re.MULTILINE,
+)
+TIMED_CHECKPOINTS = set("fixture signedOut reauthenticate rememberedSession configRetry signInControl consent email password remember firstSubmit mfa secondSubmit returnLink nativeInvitation joinFarm farmWorkspace forumTab forumScreen forumFeed completed".split())
+TIMING_MARKER = re.compile(r"FARMER_XCUI_TIMING ([A-Za-z]+) (0|[1-9][0-9]{0,6})")
+CHECKPOINT_MARKER = re.compile(r"FARMER_XCUI_CHECKPOINT ([A-Za-z]+)")
+BOUNDARY_MARKER = re.compile(
+    r"FARMER_XCUI_BOUNDARY (" + "|".join(sorted(TIMED_CHECKPOINTS)) + r") "
+    r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|configRetryTap|"
+    r"keyboardDoneOwners|keyboardDoneLookup|keyboardDoneTap|keyboardPresent|keyboardAbsentOwners|keyboardAbsent|"
+    r"invitationVisible|unjoinedWorkspace|unjoinedForum|membershipSyncReady|membershipSync|"
+    r"invitationEntry|invitationReadback|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "
+    r"(none|farmer|safari|authSheet|springboard) (begin|returned|true|false)"
+)
+
+
+def boundary_facts(log):
+    # Bounded first-seen progress, not a claim that a later repeated poll returned.
+    facts = []
+    seen = set()
+    for line in log.splitlines():
+        match = BOUNDARY_MARKER.fullmatch(line)
+        if not match or match.groups() in seen:
+            continue
+        seen.add(match.groups())
+        facts.append(dict(zip(("checkpoint", "operation", "owner", "event"), match.groups())))
+        if len(facts) == 128:
+            break
+    return facts
+
+
+def checkpoint_timings(log, checkpoint):
+    # Never recover numbers or names from arbitrary XCTest messages. Require
+    # one complete, bounded timeline matching the original phase markers.
+    lines = log.splitlines()
+    markers = [line for line in lines if "FARMER_XCUI_TIMING" in line]
+    if not 1 <= len(markers) <= len(TIMED_CHECKPOINTS):
+        return None
+    timeline = []
+    seen = set()
+    previous = -1
+    for line in markers:
+        match = TIMING_MARKER.fullmatch(line)
+        if not match:
+            return None
+        name, number = match.groups()
+        elapsed = int(number)
+        if (name not in TIMED_CHECKPOINTS or name in seen
+                or not previous <= elapsed <= 3_600_000):
+            return None
+        if not timeline and (name != "fixture" or elapsed != 0):
+            return None
+        timeline.append({"checkpoint": name, "elapsedMs": elapsed})
+        seen.add(name)
+        previous = elapsed
+    phases = [match.group(1) for line in lines
+              if (match := CHECKPOINT_MARKER.fullmatch(line))]
+    if phases != [entry["checkpoint"] for entry in timeline]:
+        return None
+    if timeline[-1]["checkpoint"] != checkpoint or "completed" in phases[:-1]:
+        return None
+    return timeline
 
 
 def classify(log, role, checkpoint):
     if role not in {"cancel", "member", "admin"} or checkpoint not in CHECKPOINTS:
         raise ValueError("Invalid diagnostic identity")
-    return {
+    receipt = {
         "version": 1,
         "role": role,
         "checkpoint": checkpoint,
         "signals": [name for name, pattern in PATTERNS.items() if re.search(pattern, log, re.IGNORECASE)],
         "renderObservations": sorted(set(re.findall(
-            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|ambiguousAction|outsideOwner|actionReady)$",
+            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady)$",
             log, re.MULTILINE))),
         "sourceLines": sorted({int(line) for line in re.findall(r"PortalColdTests\.swift:(\d{1,5})(?::\d+)?:", log) if 0 < int(line) < 10000})[:20],
         "controls": [dict(zip(("phase", "owner", "control", "fact"), fact))
                      for fact in list(dict.fromkeys(CONTROL_FACT.findall(log)))[:64]],
+        "boundaries": boundary_facts(log),
     }
+    if role == "admin" and checkpoint == "mfa":
+        categories = set(INPUT_MISMATCH.findall(log))
+        # Only an unambiguous, fixed category belongs to this failed field.
+        # Private values, lengths and arbitrary log descriptions are excluded.
+        if len(categories) == 1:
+            receipt["inputMismatch"] = categories.pop()
+    if role in {"member", "admin"} and checkpoint in {"joinFarm", "farmWorkspace", "forumTab", "forumScreen", "forumFeed", "completed"}:
+        readbacks = set(INVITATION_READBACK.findall(log))
+        if len(readbacks) == 1:
+            receipt["invitationReadback"] = readbacks.pop()
+    timing = checkpoint_timings(log, checkpoint)
+    if timing is not None:
+        receipt["checkpointTimings"] = timing
+    return receipt
 
 
 def capture(device, evidence, role, checkpoint):

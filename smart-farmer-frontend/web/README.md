@@ -4,6 +4,11 @@ An independent React/TypeScript client for the Smart Farmer HTTP API. It does no
 
 The [Forum](../../smart-farmer-backend/docs/forum.md) lets signed-in farmers deliberately share plain-text discussions and replies under a chosen display name. It includes topics/search, author edits and removal, reports and source-farm-owner moderation. Private records/media are not attached automatically, and Forum publication never joins the offline record queue. `npm run test:forum` runs its focused real-PostgreSQL/browser journeys; the ordinary browser suite includes those same checks.
 
+On connection loss, Forum clears loaded discussion/feed content and retains only
+the selected discussion ID in memory for a fresh authorized read on reconnect.
+Account, farm, role, filter and authentication changes, Back and removal clear
+that selection. Reconnection never publishes a draft or replays a forum write.
+
 ## Farm accounting
 
 Owners and managers open **More → Accounting**. First enter the business identity, supported default currency, invoice numbering and applicable tax rates. These values are supplied by the person setting up the farm; the app does not infer a legal identity, tax registration or tax rate from the farm display name.
@@ -19,6 +24,28 @@ Corrections use explained payment reversals, linked credits, or eligible voids. 
 Accounting mutations require a live connection and never enter the field-record outbox. Read caches use the existing encrypted, farm- and role-scoped vault; losing a financial role removes them. Originals/PDFs require current server authorization and are not precached by the service worker. Accounting UI code is loaded on first navigation, and uses the same language selection as the rest of the web interface. See the [accounting guide](../../smart-farmer-backend/docs/accounting.md) and [API contract](../../smart-farmer-backend/docs/accounting-api.md) for calculation, worker and retention rules.
 
 ## Build and run
+
+Equipment commissioning remains owner-only. The authenticated `/v1/me` response
+selects either local password verification or managed Onesa verification. The
+managed flow requests fresh multi-factor verification with the existing PKCE,
+state and nonce protections, then accepts only the same Farmer account/API.
+Returning from Onesa restores the private review from the encrypted owner-scoped
+vault, including its original request ID and asset version. Passwords and the
+final confirmation are not saved; commissioning is never put in the offline
+queue or submitted on return. The owner must review and confirm explicitly, and
+the API independently checks current MFA, ownership and all hardware interlocks.
+An uncertain response keeps the exact submitted review immutable across reload
+and verification until an explicit retry resolves it. A failed verification
+cannot discard an earlier unresolved request or replace its payload.
+The asset version is pinned when review opens; refreshing equipment cannot rebase
+old checklist answers. Reconnecting preserves the form while authorization is
+checked, with submission disabled until that check succeeds. A proven version
+conflict or immutable false required check allows an explicit new review; mutable
+hardware feedback, capability and authorization failures retain uncertain intent.
+Starting a new review or clearing a successful review keeps the equipment details
+open. A restored review opens them initially; later changes respect the user's choice.
+Identity-provider factor enrollment and deployment still need live evidence;
+a returned sign-in alone does not claim successful MFA or physical commissioning.
 
 Use Node.js 24 and the locked dependencies:
 
@@ -42,9 +69,48 @@ Serve `dist/` using HTTPS in production. Localhost is supported for development.
 
 ### Signed-out visitors and guests
 
-The first screen works without an account. Below the sign-in card, a feature tour shows six features (daily work, crops and livestock, machinery and services, market, forum and reports), each with a clearly labelled synthetic example. The tour makes no API calls. Each card's "sign in to use" action stores that feature's route (`/?page=…`) before Onesa sign-in, so the visitor returns to that feature.
+The homepage pairs “Farm with insight. Move with confidence.” with “Keep your
+farm organised, from daily tasks to sales.” Sign-in, account creation and offline
+unlock remain beside the concise introduction. Two short header links, **Features**
+and **Mobile apps**, jump to the sections below. The Shona and Zimbabwean Northern
+Ndebele strings remain draft translations pending fluent-language review. Text can
+wrap at narrow widths and enlarged text sizes without changing sign-in destinations.
+
+The first screen works without an account. The existing feature tour now covers
+nine destinations: daily work, crops and livestock, advice and guidance, weather
+and alerts, market, services, money and accounts, records and insights, and forum.
+Each compact icon card has one capability description; synthetic prices, counts,
+task lists and progress bars have been removed. The real hero photograph remains.
+Advice describes guidance from recorded facts and reviewed references; AI answers
+are marked as coming soon. Weather describes observations and alert rules; live
+forecasts are marked as coming soon. The tour makes no API calls. Each card's
+"sign in to use" action stores that feature's route (`/?page=…`) before Onesa
+sign-in, so the visitor returns to that feature.
+
+A separate **Smart Farmer on mobile** section below the tour always identifies
+iPhone/iPad and Android. A shared coming-soon note names the stores whose apps are
+not yet published. Only verified public URLs in `src/components/app-store-listings.ts`
+become active links; the current null URLs remain noninteractive platform labels,
+without download buttons or store badges. The browser journey checks the section
+anchors, 320px layout, accessible tour and mobile section, and feature return route.
 
 Guests can also browse what the API already publishes without credentials: active market listings (`GET /v1/market/listings`, with photos) and service offers (`GET /v1/services`). A shared listing link (`/?listing=<id>`) opens that listing for a guest. Guests never send credentials and cannot write anything. Buying, asking, offering and booking start sign-in and return to the same listing or to services. Farm records, the forum, reports and every management or device action stay behind sign-in. The API answers those with 401 when there is no session.
+
+### Production release order
+
+The GitHub integration creates previews on merge because `github.autoAlias` is
+disabled in `vercel.json`. A successful merge or preview build does not move
+production traffic. This keeps the web client behind the independently deployed
+Identity service and Farmer API when a release requires new server behavior.
+
+After the exact merged source passes its required checks, deploy and verify the
+matching services first. Build that source for Vercel's production environment
+with `VITE_API_URL=https://farmer.onesa.eu`, stage it without assigning domains,
+verify the built API origin and release identity, then promote that production
+build. Recheck `farmer.onesa.eu`, its API rewrites and authenticated workflows.
+Preview environment values must not become the production client's API origin.
+See Vercel's [Git configuration](https://vercel.com/docs/project-configuration/git-configuration)
+and [staged deployment workflow](https://vercel.com/docs/cli/deploy#skip-domain).
 
 ### Private camera deployment
 

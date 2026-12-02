@@ -24,6 +24,7 @@ import { sha256 } from "../security.js";
 import {
   auth,
   idempotent,
+  lockProductMembership,
   listQuery,
   page,
   project,
@@ -319,6 +320,7 @@ export function registerPlanning(app: FastifyInstance, ctx: Context) {
     if (b.steps && new Set(b.steps.map((s) => s.key)).size !== b.steps.length)
       throw new ApiError("duplicate_step_key");
     return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.actor);
       const old = row(
         (
           await c.query(
@@ -692,17 +694,18 @@ export function registerPlanning(app: FastifyInstance, ctx: Context) {
       const { projectId } = pp.parse(req.params);
       const b = recordInput.parse(req.body),
         details = validateDetails(b.type, b.details);
+      const adviserObservation = [
+        "assessment",
+        "soil_test",
+        "husbandry",
+        "pregnancy",
+        "hatch_observation",
+        "crop_stage",
+        "housing",
+      ].includes(b.type);
       if (
         (await ctx.member(a.farmId, a.actor, ["adviser"])) &&
-        ![
-          "assessment",
-          "soil_test",
-          "husbandry",
-          "pregnancy",
-          "hatch_observation",
-          "crop_stage",
-          "housing",
-        ].includes(b.type)
+        !adviserObservation
       )
         throw new ApiError("adviser_observation_only", 403);
       const out = await idempotent(
@@ -760,7 +763,7 @@ export function registerPlanning(app: FastifyInstance, ctx: Context) {
           );
           return result;
         },
-        [...writeRoles, "adviser"],
+        adviserObservation ? [...writeRoles, "adviser"] : writeRoles,
       );
       return reply.code(out.replayed ? 200 : 201).send(out.body);
     },

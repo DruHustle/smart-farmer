@@ -4,6 +4,14 @@ Version 1, additive to core-api.md and integrations-api.md. All IDs are client U
 
 ## Planning, structured observations and review
 
+Template, stock metadata and opening-balance PATCH requests hold current owner/manager
+membership before locking or updating their records. A demotion or removal that
+commits first prevents the correction and its audit/history effects. Version,
+reason, omitted-field and cross-farm checks retain their existing behavior.
+Project-record creation and replay also recheck the allowed role for that record
+kind: becoming an adviser while a request waits cannot retain worker-only usage
+or readiness permissions; the documented adviser observations remain available.
+
 - `GET/POST /v1/farms/:farmId/locations` R/M. POST `{id,name,kind:plot|house|pond|tank|store|other,areaHa?:number|null,description?:string}`. Private farm locations. Projects accept optional `locationId` and `onboardingMode:new|existing` (default existing).
 - `GET/POST /v1/farms/:farmId/projects/:projectId/records` R/W. POST `{id,type,observedAt,note?,animalId?:uuid|null,details}`. Types and details below. Records document observations without stock/count effects; use existing activity/animal-event routes for physical movement.
   - `assessment`: `{soilType?,waterAvailability?,labourAvailability?,equipmentAvailable?,pastCrops?,objective?,location?,source}` (strings); `usableAreaHa?` number.
@@ -43,6 +51,12 @@ New enterprise types: `fish_breeder`, `fish_hatchery` (hatchery current_count re
 
 ## Marketplace extensions
 
+Listing edits and archives, seller offer decisions and offer-decision retries
+recheck the current owner/manager membership inside the transaction before any
+commercial resource changes. Membership revocation serializes with that check.
+Existing offer request IDs, actor/body checks and stored request scopes remain
+valid; buyer withdrawal continues to use the buyer's own account authority.
+
 Existing stock listing/order/payment routes retain shapes and gain:
 
 - Listing create: existing fields plus optional `animalProjectId` **instead of** `stockItemId`, `category:produce|input|animal|equipment|other`, `grade`, `condition`, `priceBasis`, `availabilityAt`, `expiresAt`, `expectedHarvest:boolean` (defaultfalse), `photoMediaIds:uuid[]`. Expected harvest is explicitly provisional and cannot reserve unproduced stock. Animal listings derive live count and use `bird|rabbit|fish`, not duplicate stock inventory.
@@ -53,13 +67,30 @@ Existing stock listing/order/payment routes retain shapes and gain:
 - `GET/POST /v1/market/listings/:listingId/enquiries`: authenticated buyer/seller; POST `{id,message}`. `POST /v1/market/enquiries/:enquiryId/messages` `{id,message}`; only participants; GET enquiry includes messages.
 - `GET/POST /v1/market/listings/:listingId/offers`: authenticated buyer/seller; POST `{id,quantity,amount,currency,message?,expiresAt}`. Amount is the total offer. `POST /v1/market/offers/:offerId/status` seller `{id,version,status:accepted|rejected}` or buyer `{...,status:withdrawn}`. Acceptance creates an atomic reservation order at agreed amount, never a second unreserved promise. Responses include orderId.
 - `GET/POST /v1/market/requests`: public browse/authenticated creation `{id,title,category,quantity,unit,area,details,expiresAt}`. `PATCH /v1/market/requests/:id` owner `{version,reason,status:open|closed,...editable fields}`. `GET/POST /requests/:id/responses` participants, POST `{id,message,listingId?}`; supplier deliberately shares listing, private farm data never exposed.
+
+Seller enquiry messages and buying responses that include a listing recheck and
+hold current seller membership inside the transaction, before writing or replaying
+a receipt. A role change that wins the lock prevents the later seller action.
+The enquiry's original buyer and personal responses without a listing remain
+independent of seller membership. Existing request IDs retain their null farm
+scope and original actor/payload binding. A current seller may replay an existing
+linked response after its listing is archived; a new response still requires an
+active listing.
+
 - `POST /v1/market/reports` authenticated `{id,listingId?:uuid,requestId?:uuid,reason}`. `GET /v1/farms/:farmId/moderation` M shows reports against own published resources; `POST /moderation/:reportId/resolve` M `{id,action:archive|dismiss,note}`; all actions audited. Operators use explicit environment-configured moderator IDs, no self-assigned global moderator permission. Global moderator queue `/v1/market/moderation` only configured moderators.
-- `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; existing POST `/v1/reviews` unchanged.
+- `GET /v1/market/listings/:listingId/reviews` and `GET /v1/services/:serviceId/reviews` public completed-interaction reviews; POST `/v1/reviews` keeps the existing request contract. A service review holds the customer's current management membership before writing or replaying it; purchase reviews remain bound to the buyer account.
+
+Saved-search creation serializes the limit check and insertion for the current
+account. When 29 searches already exist, concurrent additions can create only
+one more; the other request returns `409 saved_search_limit`. All 30 remain
+visible, while another account can create its own search independently. Existing
+duplicate-ID conflicts and private-account update/delete behavior are unchanged.
 
 ## Machinery & Services extensions
 
 - Service create gains optional `minimumCharge`, `mobilisationCharge`, `cancellationTerms`, `capability`, `availabilityNote`; same currency as rate. Resource link unchanged.
 - `GET /v1/farms/:farmId/services` M own listings; `PATCH /services/:id` M `{version,reason,...editable fields,active?}`. Resource identity cannot change while confirmed bookings exist.
+- Service PATCH retains omitted configuration, including the resource link, charges and terms. Explicit `null` for the resource, `0` for charges and empty text are honored when the existing resource-booking guard permits the change; creation defaults are unchanged. Listing edits and booking actions recheck current manager authority in their transaction before changing records.
 - Booking create accepts optional `taskId`, `requestedQuantity`, `requestedUnit`. Task must belong to customer farm/project. Existing quote status body can add `workDescription`, `quotedQuantity`, `quotedUnit`, `depositRequired` (monetary amount), `mobilisationCharge`; quote version must be explicitly accepted.
 - `POST /v1/farms/:farmId/bookings/:bookingId/work` provider M `{id,observedAt,quantity,unit,note}` logs actual work against accepted scope; no automatic completion/payment.
 - `GET/POST /v1/farms/:farmId/bookings/:bookingId/payments` participant M; POST `{id,kind:deposit|balance|refund,amount,currency,note}` records a manually declared payment; `providerVerified:false`. Total charges/deposit balances/cash remain distinct; refunds cannot exceed recorded paid cash. Completion charges expense once; provider revenue once; payment ledgers preserve provenance.
@@ -87,6 +118,8 @@ Public animal listings include `count_basis`. Counts marked estimated never beco
 ### Existing animal history and birth cohorts
 
 Animal-event POST additionally accepts `historicalOnly: true` with `metadata.historySource` (a nonempty documented source). This is manager-only, must precede the project's opening `as_of_date` in the farm timezone, and writes historical evidence **without** current count, stock, financial or scheduled-task effects. Do not pass amount/currency, cost allocations or a follow-up task for a historical-only record. Ordinary count/stock mutations before the opening date return `409 historical_record_required` instead of counting the history a second time. Historical-only rows are visible in history and excluded from current-cycle flow metrics.
+
+Animal events, individual identification and treatment restrictions hold current farm membership before writing or replaying records. Event permissions follow the complete submitted body: historical, sale, adjustment, close and financial effects require current management authority; advisers retain only the documented observation fields. A removal or demotion that wins the membership lock prevents the request from changing counts, financial entries, restrictions or audit history. Authorized retries retain their existing IDs and do not repeat effects.
 
 Animal creation additionally accepts optional `birthEventId`. It must identify an actual same-farm/same-species kindling or hatch with a positive live count. A linked rabbit kindling supplies the parents documented in its mating record when `damId` or `sireId` is omitted or null; explicit conflicting parents are rejected. Insert and replay checks use those same resolved parent IDs. Parentage without a recorded source stays unknown. Concurrent identification cannot exceed the live count recorded for that birth; transfers retain this cohort link. `GET /projects/:projectId/cohort-births` returns a paginated selection of direct/upstream birth cohorts with `id`, `type`, `observed_at`, `note`, `source_project_name`, `count`, `historical_only`, `destination_project_id`, and `remainingIdentities`. Individual timeline responses additionally expose `birthEvent` and `siblings` alongside `parents`, `children` and events.
 
@@ -137,6 +170,8 @@ Comparison candidates accept optional `soilFit`, `areaFit`, `equipmentFit`, `mar
 Project performance also includes `usage` (fuel/labour/irrigation-session quantities grouped by their recorded units) and farm-local `workByDay`. Counters omit reversed activities and historical-only animal flows. An estimated weight sample stays labelled as a sample; estimated biomass is not a census, and no feed-conversion ratio is asserted without measured cohort weight gain. `GET /incidents/:incidentId/history` returns paginated follow-up audit entries with actor, old/new states, reason and timestamps.
 
 Invitation listing now follows `{items,nextCursor}`, with `limit` and UUID `cursor`; invitation secrets are never included in that feed.
+
+Invitation creation and deletion use the same farm-first membership locking as role changes and acceptance. The current role is checked before changing the invitation, including the owner requirement for inviting another manager. A demotion or removal that commits first cannot leave a newly issued stale invitation or delete another pending invitation. The secret is returned only after the creation transaction commits, with `Cache-Control: no-store`.
 
 ### Migration and verification
 

@@ -1,6 +1,6 @@
 export type AccountLanguage = 'sn' | 'nd';
 export type Lang = AccountLanguage | 'en';
-export type Role = 'owner' | 'manager' | 'worker' | 'adviser';
+export type Role = 'owner' | 'manager' | 'worker' | 'adviser' | 'viewer';
 export type Enterprise = 'crop' | 'broiler' | 'layer' | 'breeder' | 'hatchery' | 'rabbit_breeding' | 'rabbit_growout' | 'fish' | 'fish_nursery' | 'fish_breeder' | 'fish_hatchery';
 export type Farm = {id: string; name: string; timezone: string; role: Role};
 export type Member = {id: string; username: string; role: Role};
@@ -16,7 +16,8 @@ export type Order = {id: string; listing_id: string; title?: string; quantity: s
 export type Service = {id: string; farm_id: string; name: string; description: string; service_area: string; rate: string | number; currency: string; rate_basis: string; operator_included: boolean; fuel_included: boolean};
 export type Booking = {id: string; service_id: string; farm_id: string; project_id?: string | null; starts_at: string; ends_at: string; status: string; amount?: string | number | null; currency?: string | null; service_name?: string; provider_farm_id?: string};
 export type Report = {totals: {currency: string; kind: string; amount: string | number}[]; stock: Stock[]; [key: string]: unknown};
-export type FarmData = {projects: Project[]; activities: Activity[]; tasks: Task[]; stock: Stock[]; incidents: Incident[]; members: Member[]; assets: Asset[]; bookings: Booking[]; events: Record<string, FarmEvent[]>; resources?: Record<string, {value: unknown; savedAt: string; role: Role}>; report?: Report; syncedAt?: string; partial?: string[]};
+export type ActivityDraft = {id: string; fields: Record<string, string>};
+export type FarmData = {activityDrafts?: Record<string, ActivityDraft>; projects: Project[]; activities: Activity[]; tasks: Task[]; stock: Stock[]; incidents: Incident[]; members: Member[]; assets: Asset[]; bookings: Booking[]; events: Record<string, FarmEvent[]>; resources?: Record<string, {value: unknown; savedAt: string; role: Role}>; report?: Report; syncedAt?: string; partial?: string[]};
 export type OutboxItem = {id: string; farmId: string; path: string; method: 'POST' | 'PATCH'; payload: Record<string, unknown>; label: string; status: 'pending' | 'failed' | 'conflict'; attempts: number; createdAt: string; error?: string; mediaId?: string; nextAttemptAt?: string; conflictCurrent?: Record<string, unknown>};
 export type SessionIdentity = {token: string; userId: string; username: string; language: AccountLanguage; expiresAt: string};
 export type Snapshot = {version: 1; identity: SessionIdentity; farms: Farm[]; currentFarmId: string; membershipsChecked?: boolean; newFarmRequest?: {id: string; name: string}; data: Record<string, FarmData>; outbox: OutboxItem[]; language: AccountLanguage; requiresAuth?: boolean; listings?: Listing[]; orders?: Order[]; services?: Service[]; preferences?: {automaticMedia: boolean; compactPhotos: boolean}};

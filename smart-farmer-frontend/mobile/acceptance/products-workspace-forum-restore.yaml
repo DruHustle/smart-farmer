@@ -1,0 +1,4 @@
+appId: eu.onesa.smartfarmer
+---
+- runFlow: activate-ios.yaml
+- runFlow: forum-hide-verify-restore-prepare.yaml

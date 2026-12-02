@@ -13,6 +13,194 @@ spec.loader.exec_module(evidence)
 
 
 class FailureEvidence(unittest.TestCase):
+    def test_device_network_receipts_reject_private_payloads_and_limit_output(self):
+        script = (Path(__file__).parent / "onesa/device.sh").read_text()
+        line = next(line for line in script.splitlines() if "awk -v from=" in line and "ONESA_DEVICE_NETWORK" in line)
+        program = line.split("'", 2)[1]
+        secret = "private-farm-record-or-credential"
+        valid = ["ONESA_DEVICE_NETWORK config start 0 0",
+                 "ONESA_DEVICE_NETWORK forum-feed finish 200 20000",
+                 "ONESA_DEVICE_NETWORK config close 0 3600000",
+                 "ONESA_DEVICE_TLS farmer certificate"]
+        invalid = [valid[0] + " " + secret, "prefix " + valid[1],
+                   "ONESA_DEVICE_NETWORK " + secret + " finish 200 1",
+                   "ONESA_DEVICE_NETWORK config finish 200 3600001",
+                   "ONESA_DEVICE_NETWORK config finish 200 -1",
+                   "ONESA_DEVICE_NETWORK config finish 200 01",
+                   "ONESA_DEVICE_TLS farmer " + secret,
+                   "ONESA_DEVICE_TLS " + secret + " reset"]
+        result = subprocess.run(["awk", "-v", "from=1", program],
+            input="\n".join([valid[0]] + invalid + valid + [valid[0]] * 200) + "\n",
+            text=True, capture_output=True, check=True)
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[:4], valid)
+        self.assertEqual(len(lines), 128)
+        self.assertNotIn(secret, result.stdout)
+
+    def test_retry_and_forum_diagnostics_keep_only_fixed_control_facts(self):
+        lines = ["FARMER_XCUI_CONTROL retry farmer signIn absent",
+                 "FARMER_XCUI_CONTROL retry farmer configRetry present",
+                 "FARMER_XCUI_CONTROL forum farmer discussion not-hittable",
+                 "FARMER_XCUI_CONTROL forum farmer forumComposer disabled",
+                 "FARMER_XCUI_CONTROL forum farmer forumScroll present"]
+        secret = "private-farm-title-or-token"
+        log = "\n".join(lines + [lines[0] + " " + secret,
+            "FARMER_XCUI_CONTROL forum farmer " + secret + " present",
+            "FARMER_XCUI_CONTROL forum farmer discussion " + secret,
+            "FARMER_XCUI_BOUNDARY configRetry configRetryTap farmer begin",
+            "FARMER_XCUI_BOUNDARY configRetry configRetryTap farmer returned"])
+        result = evidence.classify(log, "member", "forumFeed")
+        self.assertEqual(len(result["controls"]), len(lines))
+        self.assertEqual(result["boundaries"], [
+            dict(checkpoint="configRetry", operation="configRetryTap", owner="farmer", event="begin"),
+            dict(checkpoint="configRetry", operation="configRetryTap", owner="farmer", event="returned")])
+        self.assertNotIn(secret, json.dumps(result))
+
+    @staticmethod
+    def timing_marker(checkpoint, milliseconds):
+        return (f"FARMER_XCUI_CHECKPOINT {checkpoint}\n"
+                f"FARMER_XCUI_TIMING {checkpoint} {milliseconds}\n")
+
+    def test_invitation_readback_keeps_exact_and_masked_length_evidence_distinct(self):
+        for category in ["exact", "masked-length", "mismatch", "unavailable"]:
+            log = f"FARMER_XCUI_INPUT invitation {category}\n"
+            for role in ["member", "admin"]:
+                self.assertEqual(evidence.classify(log, role, "joinFarm")["invitationReadback"], category)
+                self.assertEqual(evidence.classify(log, role, "farmWorkspace")["invitationReadback"], category)
+            self.assertNotIn("invitationReadback", evidence.classify(log, "cancel", "joinFarm"))
+            self.assertNotIn("invitationReadback", evidence.classify(log, "admin", "mfa"))
+
+    def test_invitation_readback_rejects_private_decorated_and_ambiguous_values(self):
+        secret = "private-invitation-token"
+        for log in [f"FARMER_XCUI_INPUT invitation {secret}\n",
+                    f"FARMER_XCUI_INPUT invitation exact {secret}\n",
+                    "prefix FARMER_XCUI_INPUT invitation exact\n",
+                    "FARMER_XCUI_INPUT invitation masked-length length=43\n",
+                    "FARMER_XCUI_INPUT invitation exact\nFARMER_XCUI_INPUT invitation mismatch\n"]:
+            receipt = evidence.classify(log, "admin", "farmWorkspace")
+            self.assertNotIn("invitationReadback", receipt)
+            self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_boundary_facts_preserve_phase_owner_order_and_unreturned_operations(self):
+        first = "FARMER_XCUI_BOUNDARY email keyboardAbsent authSheet false\n"
+        log = (first * 1000
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsentOwners none begin\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsentOwners none returned\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet begin\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet true\n"
+               + "FARMER_XCUI_BOUNDARY password keyboardAbsent springboard begin\n")
+        receipt = evidence.classify(log, "admin", "password")
+        self.assertEqual(receipt["boundaries"], [
+            dict(checkpoint="email", operation="keyboardAbsent", owner="authSheet", event="false"),
+            dict(checkpoint="password", operation="keyboardAbsentOwners", owner="none", event="begin"),
+            dict(checkpoint="password", operation="keyboardAbsentOwners", owner="none", event="returned"),
+            dict(checkpoint="password", operation="keyboardAbsent", owner="authSheet", event="begin"),
+            dict(checkpoint="password", operation="keyboardAbsent", owner="authSheet", event="true"),
+            dict(checkpoint="password", operation="keyboardAbsent", owner="springboard", event="begin"),
+        ])
+        markers = [f"FARMER_XCUI_BOUNDARY {phase} {operation} {owner} {event}\n"
+                   for phase in ["consent", "password", "farmWorkspace"]
+                   for operation in ["browserReadiness", "keyboardAbsent", "namedFarm"]
+                   for owner in ["none", "farmer", "safari", "authSheet", "springboard"]
+                   for event in ["begin", "returned", "true", "false"]]
+        facts = evidence.classify("".join(markers), "member", "farmWorkspace")["boundaries"]
+        self.assertEqual(len(facts), 128)
+        self.assertEqual(facts, [dict(zip(("checkpoint", "operation", "owner", "event"),
+                                         marker.split()[1:])) for marker in markers[:128]])
+
+    def test_boundary_facts_reject_private_unknown_and_decorated_payloads(self):
+        secret = "synthetic-private-field"
+        valid = "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet begin"
+        markers = [
+            valid + " " + secret, "prefix " + valid, valid + "\t",
+            valid + " count=12", valid + " length=24", valid + " sha256=" + "a" * 64,
+            valid.replace("password", secret), valid.replace("keyboardAbsent", secret),
+            valid.replace("authSheet", secret), valid.replace("begin", secret),
+            valid.replace("password", "test-launch"), valid.replace("begin", "1"),
+        ]
+        receipt = evidence.classify("\n".join(markers), "admin", "password")
+        self.assertEqual(receipt["boundaries"], [])
+        self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_checkpoint_timeline_retains_only_fixed_phase_names_and_elapsed_time(self):
+        secret = "synthetic-private-field-value"
+        log = (self.timing_marker("fixture", 0) + self.timing_marker("signedOut", 0)
+               + self.timing_marker("email", 120_050) + self.timing_marker("password", 250_000)
+               + f"Private XCTest input: {secret}\nTest exceeded its execution time allowance of 330 seconds\n")
+        receipt = evidence.classify(log, "member", "password")
+        self.assertEqual(receipt["checkpointTimings"], [
+            {"checkpoint": "fixture", "elapsedMs": 0},
+            {"checkpoint": "signedOut", "elapsedMs": 0},
+            {"checkpoint": "email", "elapsedMs": 120_050},
+            {"checkpoint": "password", "elapsedMs": 250_000},
+        ])
+        self.assertEqual(receipt["signals"], ["execution-timeout"])
+        self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_checkpoint_timeline_rejects_malformed_or_private_payloads(self):
+        secret = "synthetic-private-factor"
+        prefix = self.timing_marker("fixture", 0)
+        for marker in [
+            f"FARMER_XCUI_TIMING {secret} 1", f"FARMER_XCUI_TIMING password {secret}",
+            f"FARMER_XCUI_TIMING password 1 {secret}", "FARMER_XCUI_TIMING password -1",
+            "FARMER_XCUI_TIMING password 1.0", "FARMER_XCUI_TIMING password 1e3",
+            "FARMER_XCUI_TIMING password +1", "FARMER_XCUI_TIMING password 01",
+            "FARMER_XCUI_TIMING password 1\t", "prefix FARMER_XCUI_TIMING password 1",
+            "FARMER_XCUI_TIMING password 3600001", "FARMER_XCUI_TIMING password 99999999",
+            "FARMER_XCUI_TIMING password 1 length=12", "FARMER_XCUI_TIMING password 1 count=4",
+            "FARMER_XCUI_TIMING password 1 sha256=" + "a" * 64,
+            "FARMER_XCUI_TIMING character 1", "FARMER_XCUI_TIMING test-launch 1",
+        ]:
+            with self.subTest(marker=marker):
+                receipt = evidence.classify(prefix + "FARMER_XCUI_CHECKPOINT password\n" + marker + "\n", "member", "password")
+                self.assertNotIn("checkpointTimings", receipt)
+                self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_checkpoint_timeline_rejects_duplicates_reordering_and_incomplete_context(self):
+        begin = self.timing_marker("fixture", 0)
+        email = self.timing_marker("email", 20)
+        password = self.timing_marker("password", 30)
+        for log in [
+            email + password,
+            self.timing_marker("fixture", 1) + password,
+            begin + password + email,
+            begin + email + email + password,
+            begin + email + self.timing_marker("fixture", 25) + password,
+            begin + "FARMER_XCUI_CHECKPOINT email\n" + password,
+            begin + "FARMER_XCUI_TIMING email 20\n" + password,
+            begin + "FARMER_XCUI_CHECKPOINT password\nFARMER_XCUI_TIMING email 20\n",
+            begin + self.timing_marker("completed", 25) + password,
+            begin + password + "FARMER_XCUI_TIMING password 30\n" * 1000,
+        ]:
+            with self.subTest(log=log):
+                self.assertNotIn("checkpointTimings", evidence.classify(log, "member", "password"))
+        self.assertNotIn("checkpointTimings", evidence.classify(begin + email, "member", "password"))
+
+    def test_absent_timing_markers_do_not_invent_elapsed_time(self):
+        log = "FARMER_XCUI_CHECKPOINT fixture\nFARMER_XCUI_CHECKPOINT password\nTest execution time allowance exceeded\n"
+        self.assertNotIn("checkpointTimings", evidence.classify(log, "member", "password"))
+
+    def test_checkpoint_timing_artifact_keeps_post_input_screenshots_forbidden(self):
+        secret = "synthetic-private-password"
+        with tempfile.TemporaryDirectory() as directory, patch.object(evidence.subprocess, "run") as run:
+            root = Path(directory)
+            private_log = root / "private.log"
+            private_log.write_text(self.timing_marker("fixture", 0)
+                                   + self.timing_marker("password", 250_000)
+                                   + "FARMER_XCUI_BOUNDARY password keyboardAbsent authSheet begin\n"
+                                   + f"Private input: {secret}\nTest execution time allowance exceeded\n")
+            output = root / "evidence"
+            evidence.main([str(private_log), "member", "password", "not-a-device", str(output)])
+            self.assertEqual([path.name for path in output.iterdir()], ["ios-member-failure.json"])
+            receipt = json.loads((output / "ios-member-failure.json").read_text())
+            self.assertEqual(receipt["checkpointTimings"][-1], {"checkpoint": "password", "elapsedMs": 250_000})
+            self.assertEqual(receipt["boundaries"], [
+                dict(checkpoint="password", operation="keyboardAbsent", owner="authSheet", event="begin"),
+            ])
+            self.assertEqual(receipt["screenshot"], "not-requested")
+            self.assertNotIn(secret, json.dumps(receipt))
+            run.assert_not_called()
+
     def test_cancel_launch_retry_requires_positive_evidence_and_no_interaction(self):
         counts = dict(totalTestCount=0, passedTests=0, failedTests=0, skippedTests=0)
         reason = evidence.launch_retry_reason
@@ -42,6 +230,25 @@ class FailureEvidence(unittest.TestCase):
     def test_invalid_checkpoint_cannot_export_arbitrary_input(self):
         with self.assertRaises(ValueError):
             evidence.classify("", "cancel", "synthetic-secret")
+
+    def test_remembered_session_page_facts_never_export_account_or_callback_values(self):
+        private_account = "synthetic-private-account@example.invalid"
+        private_callback = "smartfarmer://onesa/callback?code=synthetic-private-code"
+        log = "\n".join([
+            "FARMER_RENDER callbackPage",
+            "FARMER_RENDER rememberedAccountPage",
+            "FARMER_RENDER callbackPage",
+            f"FARMER_RENDER callbackPage {private_callback}",
+            f"FARMER_RENDER rememberedAccountPage {private_account}",
+            f"FARMER_RENDER {private_account}",
+        ])
+        receipt = evidence.classify(log, "member", "rememberedSession")
+        self.assertEqual(receipt["renderObservations"], ["callbackPage", "rememberedAccountPage"])
+        self.assertNotIn(private_account, json.dumps(receipt))
+        self.assertNotIn(private_callback, json.dumps(receipt))
+        with patch.object(evidence.subprocess, "run") as run:
+            self.assertEqual(evidence.capture("ignored", Path("/tmp"), "member", "rememberedSession"), "not-requested")
+            run.assert_not_called()
 
     def test_pre_input_hit_query_facts_identify_the_exact_control_without_private_text(self):
         secret = "synthetic-private-element-value"
@@ -86,6 +293,61 @@ class FailureEvidence(unittest.TestCase):
         with patch.object(evidence.subprocess, "run") as run:
             for checkpoint in ["email", "password", "mfa", "firstSubmit", "farmWorkspace"]:
                 self.assertEqual(evidence.capture("ignored", Path("/tmp"), "admin", checkpoint), "not-requested")
+            run.assert_not_called()
+
+    def test_mfa_receipt_exports_only_one_fixed_mismatch_category(self):
+        secret = "synthetic-private-recovery-value"
+        for category in ["missing-or-empty", "masked", "length-mismatch", "case-only", "other"]:
+            with self.subTest(category=category):
+                log = (f"Private input value: {secret}\n"
+                       f"FARMER_XCUI_INPUT mfa {category}\n"
+                       f"FARMER_XCUI_INPUT mfa {category}\n"
+                       f"PortalColdTests.swift:279: error: XCTUnwrap failed: {secret}\n")
+                receipt = evidence.classify(log, "admin", "mfa")
+                baseline = evidence.classify("PortalColdTests.swift:279: error: XCTUnwrap failed\n", "admin", "mfa")
+                self.assertEqual(receipt, {**baseline, "inputMismatch": category})
+                self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_mfa_receipt_rejects_payloads_unknown_categories_and_ambiguous_markers(self):
+        secret = "synthetic-private-recovery-value"
+        for marker in [
+            f"FARMER_XCUI_INPUT mfa {secret}",
+            f"FARMER_XCUI_INPUT mfa other {secret}",
+            "FARMER_XCUI_INPUT mfa length-mismatch 36 35",
+            "FARMER_XCUI_INPUT mfa case-only prefix=a",
+            "FARMER_XCUI_INPUT mfa other sha256=" + "a" * 64,
+            f"FARMER_XCUI_INPUT {secret} other",
+            "FARMER_XCUI_INPUT mfa other\t",
+            "prefix FARMER_XCUI_INPUT mfa other",
+            "FARMER_XCUI_INPUT mfa other\nFARMER_XCUI_INPUT mfa case-only",
+        ]:
+            with self.subTest(marker=marker):
+                receipt = evidence.classify(marker + "\n", "admin", "mfa")
+                self.assertNotIn("inputMismatch", receipt)
+                self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_mfa_marker_cannot_be_attributed_to_another_role_or_checkpoint(self):
+        log = "FARMER_XCUI_INPUT mfa case-only\n"
+        for role in ["cancel", "member", "admin"]:
+            for checkpoint in ["consent", "email", "password", "mfa", "secondSubmit", "returnLink", "completed"]:
+                receipt = evidence.classify(log, role, checkpoint)
+                self.assertEqual("inputMismatch" in receipt, role == "admin" and checkpoint == "mfa")
+
+    def test_mfa_failure_artifact_contains_no_input_or_screenshot(self):
+        secret = "synthetic-private-factor-must-stay-local"
+        with tempfile.TemporaryDirectory() as directory, patch.object(evidence.subprocess, "run") as run:
+            root = Path(directory)
+            private_log = root / "private.log"
+            private_log.write_text(f"private input {secret}\nFARMER_XCUI_INPUT mfa case-only\n"
+                                   f"PortalColdTests.swift:279: error: XCTUnwrap failed: {secret}\n")
+            output = root / "evidence"
+            evidence.main([str(private_log), "admin", "mfa", "not-a-device", str(output)])
+            self.assertEqual([path.name for path in output.iterdir()], ["ios-admin-failure.json"])
+            receipt = json.loads((output / "ios-admin-failure.json").read_text())
+            self.assertEqual(receipt["inputMismatch"], "case-only")
+            self.assertEqual(receipt["screenshot"], "not-requested")
+            self.assertEqual(receipt["signals"], ["assertion-failure"])
+            self.assertNotIn(secret, json.dumps(receipt))
             run.assert_not_called()
 
     def test_pre_input_capture_has_a_deadline_and_does_not_copy_command_output(self):

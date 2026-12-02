@@ -10,6 +10,29 @@ export const browserStorage: VaultStorage = {
   async remove(key) {const db = await openDatabase(); return new Promise((resolve, reject) => {const tx = db.transaction('encrypted', 'readwrite'); tx.objectStore('encrypted').delete(key); tx.oncomplete = () => {db.close(); resolve();}; tx.onerror = () => {db.close(); reject(tx.error);};});}
 };
 function openDatabase(): Promise<IDBDatabase> {return new Promise((resolve, reject) => {const req = indexedDB.open('smart-farmer-private-v1', 1); req.onupgradeneeded = () => req.result.createObjectStore('encrypted'); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);});}
+/** Local farm accounts have plain usernames. Hosted accounts use onesa+<uuid> and a server-issued key. */
+export async function hasSavedFarmPasswordRecords(origin: string): Promise<boolean> {
+  const db = await openDatabase();
+  const prefix = origin + '|';
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction('encrypted', 'readonly');
+      const range = IDBKeyRange.bound(prefix, prefix + '\uffff');
+      const request = transaction.objectStore('encrypted').openKeyCursor(range);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return resolve(false);
+        // The entire suffix must be a local username. Attachment keys also contain "|media|".
+        if (typeof cursor.key === 'string' && /^[a-z0-9._-]{3,80}$/.test(cursor.key.slice(prefix.length))) {
+          return resolve(true);
+        }
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally { db.close(); }
+}
 async function derive(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   if (!globalThis.crypto?.subtle) throw new Error('secure_context_required');
   const material = await crypto.subtle.importKey('raw', utf8.encode(password), 'PBKDF2', false, ['deriveKey']);

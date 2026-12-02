@@ -42,6 +42,8 @@ Existing asset read/create/command routes remain compatible. Asset rows addition
 
 Manager/owner camera access is default. Other members require an explicit camera grant.
 
+Owner-only camera configuration, grant changes and field-media retention recheck and hold current owner membership before writing. Simulated camera events retain current manager permission; incident creation holds its current recorder role and requires management for assignment while still checking the camera grant. Acknowledgement checks current membership and camera access in the same transaction as the event and notification updates. A demotion, removal or grant revocation that commits first prevents stale authority from creating these effects. Camera storage and gateway events lock the farm before the asset, and gateway credentials are revalidated after both locks are acquired; expiry or rotation during that wait prevents the write.
+
 - `GET /cameras`: permitted assets with `id,name,connection_state,live_enabled,retention_days,last_frame_at,capabilities`.
 - `POST /cameras/:id/configure`: O `{version,provider:"simulator"|"gateway",retentionDays,eventsEnabled,liveEnabled}`.
 - `GET/POST /cameras/:id/access`: O grants `{userId}`; `DELETE /cameras/:id/access/:userId` revokes.

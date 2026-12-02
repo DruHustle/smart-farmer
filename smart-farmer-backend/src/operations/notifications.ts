@@ -2,7 +2,8 @@ import { randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { ApiError, type Context } from "../context.js";
+import { ApiError, writeRoles, type Context } from "../context.js";
+import { lockProductMembership } from "../product/common.js";
 import {
   authorize,
   managers,
@@ -131,14 +132,17 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
       const { notificationId } = z
         .object({ notificationId: uuid })
         .parse(req.params);
-      return requireRow(
-        (
-          await ctx.db.query(
-            "UPDATE notifications SET acknowledged_at=COALESCE(acknowledged_at,now()) WHERE id=$1 AND farm_id=$2 AND user_id=$3 RETURNING id,acknowledged_at",
-            [notificationId, a.farmId, a.userId],
-          )
-        ).rows[0],
-      );
+      return ctx.transaction(async (c) => {
+        await lockProductMembership(c, a.farmId, a.userId, [...writeRoles, "adviser"]);
+        return requireRow(
+          (
+            await c.query(
+              "UPDATE notifications SET acknowledged_at=COALESCE(acknowledged_at,now()) WHERE id=$1 AND farm_id=$2 AND user_id=$3 RETURNING id,acknowledged_at",
+              [notificationId, a.farmId, a.userId],
+            )
+          ).rows[0],
+        );
+      });
     },
   );
   app.get("/v1/farms/:farmId/notification-preferences", async (req, reply) => {
@@ -176,8 +180,9 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
         .strict()
         .refine((v) => (v.quietStart === null) === (v.quietEnd === null))
         .parse(req.body);
-      await (
-        await ctx.db.query(
+      return ctx.transaction(async (c) => {
+        await lockProductMembership(c, a.farmId, a.userId, [...writeRoles, "adviser"]);
+        await c.query(
           "INSERT INTO notification_preferences(farm_id,user_id,in_app,push,email,sms,quiet_start,quiet_end) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(farm_id,user_id) DO UPDATE SET in_app=$3,push=$4,email=$5,sms=$6,quiet_start=$7,quiet_end=$8 RETURNING *",
           [
             a.farmId,
@@ -189,9 +194,9 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
             b.quietStart,
             b.quietEnd,
           ],
-        )
-      ).rows[0];
-      return b;
+        );
+        return b;
+      });
     },
   );
   app.get("/v1/farms/:farmId/notification-channels", async (req, reply) => {
@@ -462,6 +467,7 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
     if (b.audience === "assignee" && !b.userId)
       throw new ApiError("assignee_required");
     return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.userId, managers);
       await operationLock(c, "notification:" + b.id);
       const old = (
         await c.query("SELECT * FROM notification_requests WHERE id=$1", [b.id])
@@ -481,7 +487,7 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
         [b.id, a.farmId, a.userId, hash(b)],
       );
       await c.query(
-        "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,dedupe_key,available_at) SELECT farm_id,user_id,$3,'reminder',$4,$5,COALESCE($6::timestamptz,now()) FROM memberships WHERE farm_id=$1 AND ($2='members' OR $2='managers' AND role IN ('owner','manager') OR $2='assignee' AND user_id=$7)",
+        "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,dedupe_key,available_at) SELECT farm_id,user_id,$3,'reminder',$4,$5,COALESCE($6::timestamptz,now()) FROM memberships WHERE farm_id=$1 AND role<>'viewer' AND ($2='members' OR $2='managers' AND role IN ('owner','manager') OR $2='assignee' AND user_id=$7)",
         [
           a.farmId,
           b.audience,
@@ -502,16 +508,16 @@ export async function queueNotifications(c: PoolClient) {
     "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT e.farm_id,m.user_id,'camera','camera_escalation',jsonb_build_object('title',a.name,'kind',e.kind,'source',e.source),'camera_event',e.id,'camera-escalated:'||e.id FROM camera_events e JOIN assets a ON a.id=e.asset_id JOIN memberships m ON m.farm_id=e.farm_id AND m.role IN ('owner','manager') WHERE e.acknowledged_at IS NULL AND e.received_at<now()-interval '5 minutes' AND e.expires_at>now() ON CONFLICT DO NOTHING",
   );
   await c.query(
-    "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT t.farm_id,m.user_id,'task','task_due',jsonb_build_object('title',t.title),'task',t.id,'due:'||t.id||':'||t.version FROM tasks t JOIN memberships m ON m.farm_id=t.farm_id AND (m.user_id=t.assignee_id OR t.due_at<now()-interval '24 hours' AND m.role IN ('owner','manager')) WHERE t.due_at<=now() AND t.status NOT IN ('completed','cancelled') ON CONFLICT DO NOTHING",
+    "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT t.farm_id,m.user_id,'task','task_due',jsonb_build_object('title',t.title),'task',t.id,'due:'||t.id||':'||t.version FROM tasks t JOIN memberships m ON m.farm_id=t.farm_id AND m.role<>'viewer' AND (m.user_id=t.assignee_id OR t.due_at<now()-interval '24 hours' AND m.role IN ('owner','manager')) WHERE t.due_at<=now() AND t.status NOT IN ('completed','cancelled') ON CONFLICT DO NOTHING",
   );
   await c.query(
-    "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT t.farm_id,m.user_id,'maintenance','maintenance_due',jsonb_build_object('title',t.title),'maintenance',t.id,'maintenance:'||t.id FROM asset_maintenance t JOIN memberships m ON m.farm_id=t.farm_id AND (m.user_id=t.assignee_id OR m.role IN ('owner','manager')) WHERE t.due_at<=now() AND t.status='planned' ON CONFLICT DO NOTHING",
+    "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT t.farm_id,m.user_id,'maintenance','maintenance_due',jsonb_build_object('title',t.title),'maintenance',t.id,'maintenance:'||t.id FROM asset_maintenance t JOIN memberships m ON m.farm_id=t.farm_id AND m.role<>'viewer' AND (m.user_id=t.assignee_id OR m.role IN ('owner','manager')) WHERE t.due_at<=now() AND t.status='planned' ON CONFLICT DO NOTHING",
   );
   await c.query(
     "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT a.farm_id,m.user_id,'equipment','equipment_stale',jsonb_build_object('title',a.name),'asset',a.id,'stale:'||a.id||':'||a.last_observed_at FROM assets a JOIN memberships m ON m.farm_id=a.farm_id AND m.role IN ('owner','manager') WHERE a.integration_state LIKE 'verified-%' AND a.last_observed_at<now()-make_interval(secs=>a.stale_after_seconds) ON CONFLICT DO NOTHING",
   );
   await c.query(
-    "INSERT INTO notification_deliveries(notification_id,channel_id) SELECT n.id,c.id FROM notifications n JOIN memberships m ON m.farm_id=n.farm_id AND m.user_id=n.user_id JOIN notification_channels c ON c.user_id=n.user_id JOIN notification_preferences p ON p.farm_id=n.farm_id AND p.user_id=n.user_id WHERE n.available_at<=now() AND n.created_at>now()-interval '24 hours' AND n.acknowledged_at IS NULL AND c.verified_at IS NOT NULL AND c.disabled_at IS NULL AND CASE c.channel WHEN 'push' THEN p.push WHEN 'email' THEN p.email ELSE p.sms END ON CONFLICT DO NOTHING",
+    "INSERT INTO notification_deliveries(notification_id,channel_id) SELECT n.id,c.id FROM notifications n JOIN memberships m ON m.farm_id=n.farm_id AND m.user_id=n.user_id AND m.role<>'viewer' JOIN notification_channels c ON c.user_id=n.user_id JOIN notification_preferences p ON p.farm_id=n.farm_id AND p.user_id=n.user_id WHERE n.available_at<=now() AND n.created_at>now()-interval '24 hours' AND n.acknowledged_at IS NULL AND c.verified_at IS NOT NULL AND c.disabled_at IS NULL AND CASE c.channel WHEN 'push' THEN p.push WHEN 'email' THEN p.email ELSE p.sms END ON CONFLICT DO NOTHING",
   );
   await c.query(
     "UPDATE notification_deliveries SET state='unknown',last_error='worker_interrupted',updated_at=now() WHERE state='sending' AND started_at<now()-interval '2 minutes'",
@@ -528,7 +534,7 @@ export async function deliverNotifications(db: Pool, max = 20) {
       await c.query("SET LOCAL synchronous_commit=on");
       r = (
         await c.query(
-          "SELECT d.*,n.farm_id,n.user_id,n.message_key,n.arguments,n.acknowledged_at,c.channel,c.address_cipher,c.address_hash,c.verified_at,c.disabled_at,c.user_id AS channel_user_id,u.language,f.timezone,p.quiet_start,p.quiet_end,CASE c.channel WHEN 'push' THEN p.push WHEN 'email' THEN p.email ELSE p.sms END AS opted_in,EXISTS(SELECT 1 FROM memberships m WHERE m.farm_id=n.farm_id AND m.user_id=n.user_id AND (n.kind<>'camera' OR EXISTS(SELECT 1 FROM camera_events e WHERE e.id=n.entity_id AND e.expires_at>now() AND (m.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM camera_access ca WHERE ca.asset_id=e.asset_id AND ca.user_id=n.user_id))))) AS member FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN notification_channels c ON c.id=d.channel_id JOIN users u ON u.id=n.user_id JOIN farms f ON f.id=n.farm_id LEFT JOIN notification_preferences p ON p.farm_id=n.farm_id AND p.user_id=n.user_id WHERE d.state='pending' AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at FOR UPDATE OF d SKIP LOCKED LIMIT 1",
+          "SELECT d.*,n.farm_id,n.user_id,n.message_key,n.arguments,n.acknowledged_at,c.channel,c.address_cipher,c.address_hash,c.verified_at,c.disabled_at,c.user_id AS channel_user_id,u.language,f.timezone,p.quiet_start,p.quiet_end,CASE c.channel WHEN 'push' THEN p.push WHEN 'email' THEN p.email ELSE p.sms END AS opted_in,EXISTS(SELECT 1 FROM memberships m WHERE m.farm_id=n.farm_id AND m.user_id=n.user_id AND m.role<>'viewer' AND (n.kind<>'camera' OR EXISTS(SELECT 1 FROM camera_events e WHERE e.id=n.entity_id AND e.expires_at>now() AND (m.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM camera_access ca WHERE ca.asset_id=e.asset_id AND ca.user_id=n.user_id))))) AS member FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN notification_channels c ON c.id=d.channel_id JOIN users u ON u.id=n.user_id JOIN farms f ON f.id=n.farm_id LEFT JOIN notification_preferences p ON p.farm_id=n.farm_id AND p.user_id=n.user_id WHERE d.state='pending' AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at FOR UPDATE OF d SKIP LOCKED LIMIT 1",
         )
       ).rows[0];
       if (!r) {

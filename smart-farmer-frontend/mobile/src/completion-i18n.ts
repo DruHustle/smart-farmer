@@ -2,9 +2,19 @@ import type { Language } from './types';
 import { accountingMessages } from './accounting-i18n';
 import { trackingMarketMessages } from './tracking-market-i18n';
 import { farmToolsMessages } from './farm-tools-i18n';
+import { completionEnglish } from './english';
 
 // Draft Shona and Northern Ndebele strings. Language review is tracked separately from implementation.
 export const completionMessages: Record<string, readonly [string, string]> = {
+  verifyWithOnesa: ['Simbisa neOnesa', 'Qinisekisa nge-Onesa'],
+  commissioningOnesaHint: ['Simbisa neOnesa uchishandisa akaundi iyi, woongorora wosimbisa kuiswa kwemudziyo.', 'Qinisekisa nge-Onesa usebenzisa le akhawunti, ubusuhlola uqinisekise ukufakwa komshini.'],
+  commissioningOnesaReturned: ['Kupinda neOnesa kwapera. Ongorora wosimbisa zvawaongorora pamudziyo.', 'Ukungena nge-Onesa kuphelile. Hlola uqinisekise okuhlolileyo emshinini.'],
+  commissioningPendingIntent: ['Chikumbiro chakachengetwa chakamirira kusimbiswa kwemhinduro. Ongorora mashoko aya usati waedza zvakare.', 'Isicelo esigciniweyo silindele ukuqinisekiswa kwempendulo. Hlola lolu lwazi ungakazami futhi.'],
+  commissioning_auth_unavailable: ['Kusimbisa kuiswa kwemudziyo hakusi kuwanikwa. Vandudza woedzazve.', 'Ukuqinisekisa ukufakwa komshini akutholakali. Vuselela uzame futhi.'],
+  fresh_mfa_required: ['Simbisa zvakare neOnesa, woongorora woedzazve.', 'Qinisekisa futhi nge-Onesa, ubusuhlola uzame futhi.'],
+  reauthentication_required: ['Pasiwedhi haina kusimbiswa. Edzazve.', 'Igama lokudlula aliqinisekiswanga. Zama futhi.'],
+  onesa_account_mismatch: ['Shandisa akaundi imwe chete yeOnesa yawakapinda nayo kuti usimbise fomu iri.', 'Sebenzisa i-akhawunti efanayo ye-Onesa ongene ngayo ukuze uqinisekise leli fomu.'],
+  onesa_reauthentication_cancelled: ['Kusimbisa hakuchabatanidzwi nefomu rakavhurika. Tanga zvakare.', 'Ukuqinisekisa akusaxhunyaniswanga lefomu elivuliweyo. Qala futhi.'],
   ...accountingMessages,
   ...trackingMarketMessages,
   ...farmToolsMessages,
@@ -57,4 +67,11 @@ export const completionMessages: Record<string, readonly [string, string]> = {
 
 };
 
-export function completionText(language: Language, key: string): string | undefined { return (completionMessages[key] || completionMessages[key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`)] || completionMessages[key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())])?.[language === 'sn' ? 0 : 1]; }
+const englishMessages: Record<string, string> = completionEnglish;
+export function completionText(language: Language, key: string): string | undefined {
+  const keys = [key, key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`), key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())];
+  for (const candidate of keys) {
+    const value = language === 'en' ? englishMessages[candidate] : completionMessages[candidate]?.[language === 'sn' ? 0 : 1];
+    if (value !== undefined) return value;
+  }
+}

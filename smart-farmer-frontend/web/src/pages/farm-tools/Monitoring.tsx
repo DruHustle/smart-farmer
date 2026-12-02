@@ -3,8 +3,9 @@ import {useFarm} from '../../context';
 import {farmToolWords} from '../../farm-tools-locales';
 import {useList,useResource} from '../../lib/resources';
 import {jsonBody} from '../../lib/api';
+import {useFreshnessClock} from '../../lib/freshness-clock';
 import {displayDate,displayNumber,displayTime} from '../../lib/time';
-import {forecastDays,sensorRuleSource,weatherMetrics,type Monitoring,type Sensor,type WeatherMetric} from '../../lib/monitoring';
+import {forecastDays,sensorRuleSource,sensorIsStale,gatewayState,weatherMetrics,type Monitoring,type Sensor,type WeatherMetric} from '../../lib/monitoring';
 import {ActionForm,DataTable,MoreButton,ResourceState,text,type Row} from '../../components/completion';
 import {Badge,Empty,ExpandForm,Field,Section,formValue} from '../../components/ui';
 import {ToolHeading} from './shared';
@@ -17,17 +18,17 @@ export function WeatherAlerts(){
   return <AlertRules weather/>;
 }
 export function Sensors(){
-  const {farm,lang,t,navigate}=useFarm();const w=farmToolWords(lang);
+  const {farm,lang,t,navigate,online}=useFarm();const w=farmToolWords(lang),now=useFreshnessClock();
   const resource=useResource<Monitoring>(`/v1/farms/${farm.id}/monitoring`,{sensors:[],gateways:[],commandCapability:false});
   return <><ToolHeading name="sensors" intro="monitoringIntro"/>
-    <Section title={w.sensors} action={<button className="secondary" onClick={()=>navigate('equipment')}>{t.equipment}</button>}><ResourceState {...resource}/>{resource.value.truncated&&<p className="notice warning">{t.limitedSync}</p>}<div className="tool-card-grid">{resource.value.sensors.map(sensor=><SensorCard key={sensor.key} sensor={sensor}/>)}</div>{!resource.loading&&!resource.value.sensors.length&&<Empty title={w.noSensors} text={w.noSensorsHint}/>}</Section>
-    <Section title={w.gateways}><div className="tool-card-grid">{resource.value.gateways.map(gateway=><article key={gateway.id} className="tool-card"><div className="split"><h3>{gateway.id}</h3><Badge value={gateway.state==='online'?t.connected:gateway.state==='offline'?t.offline:t.unknown} tone={gateway.state==='offline'?'warning':''}/></div><dl className="facts-grid"><div><dt>{w.battery}</dt><dd>{gateway.batteryPercent===null?t.unknown:`${displayNumber(gateway.batteryPercent,lang,0)}%`}</dd></div><div><dt>{w.dataUsage}</dt><dd>{gateway.dataUsageMb===null?t.unknown:`${displayNumber(gateway.dataUsageMb,lang,2)} MB`}</dd></div><div><dt>{t.lastUpdated}</dt><dd>{displayTime(gateway.lastReceivedAt??'',lang,farm.timezone)}</dd></div></dl></article>)}</div>{!resource.loading&&!resource.value.gateways.length&&<Empty title={t.noData}/>}</Section>
+    <Section title={w.sensors} action={<button className="secondary" onClick={()=>navigate('equipment')}>{t.equipment}</button>}><ResourceState {...resource}/>{resource.value.truncated&&<p className="notice warning">{t.limitedSync}</p>}<div className="tool-card-grid">{resource.value.sensors.map(sensor=><SensorCard key={sensor.key} sensor={sensor} online={online&&!resource.failed} now={now}/>)}</div>{!resource.loading&&!resource.value.sensors.length&&<Empty title={w.noSensors} text={w.noSensorsHint}/>}</Section>
+    <Section title={w.gateways}><div className="tool-card-grid">{resource.value.gateways.map(gateway=>{const state=gatewayState(gateway,online&&!resource.failed,now);return <article key={gateway.id} className="tool-card"><div className="split"><h3>{gateway.id}</h3><Badge value={state==='online'?t.connected:state==='offline'?t.offline:t.unknown} tone={state!=='online'?'warning':''}/></div><dl className="facts-grid"><div><dt>{w.battery}</dt><dd>{gateway.batteryPercent===null?t.unknown:`${displayNumber(gateway.batteryPercent,lang,0)}%`}</dd></div><div><dt>{w.dataUsage}</dt><dd>{gateway.dataUsageMb===null?t.unknown:`${displayNumber(gateway.dataUsageMb,lang,2)} MB`}</dd></div><div><dt>{t.lastUpdated}</dt><dd>{displayTime(gateway.lastReceivedAt??'',lang,farm.timezone)}</dd></div></dl></article>;})}</div>{!resource.loading&&!resource.value.gateways.length&&<Empty title={t.noData}/>}</Section>
     <AlertRules sensors={resource.value.sensors}/><RecentAlerts/>
   </>;
 }
-function SensorCard({sensor}:{sensor:Sensor}){
-  const {farm,lang,t}=useFarm();const w=farmToolWords(lang);const trusted=sensor.quality==='good'&&!sensor.simulated&&sensor.commissioned;
-  return <article className="tool-card"><div className="split"><h3>{sensor.name}</h3><Badge value={sensor.simulated?t.simulated:sensor.stale?t.stale:trusted?t.fresh:w.untrusted} tone={sensor.stale||!trusted?'warning':''}/></div><p className="tool-reading">{displayNumber(sensor.value,lang)} <span>{sensor.unit}</span></p><p>{sensor.metric}</p><p className="muted">{t.source}: {sensor.source==='edge'?sensor.gatewayId:sensor.name}</p><p className="muted">{displayTime(sensor.observedAt??'',lang,farm.timezone)}</p>
+function SensorCard({sensor,online,now}:{sensor:Sensor;online:boolean;now:number}){
+  const {farm,lang,t}=useFarm();const w=farmToolWords(lang);const trusted=sensor.quality==='good'&&!sensor.simulated&&sensor.commissioned,stale=sensorIsStale(sensor,online,now);
+  return <article className="tool-card"><div className="split"><h3>{sensor.name}</h3><Badge value={sensor.simulated?t.simulated:stale?t.stale:trusted?t.fresh:w.untrusted} tone={stale||!trusted?'warning':''}/></div><p className="tool-reading">{displayNumber(sensor.value,lang)} <span>{sensor.unit}</span></p><p>{sensor.metric}</p><p className="muted">{t.source}: {sensor.source==='edge'?sensor.gatewayId:sensor.name}</p><p className="muted">{displayTime(sensor.observedAt??'',lang,farm.timezone)}</p>
     {sensor.history.length>0&&<details><summary>{w.history}</summary><DataTable title={w.history} items={sensor.history} columns={[{key:'observedAt',title:t.when,format:'time'},{key:'value',title:`${sensor.metric} (${sensor.unit})`,format:'number'}]}/></details>}
   </article>;
 }

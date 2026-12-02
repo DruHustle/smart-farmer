@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {ApiError, audit, type Context, manageRoles} from './context.js';
 import {hashPassword, verifyPassword, sha256, token} from './security.js';
 import {idempotent} from './product/common.js';
+import {lockFarmMembership} from './integrations/common.js';
 import {NODE_RED_CAPABILITY} from './node-red/types.js';
 
 const uuid=z.string().uuid();
@@ -49,7 +50,7 @@ async function revokeEquipmentCommands(client:PoolClient,farmId:string,userId:st
   }
 }
 
-export function registerIdentity(app:FastifyInstance, ctx:Context, localCredentials:boolean) {
+export function registerIdentity(app:FastifyInstance, ctx:Context, localCredentials:boolean, browserLogout?:string) {
   const {db,user,member,transaction}=ctx;
   app.post('/v1/register',{config:{rateLimit:{max:5,timeWindow:'1 minute'}}},async(req,reply)=>{
     if (!localCredentials) throw new ApiError('onesa_sign_in_required',403);
@@ -82,14 +83,37 @@ export function registerIdentity(app:FastifyInstance, ctx:Context, localCredenti
     reply.header('Cache-Control','no-store');
     return {token:value,userId:account.id,username:account.username,language:account.language,expiresAt:session.rows[0].expires_at};
   });
-  app.get('/v1/me',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const r=await db.query('SELECT id,username,language FROM users WHERE id=$1',[id]);return r.rows[0];});
-  app.patch('/v1/me',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const b=z.object({language}).strict().parse(req.body);const r=await db.query('UPDATE users SET language=$2 WHERE id=$1 RETURNING id,username,language',[id,b.language]);return r.rows[0];});
+  app.get('/v1/me',async(req,reply)=>{
+    const session=await ctx.authenticatedSession(req,reply);if(!session)return;
+    const r=await db.query('SELECT id,username,language FROM users WHERE id=$1',[session.userId]);
+    return {...r.rows[0],commissioningReauthentication:session.commissioningReauthentication};
+  });
+  app.patch('/v1/me',async(req,reply)=>{
+    const session=await ctx.authenticatedSession(req,reply);if(!session)return;
+    const b=z.object({language}).strict().parse(req.body);
+    const r=await db.query('UPDATE users SET language=$2 WHERE id=$1 RETURNING id,username,language',[session.userId,b.language]);
+    return {...r.rows[0],commissioningReauthentication:session.commissioningReauthentication};
+  });
   app.get('/v1/sessions',async(req,reply)=>{
     const id=await user(req,reply);if(!id)return;
     const hash=sha256(req.headers.authorization!.slice(7));
     const r=await db.query('SELECT id,label,created_at,expires_at,(token_hash=$2) AS current FROM sessions WHERE user_id=$1 AND expires_at>now() ORDER BY created_at DESC',[id,hash]);return {items:r.rows};
   });
-  app.delete('/v1/sessions/current',async(req,reply)=>{const id=await user(req,reply);if(!id)return;await db.query('DELETE FROM sessions WHERE token_hash=$1',[sha256(req.headers.authorization!.slice(7))]);return reply.code(204).send();});
+  app.delete('/v1/sessions/current',async(req,reply)=>{
+    const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+    if (!bearer) throw new ApiError('unauthorized',401);
+    // Possession of the opaque local token authorizes revoking that token only.
+    // An issuer outage should not prevent the holder from ending the session.
+    const {rows:[revoked]} = await db.query(
+      'DELETE FROM sessions WHERE token_hash=$1 RETURNING onesa_token_issuer',
+      [sha256(bearer)],
+    );
+    if (!revoked) throw new ApiError('unauthorized',401);
+    const {scope} = req.query as {scope?:string};
+    if (scope === 'onesa' && browserLogout && revoked.onesa_token_issuer === 'https://auth.onesa.eu/')
+      return {sharedLogout:browserLogout};
+    return reply.code(204).send();
+  });
   app.delete('/v1/sessions/:sessionId',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {sessionId}=z.object({sessionId:uuid}).parse(req.params);await db.query('DELETE FROM sessions WHERE user_id=$1 AND id=$2',[id,sessionId]);return reply.code(204).send();});
   app.post('/v1/recovery-codes',{config:{rateLimit:{max:5,timeWindow:'1 minute'}}},async(req,reply)=>{
     if (!localCredentials) throw new ApiError('onesa_sign_in_required',403);
@@ -137,14 +161,17 @@ export function registerIdentity(app:FastifyInstance, ctx:Context, localCredenti
   app.get('/v1/farms/:farmId/members',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId}=farmParams.parse(req.params);if(!await member(farmId,id))throw new ApiError('not_found',404);const r=await db.query('SELECT u.id,u.username,m.role FROM users u JOIN memberships m ON m.user_id=u.id WHERE m.farm_id=$1 ORDER BY u.username',[farmId]);return {items:r.rows};});
   app.post('/v1/farms/:farmId/invitations',async(req,reply)=>{
     const id=await user(req,reply);if(!id)return;const {farmId}=farmParams.parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);
-    const b=z.object({role:z.enum(['manager','worker','adviser']),expiresInHours:z.number().int().min(1).max(168).default(72)}).strict().parse(req.body);
+    const b=z.object({role:z.enum(['manager','worker','adviser','viewer']),expiresInHours:z.number().int().min(1).max(168).default(72)}).strict().parse(req.body);
     if(b.role==='manager'&&!await member(farmId,id,['owner']))throw new ApiError('owner_required',403);
     const invitationId=randomUUID(),value=token(),expiresAt=new Date(Date.now()+b.expiresInHours*3_600_000).toISOString();
-    await db.query('INSERT INTO invitations(id,farm_id,token_hash,role,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[invitationId,farmId,sha256(value),b.role,id,expiresAt]);
+    await transaction(async c=>{
+      await lockFarmMembership(c,farmId,id,b.role==='manager'?['owner']:manageRoles);
+      await c.query('INSERT INTO invitations(id,farm_id,token_hash,role,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)',[invitationId,farmId,sha256(value),b.role,id,expiresAt]);
+    });
     reply.header('Cache-Control','no-store');return reply.code(201).send({id:invitationId,token:value,expiresAt});
   });
   app.get('/v1/farms/:farmId/invitations',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId}=farmParams.parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);const q=z.object({limit:z.coerce.number().int().min(1).max(100).default(100),cursor:uuid.optional()}).parse(req.query);const r=await db.query('SELECT id,role,expires_at,accepted_at,created_at FROM invitations WHERE farm_id=$1 AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT $3',[farmId,q.cursor??null,q.limit+1]);return {items:r.rows.slice(0,q.limit),nextCursor:r.rows.length>q.limit?r.rows[q.limit-1].id:null};});
-  app.delete('/v1/farms/:farmId/invitations/:invitationId',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId,invitationId}=z.object({farmId:uuid,invitationId:uuid}).parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);await db.query('DELETE FROM invitations WHERE farm_id=$1 AND id=$2 AND accepted_at IS NULL',[farmId,invitationId]);return reply.code(204).send();});
+  app.delete('/v1/farms/:farmId/invitations/:invitationId',async(req,reply)=>{const id=await user(req,reply);if(!id)return;const {farmId,invitationId}=z.object({farmId:uuid,invitationId:uuid}).parse(req.params);if(!await member(farmId,id,manageRoles))throw new ApiError('not_found',404);await transaction(async c=>{await lockFarmMembership(c,farmId,id,manageRoles);await c.query('DELETE FROM invitations WHERE farm_id=$1 AND id=$2 AND accepted_at IS NULL',[farmId,invitationId]);});return reply.code(204).send();});
   app.post('/v1/invitations/accept',{config:{rateLimit:{max:10,timeWindow:'1 minute'}}},async(req,reply)=>{
     if (!localCredentials && !req.headers.authorization) throw new ApiError('onesa_sign_in_required',403);
     const b=z.object({token:z.string().length(43),username:username.optional(),password:password.optional(),language:language.optional()}).strict().parse(req.body);
@@ -184,7 +211,7 @@ export function registerIdentity(app:FastifyInstance, ctx:Context, localCredenti
   });
   app.patch('/v1/farms/:farmId/members/:userId',async(req,reply)=>{
     const id=await user(req,reply,true);if(!id)return;const {farmId,userId}=z.object({farmId:uuid,userId:uuid}).parse(req.params);if(!await member(farmId,id,['owner']))throw new ApiError('not_found',404);
-    const b=z.object({role:z.enum(['owner','manager','worker','adviser'])}).strict().parse(req.body);
+    const b=z.object({role:z.enum(['owner','manager','worker','adviser','viewer'])}).strict().parse(req.body);
     await transaction(async c=>{
       const previous=await lockMembershipChange(c,farmId,id,userId,b.role);
       await c.query('UPDATE memberships SET role=$3 WHERE farm_id=$1 AND user_id=$2',[farmId,userId,b.role]);

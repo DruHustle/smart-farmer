@@ -7,6 +7,9 @@ explicit text sharing and replies, author edits/removal, private reporting and
 source-farm-owner moderation. It does not attach private farm data or media, and
 it does not queue or replay publication offline. Unsent composer text stays in
 memory only while the form is open. See the [sharing and authority model](../../smart-farmer-backend/docs/forum.md).
+Connection loss clears displayed forum data but retains the selected discussion ID
+in memory for a fresh authorized read on reconnect. Changing account, API origin,
+farm, role or filters, or closing the workspace clears that selection.
 
 Successful device archive and Android package workflows retain review binaries for three days under their Actions run. `ios-unsigned-validation-archive` contains the inspected unsigned ARM64 Xcode archive. `android-disposable-validation-bundle` contains the AAB whose generated APK was installed and relaunched. The workflow deletes its APKs and temporary signing key after the checks. Each review artifact includes its tested Git revision, tree, app version and SHA-256 digest. Store builds require the operator’s production policy URLs and signing identities.
 
@@ -62,7 +65,7 @@ Expo SDK 58 regeneration replaces generated native output by default. Keep durab
 | Area | Native implementation |
 | --- | --- |
 | Account, people and farm | Registration, sign-in, invitation acceptance/creation/revocation, recovery codes, account sessions, farm switching, member role administration, locations and settings. Scoped advisers can record permitted observations without managerial stock/money/control powers. |
-| Shona and Ndebele | Independent `sn` and Zimbabwean Northern Ndebele `nd` catalogs, offline selector, typed form labels/validation, errors, reminders, provider/inbox states and farm-zone formatting. User preference synchronizes when connected. Original notes and units remain unchanged. |
+| English, Shona and Ndebele | Complete native-owned `en`, `sn` and Zimbabwean Northern Ndebele `nd` UI catalogs, offline selector, typed form labels/validation, errors, reminders, provider/inbox states and farm-zone formatting. New installations start in English; explicit saved choices survive sign-in and restart. Original notes and units remain unchanged. |
 | Today and tasks | Urgent incidents/alerts, downloaded tasks and recent records, task creation/assignment, progress/evidence and version-conflict review. Role/assignment determines available actions. |
 | Crops and planning | Existing irrigated-maize and new seasons; unknown facts and reasoned edits; assessment/soil/husbandry records; eight-criterion crop comparisons; sourced versioned templates; reviewed draft/approval; reschedule impact/confirmation; history/performance/closure. |
 | Chickens, rabbits and fish | Complete species-specific lifecycle forms, optional fish breeding/hatchery/nursery, opening counts/estimates and balances, sourced pre-opening history, birth/litter cohorts and identities, parents/lineage, losses/transfers, feed and sampled measurements, output stock/sales, restrictions and reconciliation. |
@@ -79,6 +82,46 @@ Expo SDK 58 regeneration replaces generated native output by default. Keep durab
 These are native screens and forms connected to the versioned backend. They are not a web view. Native UI acceptance is executed separately from the browser and from repository/unit tests; exact evidence is in the [acceptance matrix](../../smart-farmer-backend/docs/status.md).
 
 ## Offline behavior and data protection
+
+Equipment commissioning reads its challenge from the current authenticated
+`/v1/me` response. Managed owners explicitly choose **Verify with Onesa**;
+the existing code/PKCE/state/nonce flow adds the supported PAPE MFA request,
+`prompt=login` and `max_age=0`. The returned API origin and user ID must match
+the current account before its session is replaced. A closed form, account
+change, lock or sign-out invalidates that return. The same encrypted repository,
+entered form and request ID stay in place; verification never submits a command
+or commissioning request. Local and legacy password challenges remain explicit,
+and an unknown server mode disables submission.
+
+The saved workspace tab is loaded when the account's encrypted repository opens
+or changes. Native permission prompts and same-account token replacement retain
+the current tab and mounted form. A late preference read cannot override a tab
+the user has selected; errors from the current read reach the current session's
+handler, while closed or replaced repositories cannot report into the workspace.
+The portable lifecycle regressions run the actual hook with the matching,
+development-only React renderer. They do not substitute for native permission,
+scroll position or provider callback acceptance.
+
+Before an explicit commissioning submission, the exact request is retained as
+an encrypted, farm-scoped review record, excluding password and confirmation.
+The asset version is pinned when the form opens; background refresh cannot
+silently attach entered checks to a newer configuration. A settled outcome allows
+the next explicit review to use the refreshed version.
+An ambiguous response freezes those details, including the original version and
+UUID, for deliberate reconciliation. A later MFA refusal cannot erase an earlier
+unknown outcome. A matched receipt clears only that attempt's record, and a
+definitive version conflict or permanently false required check permits a new
+explicit review with a new request ID.
+A membership/role change clears it with the existing farm cache. This does not add
+commissioning to the offline outbox or automatically replay it.
+
+A successful Onesa return is displayed as completed sign-in. The API still
+requires a current signed MFA proof and owner membership before commissioning.
+The identity source documents sequenced Step Up and Policy Actions and enabled
+factors; the available deployment receipt establishes infrastructure sign-in,
+not ordinary-owner MFA completion. Actual provider and native callback acceptance
+remain required. Portable checks and draft translations do not establish that
+deployment, physical commissioning or fluent language approval.
 
 - A successful authenticated download is required before offline farm context is available. Paginated reads follow cursors to retrieve the selected resource history; cached context and its last synchronization time stay visible. Sync runs on foreground connectivity changes and explicit refresh; background execution is not guaranteed.
 - Each API origin and user ID has a separate SQLCipher database and random key stored with device-only SecureStore accessibility. Native storage encryption is checked before any schema is created. Android backup and public file sharing are disabled.
@@ -106,6 +149,17 @@ Latest local verification after the document-picker dependency:
 [Native acceptance CI](../../.github/workflows/native-acceptance.yml) uses Ubuntu/Android emulator and macOS/iPhone/iPad simulators with compiled SQLCipher apps and disposable PostgreSQL fixtures. Android and the iPhone/iPad farm suites use development builds with Metro and Maestro. The iPhone Onesa suite uses an installed Release build with embedded JavaScript and XCTest against the isolated HTTPS Portal and Farmer fixture. The farm acceptance proxy creates a deliberate network outage without mocking the business API. The farm restart path preserves an encrypted offline record, reauthenticates, reconnects and checks that the server has exactly one record. Additional checks cover permission denial, account privacy, language and tablet layout; acceptance files describe the exact scope. Raw databases, credentials and key material are not uploaded as artifacts. The farm suites retain acceptance diagnostics for three days on pull requests and seven days on main or manual runs. The iPhone Onesa suite retains sanitized role and session evidence for seven days. Successful main and manual farm runs also retain a separate debug APK or simulator preview for three days. Failed and manual iOS farm runs keep the complete Maestro simulator-system logs. Successful automated farm runs retain app-scoped logs, screenshots, JUnit, observations and assertions.
 
 For the independently witnessed administrator cold and remembered-session checks on a Mac, follow [the iPhone simulator procedure](acceptance/onesa/ios-assisted-admin.md).
+
+The next combined native qualification uses standard `macos-26` ARM runners as
+an environment comparison after unresolved Intel accessibility/main-loop stalls.
+This is not a diagnosed product fix. The current public repository uses
+[free standard hosted compute](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+Job logs record the actual Xcode/SDK/configuration/architecture. Existing device
+selection, journey assertions, retry policy and deadlines are unchanged. Debug
+simulator cache keys now include Xcode, simulator SDK and configuration, alongside the
+existing OS/architecture/native-input keys. The Release identity digest also
+binds the simulator session-trace flag. A new passing exact-source run is required; prior archive or simulator
+results do not qualify this comparison.
 
 Both platforms have compiled the final dependency set, including SQLCipher and the document picker, and passed executed native acceptance:
 
@@ -170,7 +224,46 @@ observation closes this diagnostic gap; it does not establish the timeout's
 CPU, GC or scheduling cause or claim a successful iPad journey. Native acceptance
 must still run against the new source with the existing assertions and limits.
 
-To reproduce in CI, dispatch the Native acceptance workflow for the review branch. Development APK and simulator binaries are cached by OS/architecture/native dependencies/configuration/source, with current JavaScript served by Metro. The iPhone Onesa Release cache also includes bundled app source, Xcode/SDK versions and the fixture API origin. Android creates a disposable local debug identity. iOS simulator uses ad-hoc signing. No production keystore, Apple team or release profile is invented. Documentation-only edits do not rebuild native apps.
+The iPhone farm suite also has a separate app-stall observer for the product
+journeys. It starts at the current byte offset of the private app log, after
+offline reconciliation. For at most 30 minutes it watches for a fresh, exact
+XCTest main-run-loop timeout from `SmartFarmer`; an already observed recovery
+prevents sampling. It resolves the installed app executable for that simulator
+and verifies its PID, owner, path and process start through the qualified
+same-user Darwin helper. Identity is checked again after one one-second
+`sample` capture at 10 ms intervals, with an eight-second helper deadline.
+These limits do not change any Maestro assertion, journey deadline or retry.
+
+`ios-app-stall-observation.json` retains only numeric identity/timing fields and
+at most 128 sanitized main-thread frames. The raw report stays in a private
+temporary directory and is deleted after parsing; process arguments, paths,
+addresses, other-thread contents and unrecognized report text are omitted.
+The observer is limited to the CI test context, the loopback farm fixture and
+an explicitly isolated `_test` database. Cleanup uses both a stop marker and
+an owned control pipe; a closed pipe cannot replace the journey's exit result.
+Missing identity, stale events or unsupported sample formats remain
+inconclusive. Sampling can perturb execution, and absence of an observed
+recovery does not prove continuous blockage or identify its cause.
+
+This observer addresses the evidence gap in [native run 46440505463](https://github.com/DruHustle/smart-farmer/actions/runs/46440505463)
+at `8f6b8a6`: the iPhone app stopped servicing XCTest main-loop work during
+project planning for approximately 197 seconds, while the earlier Metro
+startup observer had already finished. The separate observer still requires
+execution on the next exact source; it is not a claim that the stall is fixed.
+
+The iPhone Onesa simulator qualification enables the existing bounded session
+trace for Join touch/press delivery, handler entry, invitation request completion
+or failure, and the unchanged online guard's blocked result. The flag is part of
+the embedded Release bundle's cache digest; store builds do not enable it.
+An owned per-case log observer retains only parsed, fixed Join categories, the
+existing Today-workspace committed marker as a console-delivery baseline, and
+bounded timing/sequence fields, at most 128 records. It discards raw log text and stops
+when the case ends, after 15 minutes, or at its bounded input/record limit.
+Observer failure cannot replace the native result. Missing records remain
+inconclusive when console delivery was not established. This observation does
+not replay Join, change input/auth/network gates, or relax any assertion/deadline.
+
+To reproduce in CI, dispatch the Native acceptance workflow for the review branch. Development APK and simulator binaries are cached by OS/architecture/native dependencies/configuration/source, with current JavaScript served by Metro. The iPhone Onesa Release cache also includes bundled app source, Xcode/SDK versions, the fixture API origin and the session-trace flag. Android creates a disposable local debug identity. iOS simulator uses ad-hoc signing. No production keystore, Apple team or release profile is invented. Documentation-only changes do not automatically trigger native acceptance.
 
 ## Physical release acceptance
 
@@ -225,6 +318,31 @@ The source includes the necessary provider/permission/configuration paths. Actua
 
 ## Language review and technical references
 
+English is the default for installations without a saved language. The selector
+is available before and after sign-in, including configuration errors. Explicit
+saved Shona and Ndebele preferences are preserved. Authentication retains the
+device UI choice instead of replacing it with the account language.
+
+The native English catalog covers core navigation/authentication, all extended
+forms (including accounting, tracking and farm tools), and the forum. It is
+bundled locally and does not import another client's implementation. The account
+notification language, legacy report exports and plan-template metadata still
+use the backend's supported `sn`/`nd` contract. Selecting English retains the
+account's existing content language; it does not translate farm-authored records
+or send an unsupported account-language update. The advisor, reference and
+learning-guide endpoints already support English content independently.
+
+Native acceptance explicitly checks the new-install English screen before
+selecting Shona for the existing farm/offline journeys, exercises all three
+workspace languages, and requires English after the Onesa cold and remembered
+session paths. The locked offline restart also asserts the persisted Shona
+choice. These assertions require a new exact-source native run; prior binaries
+do not establish acceptance of this language change.
+
 Catalog completeness and form-key checks pass for Shona and Zimbabwean Northern Ndebele. **No fluent agricultural reviewer has signed off either language.** The shared review record and draft glossary are in [language-review.md](../../smart-farmer-backend/docs/language-review.md). Corrections must be applied independently to both client catalogs and any backend notification/report wording.
 
 Official references used: [Expo SDK 58](https://expo.dev/changelog/sdk-58), [SDK compatibility](https://docs.expo.dev/versions/v58.0.0/), [SQLite/SQLCipher](https://docs.expo.dev/versions/v58.0.0/sdk/sqlite/), [SecureStore](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/), [native audio](https://docs.expo.dev/versions/v58.0.0/sdk/audio/), [ImagePicker](https://docs.expo.dev/versions/v58.0.0/sdk/imagepicker/) and [notifications](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/).
+
+### iPhone forum moderation qualification
+
+Run 46811171609 retained an XCTest status-bar accessibility snapshot failure immediately after the moderation submit tap (`kAXErrorInvalidUIElement`, then driver transport refused). The installed Farmer app and preceding journeys passed their observed checkpoints; the moderation result remained unqualified. The iPhone workspace suite now separates read/report, prepared hide, prepared restore and author flows. Each hide/restore is submitted once by the existing simulator-only XCTest runner using Farmer-owned controls, exact prepared reason, explicit consent and an enabled/hittable submit. The UI must close the form, and the isolated fixture API must report the exact record, status, reason and version 2 then 3; final complete product verification remains mandatory. Android uses the same original flow commands through the shared fragments. No ambiguous mutation is replayed, no production behaviour is changed, and a fresh actual iPhone run is required.

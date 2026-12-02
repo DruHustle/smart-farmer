@@ -188,3 +188,21 @@ test('a saved search rejected at commit never receives a success response', asyn
     await f.close();
   }
 });
+
+test('a grazing boundary rejected at commit returns an error and leaves no boundary or audit entry', async () => {
+  const f = await fixture();
+  try {
+    // PostgreSQL accepts the insert but rejects COMMIT in this disposable schema.
+    await f.db.query(`ALTER TABLE livestock_geofences
+      ADD FOREIGN KEY (id) REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED`);
+    const id = randomUUID();
+    const response = await f.request('POST', `/v1/farms/${f.owner.farmId}/geofences`,
+      {id, name: 'Rejected boundary', projectId: null, latitude: 0, longitude: 0, radiusMeters: 200});
+    assert.equal(response.statusCode, 404, response.body);
+    assert.equal(response.json().error, 'related_record_not_found');
+    assert.equal((await f.db.query('SELECT id FROM livestock_geofences WHERE id=$1', [id])).rowCount, 0);
+    assert.equal((await f.db.query('SELECT id FROM audit_events WHERE entity_id=$1', [id])).rowCount, 0);
+  } finally {
+    await f.close();
+  }
+});

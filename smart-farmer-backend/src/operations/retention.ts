@@ -4,6 +4,7 @@ import { z } from "zod";
 import { audit, type Context } from "../context.js";
 import { getObjectStore } from "../integrations/object-store.js";
 import { storageUsage, storageQuota } from "../integrations/storage-quota.js";
+import { lockFarmMembership } from "../integrations/common.js";
 import { authorize, settings } from "./common.js";
 export function registerRetention(app: FastifyInstance, ctx: Context) {
   app.get("/v1/farms/:farmId/media-policy", async (req, reply) => {
@@ -35,8 +36,9 @@ export function registerRetention(app: FastifyInstance, ctx: Context) {
       .strict()
       .parse(req.body);
     return ctx.transaction(async (c) => {
+      await lockFarmMembership(c, a.farmId, a.userId, ["owner"]);
       const f = (
-          await c.query("SELECT * FROM farms WHERE id=$1 FOR UPDATE", [
+          await c.query("SELECT * FROM farms WHERE id=$1", [
             a.farmId,
           ])
         ).rows[0],

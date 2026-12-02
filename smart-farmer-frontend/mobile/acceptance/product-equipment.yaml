@@ -15,8 +15,23 @@ appId: eu.onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "more-equipment"
+# Run 46577691086 reported the asset at y=825..873 as window-visible and
+# tapped y=849, below the sheet's y=805 edge. One iOS swipe inside the sheet
+# brings the fixture's asset row into its viewport before the identifier tap.
+# Keep Android navigation and the real command review/confirmation unchanged.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          id: "sheet-close"
+      - swipe:
+          start: "50%,75%"
+          end: "50%,35%"
+          duration: 600
 - scrollUntilVisible:
-    centerElement: true
+    centerElement: false
+    visibilityPercentage: 50
     element:
       id: "asset-open-${ASSET_ID}"
     direction: DOWN

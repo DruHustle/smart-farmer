@@ -24,6 +24,8 @@ Cross-farm sharing defaults off and is stored as a separate consent choice. Enab
 
 ## Notifications and delivery truth
 
+Manual farm reminders hold the sender's current management membership before creating or replaying the request. Inbox acknowledgements and farm notification preferences also hold a current non-viewer membership while writing. A removal or demotion that commits first cannot create new reminders, acknowledge an inbox item or change its farm delivery preferences. Account-owned channel management, provider consent checks and delivery retry behavior remain separate.
+
 `NOTIFICATION_MODE=disabled` is the default. For isolated tests only, `NOTIFICATION_MODE=simulated` returns simulated outcomes and exposes ownership verification codes. Simulated mode is rejected as configured in production. Set `PROVIDER_SECRET_KEY` to a separately protected 32-byte hex key before using channels; addresses are encrypted with AES-GCM and bound to their channel ID. Preserve this key under the same custody controls as the database backup encryption key, using a distinct key value.
 
 For real delivery set `NOTIFICATION_MODE=live` and configure:
@@ -84,6 +86,8 @@ Camera configuration covers capability flags, detection zones, active schedules,
 
 Build first (`npm ci && npm run build`). `scripts/backup.mjs create` takes an exported repeatable-read PostgreSQL snapshot, dumps that exact snapshot, and copies/checksums every referenced field/camera object from the selected store. The snapshot lock prevents retention or garbage collection from deleting those objects during capture. The bundle is encrypted with AES-256-GCM; only a private owner-readable 32-byte `BACKUP_KEY_FILE` is accepted. Keep that key off the database/media host and test recovery access.
 
+Native `pg_dump` and `pg_restore` receive the selected connection URL's explicit `sslmode`, `sslrootcert`, `sslcert` and `sslkey` settings. URL values take precedence over the corresponding `PGSSL*` environment defaults; omitted values retain those defaults. Use `verify-full` for external PostgreSQL and make the referenced certificate files available to the backup account.
+
 Direct creation:
 
 ```sh
@@ -106,7 +110,9 @@ node scripts/backup.mjs restore --archive /private/backup/farm.sfbak --media-dir
 
 The restore verifies authenticated encryption and checksums before restoring a single database transaction, rejects nonempty databases/directories and checks every restored object's bytes. It restores a file-based media tree independent of the original provider. A production S3 cutover must use an empty recovery bucket/prefix and a verified upload of this tree; keep it isolated until the operator approves the switch. Restoring this directory is not an automatic production cutover.
 
-`ops/smart-farmer-backup.service` and `.timer` provide a daily backup/restore-drill schedule. Install only on the authorized host, create the dedicated OS user and protect `/etc/smart-farmer/backup.env`. Configure monitoring for failed service runs and stale/missing successful backups. `Dockerfile.backup` supplies Node 24, PostgreSQL 17 clients and Python 3.13 on Debian Trixie; it is independently buildable. The image build executes a restricted archive-extraction check as its unprivileged runtime user, verifying an ordinary file restores and traversal outside the target is refused. Mount the source media read-only when using the file store and mount the key read-only with the correct owner permissions. Destination expiry/lifecycle policies must be explicitly approved; the tool does not delete historical independent backups.
+`ops/smart-farmer-backup.service` and `.timer` run the backup and isolated restore drill on the eighth day of each month at 02:15 UTC. On the shared host, install only after verifying the `onesa-backup.slice` and its root-owned `/run/onesa-backup/backup.lock` exist. The dedicated backup OS user needs read access to the lock and a private writable `/var/lib/smart-farmer-backup` directory. Keep `/etc/smart-farmer/backup.env` protected. The service waits up to ten minutes for the shared lock, then returns exit status 75 if another backup is still running. It runs at low CPU and I/O priority with a CPU cap, a memory cap and a 30-minute start timeout. Verify the calendar and monitor the service result and age of the last independent backup. Align the age alert with the monthly schedule.
+
+`Dockerfile.backup` supplies Node 24, PostgreSQL 17 clients and Python 3.14 on Alpine. It is independently buildable. The image build executes a restricted archive-extraction check as its unprivileged runtime user, verifying an ordinary file restores and traversal outside the target is refused. Mount the source media read-only when using the file store and mount the key read-only with the correct owner permissions. Destination expiry/lifecycle policies must be explicitly approved; the tool does not delete historical independent backups.
 
 ## Migration, release and rollback
 

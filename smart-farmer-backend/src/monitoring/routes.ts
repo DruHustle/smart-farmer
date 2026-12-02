@@ -39,7 +39,12 @@ export function registerMonitoring(app: FastifyInstance, ctx: Context) {
   });
   app.get('/v1/farms/:farmId/monitoring/alerts', async (req,reply) => {
     const a=await authorize(ctx,req,reply); if(!a)return; const q=listQuery.parse(req.query);
-    return paged((await ctx.db.query('SELECT * FROM monitoring_alerts WHERE farm_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3',[a.farmId,q.cursor??null,q.limit+1])).rows,q.limit);
+    // Keep the UUID cursor contract, but anchor it to the same farm's creation
+    // time. Random UUID order must not hide a new alert behind older pages.
+    return paged((await ctx.db.query(`SELECT * FROM monitoring_alerts WHERE farm_id=$1
+      AND ($2::uuid IS NULL OR (created_at,id)<(
+        SELECT created_at,id FROM monitoring_alerts WHERE farm_id=$1 AND id=$2))
+      ORDER BY created_at DESC,id DESC LIMIT $3`,[a.farmId,q.cursor??null,q.limit+1])).rows,q.limit);
   });
   app.post('/v1/farms/:farmId/monitoring/rules', async(req,reply) => {
     const a=await authorize(ctx,req,reply,managers); if(!a)return; const b=input.parse(req.body);

@@ -1,39 +1,23 @@
 import { appStoreListings } from "./app-store-listings";
 import "./app-availability.css";
 
-function PlatformIcon({ platform }: { platform: "ios" | "android" }) {
+export function AppAvailability({heading, comingSoon}: {heading: string; comingSoon: string}) {
+  const pending = appStoreListings.filter(listing => !listing.url);
   return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      {platform === "ios" ? (
-        <path fill="currentColor" stroke="none" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
-      ) : (
-        <>
-          <path d="m7 5-2-3m12 3 2-3M3 15a9 9 0 0 1 18 0v2H3z" />
-          <circle cx="8" cy="11.5" r=".9" fill="currentColor" stroke="none" />
-          <circle cx="16" cy="11.5" r=".9" fill="currentColor" stroke="none" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-export function AppAvailability({ heading, unpublished }: { heading: string; unpublished: string }) {
-  return (
-    <section className="app-availability" aria-label={heading}>
-      <h2>{heading}</h2>
+    <section id="mobile-apps" className="app-availability" aria-labelledby="mobile-apps-title">
+      <div className="app-availability-heading">
+        <h2 id="mobile-apps-title">{heading}</h2>
+        {pending.length > 0 && <p>{comingSoon} · {pending.map(listing => listing.store).join(' / ')}</p>}
+      </div>
       <ul>
-        {appStoreListings.map(({ platform, device, store, url }) => {
-          const details = (
-            <>
-              <PlatformIcon platform={platform} />
-              <span><strong>{device}</strong><small>{store}{url ? "" : ` · ${unpublished}`}</small></span>
-            </>
-          );
-          return (
-            <li key={platform}>
-              {url ? <a className="store-listing" href={url}>{details}</a> : <span className="store-listing">{details}</span>}
-            </li>
-          );
+        {appStoreListings.map(({platform, device, store, url}) => {
+          const content = <><svg width="28" height="32" viewBox="0 0 28 32" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+            {platform === 'ios' && <rect x="2" y="3" width="17" height="24" rx="2.5"/>}
+            <rect x={platform === 'ios' ? 12 : 6} y="7" width="14" height="22" rx="2.5" fill="var(--paper)"/><path d={platform === 'ios' ? 'M17 25h4' : 'M11 25h4'}/>
+          </svg><span><strong>{device}</strong><small>{store}</small></span></>;
+          return <li key={platform}>{url
+            ? <a href={url} aria-label={`${device} · ${store}`}>{content}</a>
+            : <div className="app-platform">{content}</div>}</li>;
         })}
       </ul>
     </section>

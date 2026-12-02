@@ -9,10 +9,19 @@ appId: eu.onesa.smartfarmer
     when:
       true: ${FLOW_STATE === 'cancel'}
     commands:
+      # The browser may return an explicit issuer denial or an OS dismiss.
+      # Both must display exact, localized feedback while signed out.
       - extendedWaitUntil:
-          visible: '^(Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.])$'
+          visible: {id: auth-onesa}
           timeout: 30000
-      - assertVisible: {id: auth-onesa}
+      - assertNotVisible: {id: tab-forum}
+      - scrollUntilVisible:
+          element: '^(Onesa did not grant access to Smart Farmer[.]|Onesa sign-in was cancelled[.] You can try again[.]|Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.]|Kupinda neOnesa kwamiswa[.] Unogona kuedzazve[.]|Ukungena nge-Onesa kumisiwe[.] Ungazama futhi[.])$'
+          direction: DOWN
+          timeout: 30000
+          visibilityPercentage: 50
+          centerElement: false
+      - assertVisible: '^(Onesa did not grant access to Smart Farmer[.]|Onesa sign-in was cancelled[.] You can try again[.]|Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.]|Kupinda neOnesa kwamiswa[.] Unogona kuedzazve[.]|Ukungena nge-Onesa kumisiwe[.] Ungazama futhi[.])$'
       - assertNotVisible: {id: tab-forum}
 - runFlow:
     when:
@@ -33,10 +42,13 @@ appId: eu.onesa.smartfarmer
           visible: {id: tab-forum}
           timeout: 45000
       - assertVisible: ${FARM_NAME}
+      - assertVisible: {id: tab-today, text: '^Today$'}
+      - assertVisible: {id: tab-record, text: '^Record$'}
+      - assertVisible: {id: tab-forum, text: '^Forum$'}
       - runFlow: ../forum-open.yaml
       - scrollUntilVisible:
           element:
-            id: '^forum-open-.*$'
+            id: '^forum-open-${FORUM_DISCUSSION_ID}$'
             text: '^${FORUM_TITLE}$'
           direction: DOWN
 - runFlow:
@@ -47,6 +59,9 @@ appId: eu.onesa.smartfarmer
           visible: {id: tab-forum, selected: true}
           timeout: 45000
       - assertVisible: {id: tab-forum, selected: true}
+      - assertVisible: {id: tab-today, text: '^Today$'}
+      - assertVisible: {id: tab-record, text: '^Record$'}
+      - assertVisible: {id: tab-forum, text: '^Forum$'}
       # Preserve the protected return assertion before any navigation. On a
       # compact display, the localized audience notice pushes forum-new below
       # the viewport; scroll the already-selected forum to inspect its content.
@@ -59,16 +74,17 @@ appId: eu.onesa.smartfarmer
           element: {id: forum-new, enabled: true}
           direction: DOWN
           timeout: 30000
-      # The discussion is below the topic and search controls. Scroll the
-      # compact viewport in short increments and require its exact title and ID.
+      # The discussion can enter the compact viewport below the filter controls.
+      # Avoid another centering swipe after the exact item enters the viewport.
       - scrollUntilVisible:
           element:
-            id: '^forum-open-.*$'
+            id: '^forum-open-${FORUM_DISCUSSION_ID}$'
             text: '^${FORUM_TITLE}$'
           direction: DOWN
           timeout: 45000
           speed: 35
-          centerElement: true
+          visibilityPercentage: 50
+          centerElement: false
       - assertVisible:
-          id: '^forum-open-.*$'
+          id: '^forum-open-${FORUM_DISCUSSION_ID}$'
           text: '^${FORUM_TITLE}$'

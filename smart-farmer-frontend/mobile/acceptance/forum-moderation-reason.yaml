@@ -1,0 +1,32 @@
+appId: eu.onesa.smartfarmer
+---
+- extendedWaitUntil:
+    visible:
+      id: forum-moderation-reason
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: forum-moderation-reason
+- runFlow:
+    # XCTest can acknowledge a tap during sheet presentation before the input takes focus.
+    when:
+      platform: iOS
+      notVisible:
+        id: keyboard-dismiss
+    commands:
+      - tapOn:
+          id: forum-moderation-reason
+          enabled: true
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: keyboard-dismiss
+          timeout: 10000
+- inputText: ${FORUM_REASON}
+- runFlow: dismiss-keyboard.yaml
+- copyTextFrom:
+    id: forum-moderation-reason
+- assertTrue: ${maestro.copiedText === FORUM_REASON}

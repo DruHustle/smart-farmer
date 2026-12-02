@@ -24,6 +24,11 @@ export async function forumJourneys({page,context,apiCall,farm,token,sn,nd,uniqu
     await navigate();await visible(page.getByTestId(`forum-open-${seededId}`));
     assert.equal(await page.getByTestId(`forum-entry-${seededId}`).getByText(guestName,{exact:true}).count(),0);
     assert.equal(await page.getByTestId(`forum-entry-${seededId}`).getByText('Private forum guest farm',{exact:true}).count(),0);
+    // A newly shared soil discussion is outside this existing crops/search
+    // filter. Reconnection must return to its detail, not this earlier feed.
+    await page.getByTestId('forum-filter-topic').selectOption('crops');
+    await page.getByLabel(f.search,{exact:true}).fill(guestTitle);await page.getByRole('button',{name:f.searchButton,exact:true}).click();
+    await visible(page.getByTestId(`forum-open-${seededId}`));
     await page.getByTestId('forum-new').click();let modal=page.getByRole('dialog');
     await modal.getByTestId('forum-compose-name').fill('FieldGrower');await modal.getByTestId('forum-compose-title').fill(title);
     await modal.getByLabel(f.topic,{exact:true}).selectOption('soil');
@@ -36,6 +41,12 @@ export async function forumJourneys({page,context,apiCall,farm,token,sn,nd,uniqu
     const created=(await apiCall(`${base}/discussions?mine=true&search=${encodeURIComponent(title)}`,undefined,token)).items;
     assert.equal(created.length,1);const postId=created[0].id;
     for(const key of ['farm_id','farmId','author_id','authorId','username','payload_hash'])assert.equal(Object.hasOwn(created[0],key),false,key);
+    const beforeReconnect=forumWrites;await context.setOffline(true);await visible(page.getByText(f.offline,{exact:true}));
+    assert.equal(await page.getByRole('heading',{name:title,exact:true}).count(),0,'discussion content clears offline');
+    assert.equal(await page.getByText(literal,{exact:true}).count(),0,'the old response is not shown offline');
+    const freshThread=page.waitForResponse(response=>new URL(response.url()).pathname===`${base}/discussions/${postId}`&&response.request().method()==='GET'&&response.status()===200,{timeout:10000});
+    await context.setOffline(false);await freshThread;await visible(page.getByRole('heading',{name:title,exact:true}));
+    await visible(page.getByText(literal,{exact:true}));assert.equal(forumWrites,beforeReconnect,'reconnection performs no forum write');
     await page.getByTestId(`forum-edit-${postId}`).click();modal=page.getByRole('dialog');
     await modal.getByTestId('forum-compose-body').fill('Reviewed synthetic forum note.');await modal.getByTestId('forum-compose-consent').check();await modal.getByTestId('forum-compose-submit').click();await modal.waitFor({state:'hidden'});
     await visible(page.getByText('Reviewed synthetic forum note.',{exact:true}));
@@ -45,10 +56,14 @@ export async function forumJourneys({page,context,apiCall,farm,token,sn,nd,uniqu
     const replyId=thread.replies.items[0].id;await page.getByTestId(`forum-delete-${replyId}`).click();modal=page.getByRole('dialog');await modal.getByTestId('forum-action-consent').check();await modal.getByTestId('forum-action-submit').click();await modal.waitFor({state:'hidden'});
     await visible(page.getByTestId(`forum-entry-${replyId}`).getByText(f.removed,{exact:true}));
     thread=await apiCall(`${base}/discussions/${postId}`,undefined,token);assert.equal(thread.replies.items[0].body,'');assert.equal(thread.replies.items[0].displayName,'');
-    pass('Forum requires explicit sharing, escapes HTML as text, and supports versioned author edits and reply removal');
+    pass('Forum requires explicit sharing, preserves the selected discussion through reconnect, escapes HTML and supports author edits/removal');
 
     checkpoint('Forum topic discovery, cross-farm report and owner-scoped moderation');
-    await page.getByRole('button',{name:f.back,exact:true}).click();await page.getByTestId('forum-filter-topic').selectOption('crops');
+    await page.getByRole('button',{name:f.back,exact:true}).click();await visible(page.getByTestId(`forum-open-${seededId}`));
+    await context.setOffline(true);await visible(page.getByText(f.offline,{exact:true}));
+    await context.setOffline(false);await visible(page.getByTestId(`forum-open-${seededId}`));
+    assert.equal(await page.getByTestId('forum-reply').count(),0,'Back clears the discussion selected for reconnect');
+    await page.getByTestId('forum-filter-topic').selectOption('crops');
     await visible(page.getByTestId(`forum-open-${seededId}`));assert.equal(await page.getByTestId(`forum-open-${postId}`).count(),0);
     await page.getByLabel(f.search,{exact:true}).fill(guestTitle);await page.getByRole('button',{name:f.searchButton,exact:true}).click();
     await page.getByTestId(`forum-open-${seededId}`).click();await visible(page.getByRole('heading',{name:guestTitle,exact:true}));

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/ios-device-archive.yml'
       - 'scripts/ios-device-distribution.sh'
+      - 'scripts/mobile_release/**'
       - 'smart-farmer-frontend/mobile/App.tsx'
       - 'smart-farmer-frontend/mobile/index.js'
       - 'smart-farmer-frontend/mobile/app.json'
@@ -52,6 +53,9 @@ jobs:
         run: |
           npx --no-install expo prebuild --no-install --platform ios
           pod install --project-directory=ios
+      - name: Validate actual CocoaPods privacy aggregation
+        working-directory: .
+        run: python3 scripts/mobile_release/source_guard.py --prepared-manifest > "$RUNNER_TEMP/ios-privacy-aggregation.json"
       - name: Archive a generic ARM64 iPhoneOS device build and inspect the embedded product
         run: |
           archive="$RUNNER_TEMP/SmartFarmer-device.xcarchive"
@@ -63,6 +67,7 @@ jobs:
           LC_ALL=C grep -aFq -- "$EXPO_PUBLIC_COMMUNITY_RULES_URL" "$bundle"
           review="$RUNNER_TEMP/ios-archive-review"
           mkdir "$review"
+          cp "$RUNNER_TEMP/ios-privacy-aggregation.json" "$review/privacy-aggregation.json"
           ditto -c -k --sequesterRsrc --keepParent "$archive" "$review/SmartFarmer-unsigned.xcarchive.zip"
           cd "$review"
           shasum -a 256 SmartFarmer-unsigned.xcarchive.zip > SHA256SUMS

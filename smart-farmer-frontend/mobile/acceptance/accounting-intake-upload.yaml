@@ -1,8 +1,21 @@
 appId: eu.onesa.smartfarmer
 ---
 - runFlow: activate-ios.yaml
+# Apple's password prompt can arrive after the restored draft was verified.
+# Decline only the observed exact sheet before checking the restored invoice's
+# upload control. No upload or credential action is retried.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          when:
+            visible: '^Save Password\?$'
+          commands:
+            - assertVisible: '^Securely store your password so it’s filled automatically the next time you need it\.$'
+            - runFlow: dismiss-password-save.yaml
+      - assertNotVisible: '^Save Password\?$'
 - scrollUntilVisible:
-    centerElement: true
     element:
       id: '^invoice-upload-[0-9a-f-]+$'
     direction: DOWN
@@ -10,6 +23,7 @@ appId: eu.onesa.smartfarmer
 # This is the only upload consent. No capture or restart step submits the source.
 - tapOn:
     id: '^invoice-upload-[0-9a-f-]+$'
+    enabled: true
 - extendedWaitUntil:
     notVisible:
       id: '^invoice-upload-[0-9a-f-]+$'

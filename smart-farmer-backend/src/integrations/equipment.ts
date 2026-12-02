@@ -174,7 +174,9 @@ async function recordResult(
   const revokedInFlight =
     cmd.status === "outcome_unknown" &&
     ["actor_membership_revoked", "actor_role_revoked"].includes(cmd.reason) &&
-    new Date(cmd.expires_at).getTime() > Date.now();
+    new Date(cmd.expires_at).getTime() > Date.now() &&
+    // Late device outcomes remain evidence; a pre-write ACK cannot reopen control.
+    data.status !== "acknowledged";
   if (!["authorized", "dispatched", "acknowledged"].includes(cmd.status) && !revokedInFlight) {
     if (
       cmd.status === data.status &&

@@ -12,9 +12,9 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['smart-farmer-frontend/mobile/**', 'smart-farmer-backend/**', 'smart-farmer-frontend/web/src/Auth.tsx', 'smart-farmer-frontend/web/src/lib/native-return.ts', 'scripts/portal-device-fixture.mjs', 'scripts/device-fixture/**', '.github/workflows/native-acceptance.yml', '!smart-farmer-backend/docs/**', '!smart-farmer-backend/*.md', '!smart-farmer-backend/edge/*.md', '!smart-farmer-frontend/mobile/*.md']
+    paths: ['smart-farmer-frontend/mobile/**', 'smart-farmer-backend/**', 'smart-farmer-frontend/web/src/Auth.tsx', 'smart-farmer-frontend/web/src/lib/native-return.ts', 'smart-farmer-frontend/web/vercel.json', 'scripts/portal-device-fixture.mjs', 'scripts/device-fixture/**', '.github/workflows/native-acceptance.yml', '!smart-farmer-backend/docs/**', '!smart-farmer-backend/*.md', '!smart-farmer-backend/edge/*.md', '!smart-farmer-frontend/mobile/*.md']
   pull_request:
-    paths: ['smart-farmer-frontend/mobile/**', 'smart-farmer-backend/**', 'smart-farmer-frontend/web/src/Auth.tsx', 'smart-farmer-frontend/web/src/lib/native-return.ts', 'scripts/portal-device-fixture.mjs', 'scripts/device-fixture/**', '.github/workflows/native-acceptance.yml', '!smart-farmer-backend/docs/**', '!smart-farmer-backend/*.md', '!smart-farmer-backend/edge/*.md', '!smart-farmer-frontend/mobile/*.md']
+    paths: ['smart-farmer-frontend/mobile/**', 'smart-farmer-backend/**', 'smart-farmer-frontend/web/src/Auth.tsx', 'smart-farmer-frontend/web/src/lib/native-return.ts', 'smart-farmer-frontend/web/vercel.json', 'scripts/portal-device-fixture.mjs', 'scripts/device-fixture/**', '.github/workflows/native-acceptance.yml', '!smart-farmer-backend/docs/**', '!smart-farmer-backend/*.md', '!smart-farmer-backend/edge/*.md', '!smart-farmer-frontend/mobile/*.md']
 permissions:
   contents: read
 env:
@@ -115,7 +115,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: DruHustle/onesa-portal
-          ref: 5732299004dccef89df144e0ff8362d2342b3a94
+          ref: 58c87dd2288c6935a3b20e53090351e2e6b988ce
           path: qualification-portal
           persist-credentials: false
       - name: Install real Portal and browser callback dependencies
@@ -175,13 +175,22 @@ jobs:
   ios:
     strategy:
       fail-fast: false
+      # Keep all four suites, but avoid exhausting hosted Apple runner acquisition
+      # while the separate archive and installation workflows are also active.
+      max-parallel: 2
       matrix:
         # A diagnostic-only draft PR can run Onesa iPhone first, without
         # spending three simulator jobs on code unrelated to the failure.
         # Remove [ios-onesa-only] and requalify all suites before merging.
-        suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || ((inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
+        # Main releases require the independent invoice check as well.
+        suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || (((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
+    # Compare the standard ARM environment after unresolved Intel UI stalls.
+    # This is an environment qualification, not a claim that the stalls are fixed.
     runs-on: macos-26
-    timeout-minutes: ${{ matrix.suite == 'onesa' && 105 || 75 }}
+    # The cold farm projection is 104m50s. Tablet's measured cold build adds
+    # 23m33s to its 80m14s recovery estimate, before the warm reset.
+    # Give only those suites job headroom; action deadlines stay fixed.
+    timeout-minutes: ${{ (matrix.suite == 'farm' || matrix.suite == 'tablet') && 120 || matrix.suite == 'invoice' && 75 || 105 }}
     concurrency:
       group: native-ios-${{ matrix.suite }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -189,6 +198,8 @@ jobs:
       DATABASE_URL: postgresql://native_ci@127.0.0.1:5432/smart_farmer_test
       IOS_CONFIGURATION: ${{ matrix.suite == 'onesa' && 'Release' || 'Debug' }}
       EXPO_PUBLIC_API_URL: ${{ matrix.suite == 'onesa' && 'https://127.0.0.1:46502' || 'http://127.0.0.1:3001' }}
+      EXPO_PUBLIC_NATIVE_SESSION_TRACE: ${{ matrix.suite == 'onesa' && '1' || '0' }}
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: '60000'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -197,7 +208,9 @@ jobs:
         with: {distribution: temurin, java-version: 17}
       - name: Check iOS submitted-login recovery
         if: matrix.suite != 'onesa'
-        run: python3 -m unittest discover -s smart-farmer-frontend/mobile/acceptance -p 'test_ios_*.py' -v
+        run: |
+          python3 -m unittest discover -s smart-farmer-frontend/mobile/acceptance -p 'test_ios_*.py' -v
+          node --test smart-farmer-frontend/mobile/acceptance/forum-moderation-evidence.test.mjs
       - name: Start isolated PostgreSQL
         run: |
           brew install postgresql@17
@@ -209,6 +222,20 @@ jobs:
       - run: npm ci --prefix smart-farmer-backend
       - name: Install supplier invoice extraction tools
         run: brew install tesseract poppler
+      - name: Record the simulator toolchain and bind the Debug cache
+        id: ios-toolchain
+        run: |
+          set -euo pipefail
+          xcode_version=$(xcodebuild -version)
+          simulator_sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          [[ -n "$xcode_version" && ${#xcode_version} -le 160 ]]
+          [[ -n "$simulator_sdk" && ${#simulator_sdk} -le 32 ]]
+          printf '%s\nSimulator SDK: %s\nConfiguration: %s\nRunner architecture: %s\n' \
+            "$xcode_version" "$simulator_sdk" "$IOS_CONFIGURATION" "$RUNNER_ARCH"
+          if [[ "$IOS_CONFIGURATION" == Debug ]]; then
+            digest=$(printf '%s\n' "$xcode_version" "$simulator_sdk" "$IOS_CONFIGURATION" | shasum -a 256 | cut -d ' ' -f 1)
+            echo "prefix=debug-toolchain-$digest-" >> "$GITHUB_OUTPUT"
+          fi
       - name: Identify the bundled iPhone identity fixture
         if: matrix.suite == 'onesa'
         id: ios-release
@@ -221,7 +248,7 @@ jobs:
             node --version
             xcodebuild -version
             xcrun --sdk iphonesimulator --show-sdk-version
-            printf '%s\n' "$IOS_CONFIGURATION" "$EXPO_PUBLIC_API_URL"
+            printf '%s\n' "$IOS_CONFIGURATION" "$EXPO_PUBLIC_API_URL" "$EXPO_PUBLIC_NATIVE_SESSION_TRACE"
           } | shasum -a 256 | cut -d ' ' -f 1)
           echo "prefix=identity-release-$digest-" >> "$GITHUB_OUTPUT"
       - name: Restore matching native iOS simulator binary
@@ -229,7 +256,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/SmartFarmer-simulator.zip
-          key: native-ios-${{ steps.ios-release.outputs.prefix }}simulator-adhoc-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('smart-farmer-frontend/mobile/package-lock.json', 'smart-farmer-frontend/mobile/app.json', 'smart-farmer-frontend/mobile/plugins/**', 'smart-farmer-frontend/mobile/android/**', 'smart-farmer-frontend/mobile/ios/**') }}
+          key: native-ios-${{ steps.ios-release.outputs.prefix }}${{ steps.ios-toolchain.outputs.prefix }}simulator-adhoc-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('smart-farmer-frontend/mobile/package-lock.json', 'smart-farmer-frontend/mobile/app.json', 'smart-farmer-frontend/mobile/plugins/**', 'smart-farmer-frontend/mobile/android/**', 'smart-farmer-frontend/mobile/ios/**') }}
       - name: Compile native SQLCipher iOS simulator application
         if: steps.ios-binary.outputs.cache-hit != 'true'
         working-directory: smart-farmer-frontend/mobile
@@ -267,7 +294,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: DruHustle/onesa-portal
-          ref: 5732299004dccef89df144e0ff8362d2342b3a94
+          ref: 58c87dd2288c6935a3b20e53090351e2e6b988ce
           path: qualification-portal
           persist-credentials: false
       - name: Install real Portal and browser callback dependencies
@@ -292,7 +319,7 @@ jobs:
         # the 240s deadline (observed late server boot with zero UI commands).
         # Allow the actual driver to finish booting; retain all real journey asserts.
         env:
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: ${{ matrix.suite == 'tablet' && '360000' || '240000' }}
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '600000'
           NATIVE_SUITE: ${{ matrix.suite }}
           NATIVE_TABLET_SEPARATE: '1'
         run: |

@@ -1,0 +1,16 @@
+appId: eu.onesa.smartfarmer
+---
+- extendedWaitUntil:
+    notVisible:
+      id: forum-action-submit
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: forum-mode
+    centerElement: true
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: forum-mode
+- tapOn:
+    id: forum-mode-option-all

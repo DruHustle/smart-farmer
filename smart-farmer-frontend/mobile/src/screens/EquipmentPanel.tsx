@@ -9,12 +9,14 @@ import { farmNow } from '../time';
 import type { Language } from '../types';
 import { Button, Card, Choice, Notice, Sheet, styles } from '../ui';
 import type { Workspace } from '../use-workspace';
+import type { ReauthenticateSession } from '../session-reauthentication';
 import { MediaPanel } from './MediaPanel';
+import { CommissioningForm } from './CommissioningForm';
 
 type Props = { work: Workspace; language: Language };
 const zone = (work: Workspace) => work.snapshot?.farm.timezone || 'Africa/Harare';
 
-export function EquipmentPanel({ work, language, onNativePrompt }: Props & { onNativePrompt: (active: boolean) => void }) {
+export function EquipmentPanel({ work, language, onNativePrompt, onReauthenticate }: Props & { onNativePrompt: (active: boolean) => void; onReauthenticate: ReauthenticateSession }) {
   const [selected, setSelected] = useState(''); const [create, setCreate] = useState(false);
   const asset = work.snapshot?.assets.find(item => item.id === selected);
   return <><Notice text={textFor(language).equipmentHint} /><Button secondary title={textFor(language).refresh} busy={work.busy} onPress={() => { void work.refresh(); }} />
@@ -23,11 +25,11 @@ export function EquipmentPanel({ work, language, onNativePrompt }: Props & { onN
     <Sheet title={textFor(language).newAsset} visible={create} onClose={() => setCreate(false)} closeLabel={textFor(language).close} keyboardDismissLabel={textFor(language).hideKeyboard}>
       <Form work={work} language={language} fields={[textField('name', true), selectField('category', options(language, ['borehole', 'pump', 'pivot', 'valve', 'tank', 'sensor', 'power', 'camera', 'other']), true), textField('model'), selectField('protocol', options(language, ['unconfigured', 'simulator']), true), selectField('parentAssetId', assetOptions(work)), numericField('staleAfterSeconds', true, { type: 'integer', minimum: 10, maximum: 3600 })]} initial={{ protocol: 'unconfigured', staleAfterSeconds: 120 }} submit={body => work.api.request(farmPath(work, '/assets'), 'POST', body)} onSaved={async () => { setCreate(false); await work.refresh(); }} />
     </Sheet>
-    <Sheet title={asset?.name || textFor(language).equipment} visible={Boolean(asset)} onClose={() => setSelected('')} closeLabel={textFor(language).close} keyboardDismissLabel={textFor(language).hideKeyboard}>{asset ? <AssetDetail key={asset.id} work={work} language={language} asset={{ ...asset }} onNativePrompt={onNativePrompt} /> : null}</Sheet>
+    <Sheet title={asset?.name || textFor(language).equipment} visible={Boolean(asset)} onClose={() => setSelected('')} closeLabel={textFor(language).close} keyboardDismissLabel={textFor(language).hideKeyboard}>{asset ? <AssetDetail key={asset.id} work={work} language={language} asset={{ ...asset }} onNativePrompt={onNativePrompt} onReauthenticate={onReauthenticate} /> : null}</Sheet>
   </>;
 }
 
-function AssetDetail({ work, language, asset, onNativePrompt }: Props & { asset: Row; onNativePrompt: (active: boolean) => void }) {
+function AssetDetail({ work, language, asset, onNativePrompt, onReauthenticate }: Props & { asset: Row; onNativePrompt: (active: boolean) => void; onReauthenticate: ReauthenticateSession }) {
   const [tab, setTab] = useState('telemetry'); const [maintenance, setMaintenance] = useState<Row | null>(null);
   const base = farmPath(work, `/assets/${asset.id}`); const owner = work.selectedFarm?.role === 'owner';
   const data = usePanel(work, `asset:${asset.id}`, async () => { const [commands, telemetry, usage, maintenance, locations] = await Promise.all([allPages<Row>(work.api, `${base}/commands`), allPages<Row>(work.api, `${base}/telemetry`), allPages<Row>(work.api, `${base}/usage`), allPages<Row>(work.api, `${base}/maintenance`), allPages<Row>(work.api, farmPath(work, '/locations'))]); return { commands, telemetry, usage, maintenance, locations }; });
@@ -59,7 +61,7 @@ function AssetDetail({ work, language, asset, onNativePrompt }: Props & { asset:
     {tab === 'media' ? <MediaPanel work={work} language={language} assetId={string(asset.id)} onNativePrompt={onNativePrompt} /> : null}
     {tab === 'edit' && work.canManage ? <Form work={work} language={language} key={string(asset.version)} includeId={false} fields={[textField('name', true), ...['make', 'model', 'controller', 'firmware'].map(key => textField(key)), selectField('locationId', (data.value?.locations || []).map(item => ({ value: string(item.id), label: string(item.name) }))), selectField('responsibleId', memberOptions(work)), numericField('staleAfterSeconds', true, { type: 'integer', minimum: 10, maximum: 3600 }), textField('notes', false, { multiline: true }), textField('reason', true)]} initial={{ ...asset, locationId: asset.location_id, responsibleId: asset.responsible_id, staleAfterSeconds: asset.stale_after_seconds }} submit={body => work.api.request(base, 'PATCH', { ...body, version: asset.version })} onSaved={reload} /> : null}
     {tab === 'integration' && owner ? <IntegrationForm work={work} language={language} asset={asset} onSaved={reload} /> : null}
-    {tab === 'commissioning' && owner ? <Form work={work} language={language} hint={textFor(language).equipmentHint} fields={[selectField('mode', options(language, ['read_only', 'control']), true), ...['identityVerified', 'mappingVerified', 'localInterlocksVerified', 'manualOverrideVerified', 'networkLossVerified', 'feedbackVerified'].map(key => ({ key, type: 'boolean' as const })), textField('evidence', true, { multiline: true, maxLength: 5000 }), { key: 'password', type: 'password', required: true }]} submit={body => { const { id, mode, evidence, password, ...checks } = body; return work.api.request(`${base}/commissioning`, 'POST', { id, mode, checks, evidence, password, version: asset.version, confirmed: true }); }} onSaved={reload} /> : null}
+    {tab === 'commissioning' && owner ? <CommissioningForm work={work} language={language} asset={asset} onReauthenticate={onReauthenticate} onSaved={reload} /> : null}
   </>;
 }
 

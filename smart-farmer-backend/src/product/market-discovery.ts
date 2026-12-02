@@ -46,6 +46,7 @@ export function registerMarketDiscovery(app:FastifyInstance,ctx:Context) {
     const user=await actor(ctx,req,reply);if(!user)return;
     const b=searchInput.parse(req.body);
     const saved = await ctx.transaction(async c=>{
+      await c.query('SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',[user]);
       const count=await c.query('SELECT count(*)::int AS count FROM market_saved_searches WHERE user_id=$1',[user]);
       if(Number(count.rows[0].count)>=30)throw new ApiError('saved_search_limit',409);
       const created=await c.query('INSERT INTO market_saved_searches(id,user_id,query,category,area,currency,min_price,max_price,condition_query,notify) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,query,category,area,currency,min_price,max_price,condition_query,notify',[b.id,user,b.query,b.category,b.area,b.currency,b.minPrice,b.maxPrice,b.condition,b.notify]);

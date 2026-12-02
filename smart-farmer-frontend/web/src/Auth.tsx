@@ -3,7 +3,7 @@ import {useEffect, useRef, useState, type FormEvent} from 'react';
 import type {Lang, SessionIdentity, Snapshot} from './types';
 import {catalog, errorLabel, languageOptions} from './locales';
 import {apiOrigin, request, jsonBody} from './lib/api';
-import {Vault} from './lib/vault';
+import {hasSavedFarmPasswordRecords, Vault} from './lib/vault';
 import {nativeReturnLink} from './lib/native-return';
 import {beginOnesa, finishOnesa, type OnesaConfig} from './lib/onesa';
 import {destination, pagePath, registrationReturn, registrationUrl, rememberRegistration, takeRegistration, type Page} from './lib/destination';
@@ -23,6 +23,7 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   const [nativeLink, setNativeLink] = useState<string | null>(null);
   const [onesa, setOnesa] = useState<OnesaConfig | null>(null);
   const [localCredentials, setLocalCredentials] = useState(false);
+  const [savedFarmRecords, setSavedFarmRecords] = useState(false);
   const [configFailure, setConfigFailure] = useState(false);
   const [configAttempt, setConfigAttempt] = useState(0);
   // Highlight the feature a shared link or earlier action was heading for (never the default home route).
@@ -37,6 +38,13 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   const words = useRef(t);
   afterLogin.current = onLogin;
   words.current = t;
+  useEffect(() => {
+    let active = true;
+    void hasSavedFarmPasswordRecords(apiOrigin).then(found => {
+      if (active) setSavedFarmRecords(found);
+    }).catch(() => { /* Storage may be unavailable in private browsing. */ });
+    return () => {active = false;};
+  }, []);
   useEffect(() => {
     let mounted = true;
     if (location.pathname === '/auth/onesa/callback') {
@@ -67,9 +75,8 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
 
   useEffect(() => {
     if (!onesa || location.pathname !== registrationReturn) return;
-    const path = takeRegistration(sessionStorage);
-    history.replaceState(null, '', path || '/');
-    if (!path) return;
+    const path = takeRegistration(sessionStorage) ?? '/';
+    history.replaceState(null, '', path);
     setBusy(true);
     void beginOnesa(onesa, accountLanguage).catch(error => {
       setBusy(false);
@@ -149,27 +156,40 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       await signIn(username, password);
     } catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}
   }
+  const accountLinks: Mode[] = localCredentials ? ['join', 'recover'] : [];
+  if (mode === 'offlineUnlock' && !localCredentials) accountLinks.push('signIn');
+  if (mode !== 'offlineUnlock' && savedFarmRecords) accountLinks.push('offlineUnlock');
   if (nativeLink) return <main className="auth-screen"><section className="auth-card"><h1>Smart Farmer</h1><a className="primary" href={nativeLink}>{t.returnToApp}</a></section></main>;
   if (createdAccount) return <div className="auth-screen"><main className="recovery-screen"><div className="brand"><span className="brand-mark"><Icon name="lock"/></span><strong>Smart Farmer</strong></div><section className="auth-card"><h1>{t.recoveryCode}</h1><p>{t.keepCode}</p><div className="secret-result"><code>{createdAccount.recoveryCode}</code></div><p className="muted small">{t.recoveryHint}</p>{message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy} onClick={() => void continueAfterRegistration()}>{busy ? t.working : t.savedCode}</button></section></main></div>;
   if (challenge) return <div className="auth-screen"><main className="recovery-screen"><div className="brand"><span className="brand-mark"><Icon name="lock"/></span><strong>Smart Farmer</strong></div><section className="auth-card"><h1>{t.recoverDrafts}</h1><p className="muted">{t.recoveryArchiveHint}</p><form className="form-grid" onSubmit={async e => {e.preventDefault(); const previous = String(new FormData(e.currentTarget).get('previousPassword')); setBusy(true); setMessage(''); try {const v = await Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial, previous); onLogin(v);} catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}}}><Field label={t.previousPassword}><input name="previousPassword" type="password" required autoComplete="current-password"/></Field><button className="primary" disabled={busy}>{t.recoverDrafts}</button><button type="button" className="secondary" disabled={busy} onClick={() => {setBusy(true); void Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial).then(onLogin).catch(error => setMessage(errorLabel(t, error))).finally(() => setBusy(false));}}>{t.freshCache}</button>{message && <p className="notice error" role="alert">{message}</p>}</form></section></main></div>;
-  return <div className="auth-screen"><div className="auth-hero"><header className="auth-top"><a className="brand" href="/" aria-label="Smart Farmer"><span className="brand-mark"><Icon name="leaf" size={23}/></span><strong>Smart Farmer</strong></a><Field label={t.language}><select aria-label={t.language} value={language} onChange={e => onLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select></Field></header>
-    <main className="auth-main"><section className="auth-intro"><span className="eyebrow">SMART FARMER · ZIMBABWE</span><h1>{t.welcome}</h1><p>{t.intro}</p><div className="intro-items"><span><Icon name="leaf"/>{t.crop}</span><span><Icon name="animal"/>{t.animals}</span><span><Icon name="equipment"/>{t.equipment}</span></div><div className="privacy-note"><Icon name="lock"/><span>{t.privacy}</span></div><AppAvailability heading={t.farmerApps} unpublished={t.notPublished}/></section>
-      <section className="auth-card" ref={signInCard}>{localCredentials && <div className="auth-tabs"><button type="button" className={mode === 'signIn' ? 'selected' : ''} onClick={() => {setMode('signIn'); setMessage('');}}>{t.signIn}</button><button type="button" className={mode === 'register' ? 'selected' : ''} onClick={() => {setMode('register'); setMessage('');}}>{t.register}</button></div>}
+  return <div className="auth-screen"><div className="auth-hero"><div className="field-hero-photo" aria-hidden="true"/><header className="auth-top"><a className="brand" href="/" aria-label="Smart Farmer"><span className="brand-mark"><Icon name="leaf" size={23}/></span><strong>Smart Farmer</strong></a><nav className="auth-section-links" aria-label={t.previewNavigation}><a href="#features">{t.previewFeatures}</a><a href="#mobile-apps">{t.previewMobileApps}</a></nav><Field label={t.language}><select aria-label={t.language} value={language} onChange={e => onLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select></Field></header>
+    <main className="auth-main"><section className="auth-intro"><h1>{t.welcome}</h1><p>{t.intro}</p></section>
+      <section className={onesa && !localCredentials && mode === 'signIn' ? 'auth-card hero-signin' : 'auth-card'} ref={signInCard}>{localCredentials && <div className="auth-tabs"><button type="button" className={mode === 'signIn' ? 'selected' : ''} onClick={() => {setMode('signIn'); setMessage('');}}>{t.signIn}</button><button type="button" className={mode === 'register' ? 'selected' : ''} onClick={() => {setMode('register'); setMessage('');}}>{t.register}</button></div>}
         <h2>{t[mode]}</h2>{destination(location).page === 'account-deletion' && <div className="notice"><strong>{t.deletionTitle}</strong><p>{t.deletionInfo}</p></div>}
-        {mode !== 'offlineUnlock' && configFailure && <p role="status">{t.onesa_unavailable} <a href="https://account.onesa.eu/account">{t.onesaAccountEntry}</a> <button className="text-button" onClick={() => setConfigAttempt(n => n + 1)}>{t.retry}</button></p>}{mode === 'offlineUnlock' && <p className="muted">{t.offlineUnlockHint}</p>}{mode === 'recover' && <p className="muted">{t.recoveryHint}</p>}
+        {mode !== 'offlineUnlock' && configFailure && <p role="status">{t.onesa_unavailable} <button className="text-button" onClick={() => setConfigAttempt(n => n + 1)}>{t.retry}</button></p>}{mode === 'offlineUnlock' && <p className="muted">{t.offlineUnlockHint}</p>}{mode === 'recover' && <p className="muted">{t.recoveryHint}</p>}
         {mode !== 'offlineUnlock' && onesa && <button type="button" className="primary onesa-signin" disabled={busy} onClick={() => {
           setBusy(true); void beginOnesa(onesa,accountLanguage).catch(error => {setBusy(false);setMessage(errorLabel(t,error));});
-        }}>{t.onesaSignIn}</button>}
-        {!localCredentials && mode !== 'offlineUnlock' && (['user','admin'] as const).map(audience=><a key={audience} href={registrationUrl(audience)} onClick={() => rememberRegistration(sessionStorage, new URL(location.href))}>{audience==='admin'?t.requestOnesaAdmin:t.createOnesaAccount}</a>)}
+        }}>{t.signIn}</button>}
+        {!localCredentials && mode !== 'offlineUnlock' && (onesa?.signup === true
+            ? <button type="button" className="text-button" disabled={busy} onClick={() => {
+                setBusy(true);
+                void beginOnesa(onesa,accountLanguage,true).catch(error => {setBusy(false);setMessage(errorLabel(t,error));});
+              }}>{t.createOnesaAccount}</button>
+            : <a href={registrationUrl('user')} onClick={() => rememberRegistration(sessionStorage, new URL(location.href))}>{t.createOnesaAccount}</a>)}
         {!localCredentials && mode !== 'offlineUnlock' && message && <p className="notice error" role="alert">{message}</p>}
         {(localCredentials || mode === 'offlineUnlock') && <form noValidate onSubmit={submit} className="form-grid" aria-label={t[mode]}><Field label={t.username}><input name="username" required minLength={3} maxLength={80} pattern="[A-Za-z0-9._\-]+" autoComplete="username" autoCapitalize="none" spellCheck={false}/></Field>
           {mode === 'join' && <Field label={t.invitationToken}><input name="invitationToken" required autoComplete="off" spellCheck={false}/></Field>}
           {mode === 'recover' && <Field label={t.recoveryCode}><input name="recoveryCode" required autoComplete="off" spellCheck={false}/></Field>}
-          <Field label={mode === 'recover' ? t.newPassword : t.password} hint={t.passwordHint}><input name="password" type="password" required minLength={12} maxLength={128} autoComplete={mode === 'register' || mode === 'recover' || mode === 'join' ? 'new-password' : 'current-password'}/></Field>
+          <Field label={mode === 'recover' ? t.newPassword : t.password} hint={mode === 'offlineUnlock' ? undefined : t.passwordHint}><input name="password" type="password" required minLength={12} maxLength={128} autoComplete={mode === 'register' || mode === 'recover' || mode === 'join' ? 'new-password' : 'current-password'}/></Field>
           {mode === 'register' && <Field label={t.farmName}><input name="farmName" required maxLength={100} placeholder="Lawfield Farm"/></Field>}
-          {message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy}>{busy ? t.working : t.continue}<Icon name="chevron" size={18}/></button>
-        </form>}<div className="auth-links">{(localCredentials ? ['join', 'recover', 'offlineUnlock'] as const : mode === 'offlineUnlock' ? ['signIn'] as const : ['offlineUnlock'] as const).map(item => <button type="button" key={item} className="text-button" onClick={() => {setMode(item); setMessage('');}}>{t[item]}</button>)}</div>
-      </section></main></div><PublicPreview t={t} busy={busy} target={target} onOpen={openFeature} onBrowse={browse}/>{guestTab && <GuestMarket key={guestTab} t={t} lang={language} tab={guestTab} shared={sharedListing} busy={busy} onTab={browse} onSignIn={signInFor}/>}
+          {message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy}>{busy ? t.working : mode === 'offlineUnlock' ? t.offlineUnlock : t.continue}<Icon name="chevron" size={18}/></button>
+        </form>}{accountLinks.length > 0 && <div className="auth-links">{accountLinks.map(item => <button type="button" key={item} className="text-button" onClick={() => {setMode(item); setMessage('');}}>{t[item]}</button>)}</div>}
+      </section></main></div>
+    <section className="harvest-example" aria-labelledby="sample-harvest">
+      <div className="guide-copy"><img src="/images/smart-farmer-avatar.webp" width="56" height="56" alt=""/><div><h2 id="sample-harvest">{t.harvestExample}</h2><p>{t.harvestExampleDetail}</p></div></div>
+      <dl className="sample-record"><div><dt>{t.project}</dt><dd>{t.sampleMaizeField}</dd></div><div><dt>{t.harvest}</dt><dd>120 kg</dd></div></dl>
+    </section>
+    <PublicPreview t={t} busy={busy} target={target} onOpen={openFeature} onBrowse={browse}/><AppAvailability heading={t.mobileTitle} comingSoon={t.mobileComingSoon}/>{guestTab && <GuestMarket key={guestTab} t={t} lang={language} tab={guestTab} shared={sharedListing} busy={busy} onTab={browse} onSignIn={signInFor}/>}
     <footer className="auth-footer">{t.translationNote} · <a href="/privacy">Privacy policy</a> · <a href="/community-guidelines">Community guidelines</a> · <a href="/account-deletion">{t.deletionTitle}</a></footer>
   </div>;
 }

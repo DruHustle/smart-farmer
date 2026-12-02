@@ -7,7 +7,7 @@ import {uuid,when,quantity,money,currency,stockMovement,finance,assertReleaseAll
 import {sha256} from './security.js';
 import {propagateRestrictions} from './product/restrictions.js';
 import {reconcileAnimalReservations} from './product/market-ledger.js';
-import {listQuery,page} from './product/common.js';
+import {listQuery,page,lockProductMembership} from './product/common.js';
 
 const params=z.object({farmId:uuid,projectId:uuid});
 const eventTypes=z.enum(['acquisition','mortality','transfer','sale','egg_collection','egg_consumption','egg_loss','egg_sale','incubation','hatch','mating','kindling','fostering','weaning','stocking','water_observation','growth_sample','harvest','feed','observation','care','adjustment','close','spawning','fish_hatch','egg_disposition']);
@@ -36,7 +36,12 @@ export function registerLivestock(app:FastifyInstance,ctx:Context) {
     if((e.historicalOnly||['sale','egg_sale','adjustment','close'].includes(e.type))&&!await member(farmId,actor,manageRoles))throw new ApiError('management_permission_required',403);
     if((e.amount!==null||e.metadata.costAllocations!==undefined)&&!await member(farmId,actor,manageRoles))throw new ApiError('financial_permission_required',403);
     if(e.destinationProjectId===projectId)throw new ApiError('same_project_transfer');
+    const needsManagement=e.historicalOnly||['sale','egg_sale','adjustment','close'].includes(e.type)||e.amount!==null||e.metadata.costAllocations!==undefined;
+    const adviserObservation=['observation','care','water_observation','growth_sample'].includes(e.type)&&e.count===null&&e.destinationProjectId===null&&e.stockItemId===null&&e.amount===null&&!e.historicalOnly&&e.metadata.costAllocations===undefined&&e.metadata.identityIds===undefined&&e.metadata.followUpAt===undefined;
+    const roles=needsManagement?manageRoles:adviserObservation?[...writeRoles,'adviser']:writeRoles;
     const hash=sha256(JSON.stringify(e));const created=await transaction(async c=>{
+      // Serialize current body-specific authority before any event, replay or project effect.
+      await lockProductMembership(c,farmId,actor,roles);
       const inserted=await c.query('INSERT INTO animal_events(id,farm_id,project_id,actor_id,type,observed_at,count,destination_project_id,stock_item_id,quantity,unit,note,metadata,payload_hash,historical_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO NOTHING RETURNING id',[e.id,farmId,projectId,actor,e.type,e.observedAt,e.count,e.destinationProjectId,e.stockItemId,e.quantity,e.unit,e.note,JSON.stringify(e.metadata),hash,e.historicalOnly]);
       if(!inserted.rowCount){const prior=await c.query('SELECT payload_hash,actor_id,project_id FROM animal_events WHERE farm_id=$1 AND id=$2',[farmId,e.id]);if(!prior.rowCount||prior.rows[0].project_id!==projectId)throw new ApiError('idempotency_conflict',409);checkReplay(prior.rows[0],hash,actor);return false;}
       const projectIds=[projectId,...(e.destinationProjectId?[e.destinationProjectId]:[])];
@@ -151,6 +156,7 @@ export function registerLivestock(app:FastifyInstance,ctx:Context) {
     const actor=await user(req,reply);if(!actor)return;const {farmId,projectId}=params.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);
     const b=z.object({id:uuid,identifier:z.string().trim().min(1).max(100),sex:z.enum(['female','male','unknown']).default('unknown'),birthDate:z.iso.date().nullable().default(null),damId:uuid.nullable().default(null),sireId:uuid.nullable().default(null),birthEventId:uuid.nullable().default(null)}).strict().parse(req.body);if(b.damId===b.id||b.sireId===b.id||(b.damId&&b.damId===b.sireId))throw new ApiError('invalid_parents');
     await transaction(async c=>{
+      await lockProductMembership(c,farmId,actor);
       const p=await c.query('SELECT enterprise_type,current_count,reserved_count FROM projects WHERE farm_id=$1 AND id=$2 FOR NO KEY UPDATE',[farmId,projectId]);if(!p.rowCount||!['rabbit_breeding','rabbit_growout','broiler','layer','breeder','fish','fish_nursery','fish_breeder'].includes(p.rows[0].enterprise_type))throw new ApiError('animal_project_required');
       let damId=b.damId,sireId=b.sireId;
       if(b.birthEventId){const born=(await c.query("SELECT e.*,p.enterprise_type FROM animal_events e JOIN projects p ON p.id=e.project_id WHERE e.farm_id=$1 AND e.id=$2 AND e.type IN('kindling','hatch','fish_hatch') AND e.count>0 FOR UPDATE OF e",[farmId,b.birthEventId])).rows[0];if(!born||family(born.enterprise_type)!==family(p.rows[0].enterprise_type))throw new ApiError('birth_event_not_found',404);const identified=Number((await c.query('SELECT count(*) AS n FROM animal_identities WHERE farm_id=$1 AND birth_event_id=$2 AND id<>$3',[farmId,b.birthEventId,b.id])).rows[0].n);if(identified>=Number(born.count))throw new ApiError('birth_identity_count_exceeded',409);if(born.type==='kindling'){
@@ -172,7 +178,7 @@ export function registerLivestock(app:FastifyInstance,ctx:Context) {
   app.post('/v1/farms/:farmId/projects/:projectId/restrictions',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId,projectId}=params.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);
     const b=z.object({id:uuid,startsAt:when,endsAt:when,scope:z.enum(['all','harvest','sale','transfer']),reason:z.string().trim().min(1).max(2000),authorizedBy:z.string().trim().min(1).max(200)}).strict().refine(b=>new Date(b.endsAt)>new Date(b.startsAt),'invalid_restriction_period').parse(req.body);
-    await transaction(async c=>{const p=await c.query('SELECT id FROM projects WHERE farm_id=$1 AND id=$2 FOR NO KEY UPDATE',[farmId,projectId]);if(!p.rowCount)throw new ApiError('project_not_found',404);
+    await transaction(async c=>{await lockProductMembership(c,farmId,actor);const p=await c.query('SELECT id FROM projects WHERE farm_id=$1 AND id=$2 FOR NO KEY UPDATE',[farmId,projectId]);if(!p.rowCount)throw new ApiError('project_not_found',404);
       const exists=await c.query('SELECT * FROM treatment_restrictions WHERE id=$1',[b.id]);if(exists.rowCount){const r=exists.rows[0];if(r.farm_id!==farmId||r.project_id!==projectId||r.created_by!==actor||r.scope!==b.scope||r.reason!==b.reason||r.authorized_by!==b.authorizedBy||new Date(r.starts_at).toISOString()!==new Date(b.startsAt).toISOString()||new Date(r.ends_at).toISOString()!==new Date(b.endsAt).toISOString())throw new ApiError('idempotency_conflict',409);return;}
       await c.query('INSERT INTO treatment_restrictions(id,farm_id,project_id,starts_at,ends_at,scope,reason,authorized_by,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[b.id,farmId,projectId,b.startsAt,b.endsAt,b.scope,b.reason,b.authorizedBy,actor]);await audit(c,farmId,actor,'restriction',b.id,'recorded',b.reason,null,b);
     });return reply.code(201).send({id:b.id});

@@ -6,7 +6,7 @@ appId: eu.onesa.smartfarmer
 - tapOn: '^Cancel sign-in$'
 - runFlow: callback.yaml
 - extendedWaitUntil:
-    visible: '^(Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.])$'
+    visible: '^(Onesa did not grant access to Smart Farmer[.]|Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.])$'
     timeout: 30000
 - assertVisible: {id: auth-onesa}
 - assertNotVisible: {id: tab-forum}

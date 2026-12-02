@@ -1,3 +1,4 @@
+import { assertModerationCheckpoint } from './forum-moderation-evidence.mjs';
 import { createServer, request } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -90,6 +91,20 @@ if (process.argv[2] === 'seed') {
   const values = ['projectId', 'planId', 'assetId', 'cameraId', 'cameraEventId', 'listingId', 'serviceId', 'purchaseInvoiceId'].map(key => ids[key]);
   assert.ok(values.every(value => /^[0-9a-f-]{36}$/.test(value)), 'Only fixture UUIDs may be passed into the native runner');
   console.log(values.join(' '));
+} else if (process.argv[2] === 'verify-forum-moderation') {
+  // Read-only, exact seeded discussion checkpoint. Never replay a mutation.
+  const phase = process.argv[3];
+  assert.ok(['hide', 'restore'].includes(phase), 'Known moderation checkpoint required');
+  assert.equal(new URL(origin).hostname, '127.0.0.1', 'Moderation evidence is fixture-only');
+  const ids = fixture();
+  const session = await api('/v1/sessions', credentials);
+  const base = `/v1/farms/${ids.farmId}`;
+  const [thread, reports] = await Promise.all([
+    api(`${base}/forum/discussions/${ids.forumModerationId}`, null, session.token),
+    api(`${base}/forum/reports`, null, session.token),
+  ]);
+  assertModerationCheckpoint(thread, reports, ids.forumModerationId, phase);
+  console.log(`Verified native moderation ${phase}: exact version, reason and resolved report.`);
 } else if (process.argv[2] === 'verify-products') {
   const ids = fixture();
   const session = await api('/v1/sessions', credentials);

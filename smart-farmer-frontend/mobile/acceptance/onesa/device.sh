@@ -62,9 +62,13 @@ ios_services_ready() {
   local endpoint family
   local families
   # A clean boot or runner handoff can temporarily starve either local API.
-  # Probe both real TLS routes before starting an authorization transaction.
-  for endpoint in "${PORTAL_TEST_ORIGIN:-https://localhost:46501}/api/v1/account/config" \
-                  "${FARMER_TEST_ORIGIN:-https://127.0.0.1:46502}/v1/onesa/config"; do
+  # Check each database-backed readiness route as well as the public config.
+  # That establishes real SQL readiness after simulator boot before the
+  # first issuer request writes to the database.
+  local portal="${PORTAL_TEST_ORIGIN:-https://localhost:46501}"
+  local farmer="${FARMER_TEST_ORIGIN:-https://127.0.0.1:46502}"
+  for endpoint in "$portal/api/v1/ready" "$portal/api/v1/account/config" \
+                  "$farmer/ready" "$farmer/v1/onesa/config"; do
     families=(--ipv4)
     if [[ "$endpoint" == https://localhost:* ]]; then families+=(--ipv6); fi
     for family in "${families[@]}"; do
@@ -93,7 +97,24 @@ run_identity_flow() {
     # Keep the installed app and its hosted Safari sheet under one UI driver
     # for cold, remembered-account and denial flows. Preserve the device and
     # the real issuer cookies between a role's cold and active phases.
-    bash "$dir/ios-xctest/browser.sh" test "$device" "$phase_role" "$phase_state"
+    local identity_status=0 join_observer_pid=''
+    if [[ "${EXPO_PUBLIC_NATIVE_SESSION_TRACE:-0}" == 1 ]]; then
+      # FD 9 is owned by this optional per-case observer. Only parsed fixed
+      # records leave its log reader; the native command inherits no writer.
+      if exec 9> >(exec node "$dir/join-trace-observer.cjs" "$device" \
+        > "$evidence/ios-$phase_role-$phase_state-join-trace.txt" 2>/dev/null); then
+        join_observer_pid=$!
+      fi
+    fi
+    bash "$dir/ios-xctest/browser.sh" test "$device" "$phase_role" "$phase_state" 9>&- || identity_status=$?
+    if [[ -n "$join_observer_pid" ]]; then
+      # An observer that already exited can close its pipe. Keep any SIGPIPE
+      # inside this subshell and preserve the original native exit status.
+      (printf '%s\n' stop >&9) 2>/dev/null || true
+      exec 9>&-
+      wait "$join_observer_pid" 2>/dev/null || true
+    fi
+    return "$identity_status"
   fi
 }
 status=0
@@ -132,7 +153,7 @@ for role in cancel member admin; do
     states=(cold active)
     if [[ "$platform" == android ]]; then
       prefix=$(echo "$role" | tr '[:lower:]' '[:upper:]')
-      opts=(-e ROLE="$role" -e EMAIL="$(read_fixture "${prefix}_EMAIL")" -e PASSWORD="$(read_fixture PASSWORD)" -e MFA="$(read_fixture ADMIN_MFA)" -e INVITE="$(read_fixture "${prefix}_INVITE")" -e FARM_NAME="$(read_fixture FARM_NAME)" -e FORUM_TITLE="$(read_fixture FORUM_TITLE)")
+      opts=(-e ROLE="$role" -e EMAIL="$(read_fixture "${prefix}_EMAIL")" -e PASSWORD="$(read_fixture PASSWORD)" -e MFA="$(read_fixture ADMIN_MFA)" -e INVITE="$(read_fixture "${prefix}_INVITE")" -e FARM_NAME="$(read_fixture FARM_NAME)" -e FORUM_TITLE="$(read_fixture FORUM_TITLE)" -e FORUM_DISCUSSION_ID="$(read_fixture FORUM_DISCUSSION_ID)")
     fi
   fi
   reference=''
@@ -163,6 +184,17 @@ for role in cancel member admin; do
     else
       status=1
       echo "$role $state FAIL" | tee -a "$evidence/$platform-results.txt"
+      if [[ "$platform" == ios && "$state" == cold ]]; then
+        # Observe the server after failure without replaying an invitation or
+        # converting a failed UI journey into a pass. Private errors stay local.
+        membership_receipt='ONESA_DEVICE_MEMBERSHIP probe-unavailable'
+        if receipt=$(python3 "$dir/run-bounded.py" 12 node "$dir/verify.mjs" "$role" "$fixture" --presence 2> "$private/membership-presence.log"); then
+          case "$receipt" in
+            'ONESA_DEVICE_MEMBERSHIP expected true'|'ONESA_DEVICE_MEMBERSHIP expected false') membership_receipt="$receipt" ;;
+          esac
+        fi
+        printf '%s\n' "$membership_receipt" | tee -a "$evidence/ios-results.txt"
+      fi
       # List the matching visible controls (never screen text, tokens or input).
       if [[ "$platform" == ios && "$state" != active ]]; then
         ios_maestro 30 hierarchy --no-reinstall-driver > "$private/hierarchy.json" 2>/dev/null || true
@@ -176,7 +208,14 @@ for role in cancel member admin; do
     if [[ "$platform" == ios ]]; then
       # Raw logs, data, credentials and callbacks stay private to the runner.
       awk -v from="$portal_log_start" 'NR>from && NF==4 && $1=="ONESA_DEVICE_HTTP" && $2~/^(config|authorize|callback-page|session)$/ && $3~/^[1-5][0-9][0-9]$/ && $4~/^[0-9]+$/ && length($4)==13 { print }' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      # Fixed phase/status/duration and TLS categories only. No path, query,
+      # record, response body, socket address or arbitrary error leaves the runner.
+      awk -v from="$portal_log_start" 'NR>from && count<128 && ((NF==5 && $1=="ONESA_DEVICE_NETWORK" && $2~/^(config|forum-feed)$/ && $3~/^(start|finish|close)$/ && $4~/^(0|[1-5][0-9][0-9])$/ && $5~/^(0|[1-9][0-9]*)$/ && length($5)<=7 && $5<=3600000) || (NF==3 && $1=="ONESA_DEVICE_TLS" && $2~/^(farmer|portal)$/ && $3~/^(certificate|reset|timeout|handshake)$/)) { print; count++ }' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_AUTHORIZE_ERROR (connection-reset|connection-refused|connection-timeout|database-capacity|database-statement-cancelled|database-shutdown|database-connect-timeout|database-connection-terminated|unexpected)$/ {print}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
       awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_PORTAL (login|continue|cancel) [1-5][0-9][0-9]$/ {print; seen=1} END {if (!seen) print "No Portal interaction submission response observed for this attempt."}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      if [[ "$state" == cold ]]; then
+        awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_JOIN (request|input (member|admin) (true|false)|input-unavailable|response [1-5][0-9][0-9])$/ {if ($2=="request") seen=1; if (count++<64) print; else if (count==65) print "ONESA_DEVICE_JOIN receipt-limit-reached"} END {print "ONESA_DEVICE_JOIN request-observed " (seen ? "true" : "false")}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/ios-results.txt"
+      fi
     fi
     if [[ "$passed" == false ]]; then break; fi
   done

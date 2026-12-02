@@ -1,33 +1,28 @@
 .app-availability {
-  margin-top: 20px;
-  color: var(--ink);
-}
-.app-availability .store-listing > svg { color: var(--green); }
-.app-availability h2 {
-  margin: 0 0 8px;
-  font-size: 1rem;
-  line-height: 1.45;
-  letter-spacing: normal;
-}
-.app-availability ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.app-availability li { padding: 0; }
-.app-availability .store-listing {
-  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 4px 0;
+  justify-content: space-between;
+  gap: 20px 32px;
+  width: calc(100% - 64px);
+  max-width: 1006px;
+  margin: 36px auto 16px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  scroll-margin-top: 24px;
 }
-.app-availability .store-listing > svg { flex-shrink: 0; }
-.app-availability .store-listing strong,
-.app-availability .store-listing small { display: block; }
-.app-availability .store-listing strong { font-size: 0.875rem; }
-.app-availability .store-listing small { font-size: 0.8125rem; line-height: 1.4; }
-.app-availability a.store-listing { text-underline-offset: 3px; }
+.app-availability-heading { min-width: 0; }
+.app-availability h2 { margin: 0; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+.app-availability p { margin: 8px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.app-availability ul { display: flex; flex-wrap: wrap; gap: 16px 28px; margin: 0; padding: 0; list-style: none; }
+.app-availability li { min-width: 0; }
+.app-availability a,.app-platform { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--green); }
+.app-availability svg { flex: 0 0 auto; }
+.app-availability strong,.app-availability small { display: block; line-height: 1.4; }
+.app-availability strong { font-size: .95rem; }
+.app-availability small { margin-top: 3px; color: var(--muted); font-size: .75rem; }
+@media(max-width:780px) {
+  .app-availability { width: calc(100% - 44px); max-width: 456px; padding: 20px; margin-top: 24px; }
+}

@@ -13,9 +13,11 @@ import {farmToolJourneys} from './browser-farm-tools.mjs';
 import {accountingJourneys} from './browser-accounting.mjs';
 import {forumJourneys} from './browser-forum.mjs';
 import {trackingJourneys} from './browser-tracking.mjs';
+import {viewerJourney} from './browser-viewer.mjs';
 import {nodeRedJourneys} from './browser-node-red.mjs';
 import {catalog} from '../src/locales.ts';
 import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
+import {commissioningJourney} from './browser-commissioning.mjs';
 import {guestJourney, previewJourney} from './browser-preview.mjs';
 import {appStoreListings} from '../src/components/app-store-listings.ts';
 
@@ -126,26 +128,32 @@ try {
     }
   }
   pass('Localized return links have a 44px touch target and open the native callback on phones');
-  await registrationJourney(browser, ui, api, sn.createOnesaAccount,'user');
-  await registrationJourney(browser, ui, api, sn.requestOnesaAdmin,'admin');
+  checkpoint('Ordinary account registration returns and configured direct signup');
+  await registrationJourney(browser, ui, api, catalog, {language:'sn'});
+  await registrationJourney(browser, ui, api, catalog, {language:'nd',newTab:true});
+  await registrationJourney(browser, ui, api, catalog, {language:'en',directSignup:true});
+  pass('One ordinary signup entry preserves same-tab and new-tab registration returns; configured direct signup retains PKCE, nonce and account-language mapping');
+  checkpoint('Managed equipment commissioning verification and same-account return');
+  await commissioningJourney(browser, ui, api, catalog.en);
+  await commissioningJourney(browser, ui, api, catalog.en, {lostResponse:true});
+  await commissioningJourney(browser, ui, api, catalog.en, {mismatch:true});
+  await commissioningJourney(browser, ui, api, catalog.en, {refreshVersion:true});
+  pass('Managed commissioning requests fresh Onesa verification, restores the encrypted review and retry identity without replay, and rejects a different account');
   await deniedSignInJourney(browser, ui, api, catalog.en);
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
-  pass('Signed-out visitors see six labelled feature samples without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px)');
+  pass('Signed-out visitors navigate the nine-feature tour and mobile apps section without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px, en 390px)');
   const context = await browser.newContext({viewport: {width: 390, height: 844}, timezoneId: 'America/Los_Angeles'});
   watchContext(context); page = await context.newPage(); page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(15000);
   checkpoint('Register owner and acknowledge recovery code');
   await page.goto(ui);
-  const apps = page.getByRole('region', {name:sn.farmerApps});
+  const apps = page.getByRole('region', {name:sn.mobileTitle, exact:true});
+  await expectVisible(apps);
   for (const {device, store, url} of appStoreListings) {
-    const platform = apps.getByRole('listitem').filter({hasText:device});
-    assert.ok((await platform.innerText()).includes(store));
-    if (url) {
-      assert.equal(await platform.getByRole('link').getAttribute('href'), url);
-    } else {
-      assert.ok((await platform.innerText()).includes(sn.notPublished));
-      assert.equal(await platform.getByRole('link').count(), 0);
-    }
+    await expectVisible(apps.getByText(device, {exact:true}));
+    const link = apps.getByRole('link', {name:`${device} · ${store}`, exact:true});
+    if (url) assert.equal(await link.getAttribute('href'), url);
+    else assert.equal(await link.count(), 0);
   }
   await page.getByRole('button', {name: sn.register, exact: true}).click();
   await page.getByLabel(sn.username, {exact: true}).fill(username); await page.getByLabel(sn.password, {exact: true}).fill(password); await page.getByLabel(sn.farmName, {exact: true}).fill('Browser acceptance farm');
@@ -183,6 +191,18 @@ try {
   await context.setOffline(true); await page.locator('.record-fab').click();
   const modal = page.locator('dialog'); await modal.getByLabel(sn.kind, {exact: true}).selectOption('input_use'); await modal.getByLabel(sn.stockItem, {exact: true}).selectOption(stock.id); await modal.getByLabel(sn.quantity, {exact: true}).fill('2');
   await modal.getByLabel(sn.when, {exact: true}).fill('2026-11-03T09:30'); await modal.getByLabel(sn.note, {exact: true}).fill(note);
+  await expectVisible(modal.getByText(sn.activityDraftSaved));
+  await screenshot('field-entry-draft.png');
+  await modal.getByRole('button', {name: sn.close, exact: true}).click();
+  await modal.waitFor({state: 'hidden'});
+  await page.locator('.record-fab').click();
+  assert.equal(await modal.getByLabel(sn.note, {exact: true}).inputValue(), note);
+  assert.equal(await modal.getByLabel(sn.stockItem, {exact: true}).inputValue(), stock.id);
+  assert.equal(await modal.getByLabel(sn.when, {exact: true}).inputValue(), '2026-11-03T09:30');
+  assert.equal(await modal.getByLabel(sn.quantity, {exact: true}).inputValue(), '2');
+  await modal.getByLabel(sn.quantity, {exact: true}).fill('3');
+  await modal.getByLabel(sn.quantity, {exact: true}).fill('2');
+  await screenshot('field-entry-resumed.png');
   await modal.locator('summary').click();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEElEQVQImWPQyPOGIwbiOABrsw4RL3IbzwAAAABJRU5ErkJggg==', 'base64');
   await modal.locator('input[type=file]').first().setInputFiles({name: 'field-evidence.png', mimeType: 'image/png', buffer: png});
@@ -191,7 +211,11 @@ try {
   assert.equal(await page.locator('.outbox-row').count(), 2);
   await page.reload(); await expectVisible(page.getByRole('button', {name: sn.offlineUnlock, exact: true}));
   assert.ok(!(await page.locator('body').innerText()).includes(note));
-  await page.getByRole('button', {name: sn.offlineUnlock, exact: true}).click(); await page.getByLabel(sn.username, {exact: true}).fill(username); await page.getByLabel(sn.password, {exact: true}).fill(password); await page.getByRole('button', {name: sn.continue, exact: true}).click();
+  await page.getByRole('button', {name: sn.offlineUnlock, exact: true}).click();
+  await expectVisible(page.getByText(sn.offlineUnlockHint, {exact: true}));
+  await page.getByLabel(sn.username, {exact: true}).fill(username);
+  await page.getByLabel(sn.password, {exact: true}).fill(password);
+  await page.getByRole('button', {name: sn.offlineUnlock, exact: true}).click();
   await expectVisible(page.locator('.farm-switch')); await page.getByLabel(sn.language, {exact: true}).selectOption('nd'); await expectVisible(page.locator('.mobile-nav').getByRole('button', {name: nd.today, exact: true}));
   await page.getByLabel(nd.language, {exact: true}).selectOption('sn'); await more('sync', sn.syncPanel); assert.equal(await page.locator('.outbox-row').count(), 2);
   await context.setOffline(false); await page.getByRole('button', {name: sn.sync, exact: true}).click();
@@ -264,6 +288,10 @@ try {
   checkpoint('Guests browse public market and service offers, then sign in to buy');
   await guestJourney(browser, ui, api, catalog);
   pass('Guests browse real market listings (shared link, search) and service offers without credentials or errors; buying signs in and returns to the same listing (nd desktop, sn 320px)');
+
+  checkpoint('Viewer invitation and read-only farm overview');
+  await viewerJourney({browser, ui, apiCall, farm, token, sn, unique});
+  pass('A separately invited viewer can open the farm summary without operational controls at 320px');
 
   checkpoint('Phone and desktop notifications evidence');
   await more('notifications');

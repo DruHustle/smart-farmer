@@ -12,7 +12,10 @@ does not require an API subscription or key. Set `MET_WEATHER_USER_AGENT` to an
 identifying application name and a real company contact address or website;
 the application leaves this value unset until an operator supplies it. For
 example, the value has the form `SmartFarmer/0.2 https://YOUR-COMPANY-CONTACT-PAGE`.
-No account or paid subscription is created by this feature.
+The contact must reach the operator responsible for the application. A human
+with authority must read, understand and accept MET's current API terms before
+the operator enables the provider. Application configuration does not establish
+that acceptance. No account or paid subscription is created by this feature.
 
 MET calls run on the server. Coordinates are truncated to four decimal places
 in provider requests. Forecasts retain the exact user-confirmed farm coordinates
@@ -23,6 +26,18 @@ are never treated as hourly rainfall; unavailable hourly values remain null.
 Wind is converted from m/s to km/h and the attribution records that change.
 The response includes the provider, source documentation, license and fetch
 time for presentation alongside the forecast.
+
+The client requests gzip and follows at most three redirects, only to HTTPS on
+the exact `api.met.no` host at the default port. It rejects credentials,
+fragments, insecure or unrelated destinations and redirect loops before making
+another request. The complete request chain and response body share a
+ten-second deadline. A provider move to another origin requires an explicit
+adapter review; redirects never expand the allowlist automatically.
+HTTP 203 remains usable forecast evidence and emits the structured operator
+warning `weather_provider_deprecated`. That warning contains fixed provider,
+status and action text, with no farm identifiers, coordinates, request URLs,
+headers or response content. Operators should review the Locationforecast API
+version when it appears; cache hits do not repeat the warning.
 
 The existing `WEATHER_PROVIDER=open-meteo` adapter remains available. Production
 still requires `OPEN_METEO_API_KEY`: Open-Meteo's free hosted endpoint is for
@@ -76,6 +91,12 @@ rainfall and weather records.
 | `POST /v1/farms/:farmId/monitoring/rules` | Owner or manager | Creates an explicit threshold; UUID request replay is idempotent. |
 | `PATCH /v1/farms/:farmId/monitoring/rules/:ruleId` | Owner or manager | `{version, enabled}`; a stale version returns 409. |
 | `GET /v1/farms/:farmId/monitoring/alerts` | Any member | UUID cursor pagination, `limit` up to 100; retained source evidence. |
+
+Alerts are returned newest first by creation time, with descending UUID order
+breaking equal-time ties. The cursor remains the UUID of the last returned
+alert. Its anchor must belong to the current farm; a missing or foreign-farm
+cursor returns an empty page. New alerts arriving during pagination appear
+when the first page is refreshed, without shifting later pages.
 
 Create-rule input:
 
@@ -160,3 +181,10 @@ deduplication, existing notification queue integration, real HMAC edge ingestion
 gateway freshness and forecast opt-in. Record the exact command, revision and
 results in the release evidence; these cases do not prove a live sensor or SMS
 provider is commissioned.
+
+`test/met-weather.test.ts` exercises redirected responses with mocked fetches,
+including all standard redirect statuses, the allowed origin, unsafe targets,
+loops, the hop limit, one shared deadline, conditional metadata, sanitized 203
+warnings and bounded responses. A loopback fixture verifies actual gzip
+decoding. These checks make no live MET requests. The database suite also
+checks that 203 responses retain shared caching, cooldowns and revalidation.
