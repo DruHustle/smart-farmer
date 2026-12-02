@@ -81,11 +81,11 @@ appId: eu.onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "invoice-new-sale"
-- scrollUntilVisible:
-    centerElement: true
-    element:
+# The draft opens at the top. Wait for the editor to load its local state
+# before finding the first field, since scrolling can move it out of view.
+- extendedWaitUntil:
+    visible:
       id: "invoice-party"
-    direction: DOWN
     timeout: 30000
 - tapOn:
     id: "invoice-party"
