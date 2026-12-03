@@ -16,6 +16,7 @@ import type {Vault} from './lib/vault';
 import {Field, Icon} from './components/ui';
 import {Today, Tasks, Incidents, SyncPage, More} from './pages/Work';
 import {RecordActivity} from './pages/Record';
+import {Equipment} from './pages/Equipment';
 import {Locations, Weather, Notifications, FarmSettings} from './pages/Operations';
 import {Maintenance} from './pages/AssetOperations';
 import {FinancialReports} from './pages/Finance';
@@ -28,7 +29,6 @@ const emptySubscribe = () => () => {};
 const Accounting = lazy(() => import('./pages/Accounting').then(module => ({default: module.Accounting})));
 const FarmTools = lazy(() => import('./pages/FarmTools'));
 const Projects = lazy(() => import('./pages/Projects').then(module => ({default: module.Projects})));
-const Equipment = lazy(() => import('./pages/Equipment').then(module => ({default: module.Equipment})));
 const Market = lazy(() => import('./pages/Commerce').then(module => ({default: module.Market})));
 const Services = lazy(() => import('./pages/Commerce').then(module => ({default: module.Services})));
 const StockPage = lazy(() => import('./pages/Stock').then(module => ({default: module.StockPage})));
@@ -179,11 +179,10 @@ export function App() {
         <Suspense fallback={<p role="status">{t.loading}</p>}>
           {page === 'farm' && <Projects/>}
           {page === 'stock' && <StockPage/>}
-          {page === 'equipment' && <Equipment/>}
           {page === 'market' && <Market/>}
           {page === 'services' && <Services/>}
         </Suspense>
-        {page === 'today' && <Today/>}{page === 'tasks' && <Tasks/>}{page === 'incidents' && <Incidents/>}{page === 'reports' && <FinancialReports/>}{page === 'accounting' && <Suspense fallback={<p role="status">{t.loading}</p>}><Accounting initialInvoiceId={accountingTarget?.farmId === farm.id && accountingTarget.userId === snapshot.identity.userId ? accountingTarget.invoiceId : undefined}/></Suspense>}{page === 'security' && <Security/>}{page === 'people' && <People/>}{page === 'locations' && <Locations/>}{page === 'weather' && <Weather/>}{page === 'notifications' && <Notifications/>}{page === 'maintenance' && <Maintenance/>}{page === 'settings' && <FarmSettings/>}{page === 'more' && <More onLogout={() => void logout()} onLock={lock}/>} {page === 'sync' && <SyncPage/>}
+        {page === 'today' && <Today/>}{page === 'tasks' && <Tasks/>}{page === 'incidents' && <Incidents/>}{page === 'reports' && <FinancialReports/>}{page === 'accounting' && <Suspense fallback={<p role="status">{t.loading}</p>}><Accounting initialInvoiceId={accountingTarget?.farmId === farm.id && accountingTarget.userId === snapshot.identity.userId ? accountingTarget.invoiceId : undefined}/></Suspense>}{page === 'equipment' && <Equipment/>}{page === 'security' && <Security/>}{page === 'people' && <People/>}{page === 'locations' && <Locations/>}{page === 'weather' && <Weather/>}{page === 'notifications' && <Notifications/>}{page === 'maintenance' && <Maintenance/>}{page === 'settings' && <FarmSettings/>}{page === 'more' && <More onLogout={() => void logout()} onLock={lock}/>} {page === 'sync' && <SyncPage/>}
         {page === 'forum' && <Forum/>}
         {['sensors','market-prices','support','trials','growing-systems','advisor','basic-phone'].includes(page) && <Suspense fallback={<p role="status">{t.loading}</p>}><FarmTools page={page}/></Suspense>}
         {recordProject !== null && <RecordActivity key={farm.id + ":" + farm.role + ":" + recordProject} initialProject={recordProject} onClose={() => setRecordProject(null)}/>}
