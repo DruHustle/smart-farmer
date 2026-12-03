@@ -15,11 +15,8 @@ import {emptyFarmData, type Farm, type FarmData, type Lang, type OutboxItem} fro
 import type {Vault} from './lib/vault';
 import {Field, Icon} from './components/ui';
 import {Today, Tasks, Incidents, SyncPage, More} from './pages/Work';
-import {Projects} from './pages/Projects';
 import {RecordActivity} from './pages/Record';
-import {StockPage, Reports} from './pages/Stock';
 import {Equipment} from './pages/Equipment';
-import {Market, Services} from './pages/Commerce';
 import {Locations, Weather, Notifications, FarmSettings} from './pages/Operations';
 import {Maintenance} from './pages/AssetOperations';
 import {FinancialReports} from './pages/Finance';
@@ -31,6 +28,10 @@ import {Forum} from './pages/Forum';
 const emptySubscribe = () => () => {};
 const Accounting = lazy(() => import('./pages/Accounting').then(module => ({default: module.Accounting})));
 const FarmTools = lazy(() => import('./pages/FarmTools'));
+const Projects = lazy(() => import('./pages/Projects').then(module => ({default: module.Projects})));
+const Market = lazy(() => import('./pages/Commerce').then(module => ({default: module.Market})));
+const Services = lazy(() => import('./pages/Commerce').then(module => ({default: module.Services})));
+const StockPage = lazy(() => import('./pages/Stock').then(module => ({default: module.StockPage})));
 const noSnapshot = () => null;
 export function App() {
   const [vault, setVault] = useState<Vault | null>(null);
@@ -175,7 +176,13 @@ export function App() {
       {notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={() => setNotice('')}><Icon name="close" size={16}/></button></div>}
       {busy && <div className="working-line" role="status">{t.working}</div>}
       {page === 'account-deletion' ? <AccountDeletion key={snapshot.identity.userId} call={call} t={t} online={online} onBack={() => setPage('more')}/> : viewer ? <ViewerOverview key={`${snapshot.identity.userId}:${farm.id}`} farm={farm} lang={lang} t={t} call={call} online={online && !snapshot.requiresAuth} accountDeletion={() => setPage('account-deletion')} logout={() => void logout()}>{joinFarmForm}</ViewerOverview> : farm ? <Context.Provider key={`${farm.id}:${farm.role}`} value={{snapshot, vault, farm, data: farmData, t, lang, online, uploadProgress, busy, manager, call, run, refresh, enqueue, sync, navigate: (nextPage, options) => {setAccountingTarget(options?.invoiceId ? {farmId: farm.id, userId: snapshot.identity.userId, invoiceId: options.invoiceId} : null); setPage(nextPage);}, record: id => setRecordProject(id ?? ''), notify: setNotice}}>
-        {page === 'today' && <Today/>}{page === 'farm' && <Projects/>}{page === 'tasks' && <Tasks/>}{page === 'incidents' && <Incidents/>}{page === 'stock' && <StockPage/>}{page === 'reports' && <FinancialReports/>}{page === 'accounting' && <Suspense fallback={<p role="status">{t.loading}</p>}><Accounting initialInvoiceId={accountingTarget?.farmId === farm.id && accountingTarget.userId === snapshot.identity.userId ? accountingTarget.invoiceId : undefined}/></Suspense>}{page === 'equipment' && <Equipment/>}{page === 'security' && <Security/>}{page === 'market' && <Market/>}{page === 'services' && <Services/>}{page === 'people' && <People/>}{page === 'locations' && <Locations/>}{page === 'weather' && <Weather/>}{page === 'notifications' && <Notifications/>}{page === 'maintenance' && <Maintenance/>}{page === 'settings' && <FarmSettings/>}{page === 'more' && <More onLogout={() => void logout()} onLock={lock}/>} {page === 'sync' && <SyncPage/>}
+        <Suspense fallback={<p role="status">{t.loading}</p>}>
+          {page === 'farm' && <Projects/>}
+          {page === 'stock' && <StockPage/>}
+          {page === 'market' && <Market/>}
+          {page === 'services' && <Services/>}
+        </Suspense>
+        {page === 'today' && <Today/>}{page === 'tasks' && <Tasks/>}{page === 'incidents' && <Incidents/>}{page === 'reports' && <FinancialReports/>}{page === 'accounting' && <Suspense fallback={<p role="status">{t.loading}</p>}><Accounting initialInvoiceId={accountingTarget?.farmId === farm.id && accountingTarget.userId === snapshot.identity.userId ? accountingTarget.invoiceId : undefined}/></Suspense>}{page === 'equipment' && <Equipment/>}{page === 'security' && <Security/>}{page === 'people' && <People/>}{page === 'locations' && <Locations/>}{page === 'weather' && <Weather/>}{page === 'notifications' && <Notifications/>}{page === 'maintenance' && <Maintenance/>}{page === 'settings' && <FarmSettings/>}{page === 'more' && <More onLogout={() => void logout()} onLock={lock}/>} {page === 'sync' && <SyncPage/>}
         {page === 'forum' && <Forum/>}
         {['sensors','market-prices','support','trials','growing-systems','advisor','basic-phone'].includes(page) && <Suspense fallback={<p role="status">{t.loading}</p>}><FarmTools page={page}/></Suspense>}
         {recordProject !== null && <RecordActivity key={farm.id + ":" + farm.role + ":" + recordProject} initialProject={recordProject} onClose={() => setRecordProject(null)}/>}
