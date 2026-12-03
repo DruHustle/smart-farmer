@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { createDeviceNetworkEvidence } from './network-evidence.mjs';
+import { createDeviceNetworkEvidence, deviceNetworkStage } from './network-evidence.mjs';
 
 const fixture = (stage = 'config') => {
   const values = [], downstream = new EventEmitter(), upstream = new EventEmitter();
@@ -46,4 +46,21 @@ test('does not attach observers to unrelated requests', () => {
   reply.emit('aborted');
   x.downstream.emit('close');
   assert.deepEqual(x.values, []);
+});
+
+test('records only the exact Portal authorize request lifecycle', () => {
+  const path = '/api/v1/identity/auth';
+  assert.equal(deviceNetworkStage('GET', path, true), 'authorize');
+  assert.equal(deviceNetworkStage('POST', path, true), null);
+  assert.equal(deviceNetworkStage('GET', path, false), null);
+  assert.equal(deviceNetworkStage('GET', path + '?state=private', true), null);
+
+  const values = [], downstream = Object.assign(new EventEmitter(), { statusCode: 303 });
+  const times = [10, 30];
+  const receipt = createDeviceNetworkEvidence('portal', line => values.push(line), () => times.shift());
+  receipt.request('config', downstream);
+  receipt.request('authorize', downstream);
+  downstream.emit('close');
+  downstream.emit('finish');
+  assert.deepEqual(values, ['ONESA_DEVICE_NETWORK authorize start 0 0', 'ONESA_DEVICE_NETWORK authorize close 0 20']);
 });

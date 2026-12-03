@@ -270,11 +270,9 @@ final class PortalColdTests: XCTestCase {
                 self.renderObserved(.consentTapped)
                 return false
             }
-            // Fall back to a visible live browser surface if OCR is unavailable.
-            // The caller still has to identify the real issuer or return control.
-            return [self.app, self.safari, self.authSheet].contains { owner in
-                owner.state == .runningForeground && owner.webViews.firstMatch.exists
-            }
+            // An embedded Safari service can expose the live WebView while its
+            // process is backgrounded. The caller still verifies the actual issuer or return control.
+            return self.browserOwners.contains { $0.webViews.firstMatch.exists }
         }, seconds: 90)
         boundary(.browserReadiness, visible ? .yes : .no)
         guard visible else {

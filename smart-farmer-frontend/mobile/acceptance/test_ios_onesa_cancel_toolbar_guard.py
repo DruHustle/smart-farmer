@@ -110,6 +110,17 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         self.assertIn("consent = .point(self.browserConsent() ?? point)", await_browser)
         self.assertNotIn("consent = .element", await_browser)
 
+    def test_browser_readiness_uses_the_embedded_service_without_accepting_it_as_sign_in(self):
+        owners = SOURCE.split("private var browserOwners:", 1)[1].split("private func startOnesaSignIn(", 1)[0]
+        self.assertIn("[.runningForeground, .runningBackground].contains(authSheet.state)", owners)
+        await_browser = SOURCE.split("private func awaitBrowser(", 1)[1].split("private func field(", 1)[0]
+        self.assertIn("self.browserOwners.contains { $0.webViews.firstMatch.exists }", await_browser)
+        self.assertIn("observe(.issuerLookup) { waitFor(ready) || ready() }", await_browser)
+        active = SOURCE.split("func testActivePortal()", 1)[1].split("private func submitPreparedForumModeration", 1)[0]
+        self.assertIn("self.rememberedSessionActions(email)", active)
+        self.assertIn("return callback != nil || account != nil", active)
+        self.assertIn("Same farm and previously selected Forum restored after reauthentication", active)
+
 
 if __name__ == "__main__":
     unittest.main()

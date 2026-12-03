@@ -20,6 +20,8 @@ class FailureEvidence(unittest.TestCase):
         secret = "private-farm-record-or-credential"
         valid = ["ONESA_DEVICE_NETWORK config start 0 0",
                  "ONESA_DEVICE_NETWORK forum-feed finish 200 20000",
+                 "ONESA_DEVICE_NETWORK authorize start 0 0",
+                 "ONESA_DEVICE_NETWORK authorize close 0 5000",
                  "ONESA_DEVICE_NETWORK config close 0 3600000",
                  "ONESA_DEVICE_TLS farmer certificate"]
         invalid = [valid[0] + " " + secret, "prefix " + valid[1],
@@ -33,7 +35,7 @@ class FailureEvidence(unittest.TestCase):
             input="\n".join([valid[0]] + invalid + valid + [valid[0]] * 200) + "\n",
             text=True, capture_output=True, check=True)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[:4], valid)
+        self.assertEqual(lines[:len(valid)], valid)
         self.assertEqual(len(lines), 128)
         self.assertNotIn(secret, result.stdout)
 

@@ -1,7 +1,8 @@
 // Isolated device-fixture observations only. Never log request inputs, URLs,
 // record IDs, response bodies, native credentials, socket addresses or errors.
 export function deviceNetworkStage(method, path, isPortal) {
-  if (isPortal || method !== 'GET') return null;
+  if (method !== 'GET') return null;
+  if (isPortal) return path === '/api/v1/identity/auth' ? 'authorize' : null;
   if (path === '/v1/onesa/config') return 'config';
   if (/^\/v1\/farms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/forum\/discussions$/i.test(path)) return 'forum-feed';
   return null;
@@ -9,11 +10,12 @@ export function deviceNetworkStage(method, path, isPortal) {
 
 export function createDeviceNetworkEvidence(owner, write = console.log, clock = () => performance.now()) {
   if (!['farmer', 'portal'].includes(owner)) throw new Error('Invalid fixture owner');
+  const stages = owner === 'portal' ? ['authorize'] : ['config', 'forum-feed'];
   let emitted = 0;
   const emit = value => { if (emitted++ < 128) write(value); };
   return {
     request(stage, response) {
-      if (!['config', 'forum-feed'].includes(stage)) return;
+      if (!stages.includes(stage)) return;
       const start = clock();
       let completed = false;
       emit(`ONESA_DEVICE_NETWORK ${stage} start 0 0`);
