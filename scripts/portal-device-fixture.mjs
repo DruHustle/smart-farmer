@@ -223,7 +223,8 @@ async function listen(origin, isPortal) {
   const networkEvidence = createDeviceNetworkEvidence(isPortal ? 'portal' : 'farmer');
   const handleRequest = (request, response) => {
     const path = new URL(request.url, origin).pathname;
-    networkEvidence.request(deviceNetworkStage(request.method, path, isPortal), response);
+    const stage = deviceNetworkStage(request.method, path, isPortal);
+    networkEvidence.request(stage, response);
     // Record only the known surface and server receipt time. Query strings,
     // state, codes, cookies, and form inputs stay off this evidence channel.
     if (request.method === "GET") {
@@ -264,6 +265,7 @@ async function listen(origin, isPortal) {
           reply.pipe(response);
         },
       );
+      networkEvidence.configProxy(stage, response, upstream);
       upstream.on("error", () => {
         response.writeHead(502);
         response.end();
