@@ -58,7 +58,7 @@ test('records only the exact Portal authorize request lifecycle', () => {
   const values = [], downstream = Object.assign(new EventEmitter(), { statusCode: 303 });
   const times = [10, 30];
   const receipt = createDeviceNetworkEvidence('portal', line => values.push(line), () => times.shift());
-  receipt.request('config', downstream);
+  receipt.request('unknown', downstream);
   receipt.request('authorize', downstream);
   downstream.emit('close');
   downstream.emit('finish');

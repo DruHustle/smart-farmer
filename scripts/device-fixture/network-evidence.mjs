@@ -10,12 +10,11 @@ export function deviceNetworkStage(method, path, isPortal) {
 
 export function createDeviceNetworkEvidence(owner, write = console.log, clock = () => performance.now()) {
   if (!['farmer', 'portal'].includes(owner)) throw new Error('Invalid fixture owner');
-  const stages = owner === 'portal' ? ['authorize'] : ['config', 'forum-feed'];
   let emitted = 0;
   const emit = value => { if (emitted++ < 128) write(value); };
   return {
     request(stage, response) {
-      if (!stages.includes(stage)) return;
+      if (!['config', 'forum-feed', 'authorize'].includes(stage)) return;
       const start = clock();
       let completed = false;
       emit(`ONESA_DEVICE_NETWORK ${stage} start 0 0`);
