@@ -733,8 +733,22 @@ final class PortalColdTests: XCTestCase {
         return true
     }
 
-    @MainActor private func returnLink(checkPasswordSheet: Bool = true) -> XCUIElement? {
+    @MainActor private func returnLink(issuerSurface: XCUIElement? = nil, checkPasswordSheet: Bool = true) -> XCUIElement? {
         let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
+        // The issuer form can belong to an embedded web view. Reuse that view
+        // before taking cross-app snapshots while the authorization code is
+        // still redeemable.
+        if let issuerSurface {
+            let links = issuerSurface.links.matching(names)
+            let link = links.firstMatch
+            if link.exists && link.isHittable && links.count == 1 {
+                if checkPasswordSheet,
+                   (browserOwners + [springboard]).contains(where: { self.tapVisiblePasswordDecline(in: $0) }) {
+                    return nil
+                }
+                return link
+            }
+        }
         for owner in browserOwners + [springboard] {
             if checkPasswordSheet && tapVisiblePasswordDecline(in: owner) { return nil }
             // SafariViewService can expose the real callback link beneath a
@@ -748,19 +762,16 @@ final class PortalColdTests: XCTestCase {
         return nil
     }
 
-    @MainActor private func callbackAction(issuerOwner: XCUIApplication? = nil, checkPasswordSheet: Bool = true,
+    @MainActor private func callbackAction(issuerSurface: XCUIElement? = nil, checkPasswordSheet: Bool = true,
                                            onPasswordSheet: ((XCUICoordinate) -> Void)? = nil) -> BrowserAction? {
-        if let link = returnLink(checkPasswordSheet: checkPasswordSheet) { return .element(link) }
-        if let owner = issuerOwner {
-            let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
-            let links = owner.links.matching(names)
-            if links.count == 1, links.firstMatch.isHittable { return .element(links.firstMatch) }
+        if let link = returnLink(issuerSurface: issuerSurface, checkPasswordSheet: checkPasswordSheet) {
+            return .element(link)
         }
         return renderedAction(labels: ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"],
                               landmarks: ["Smart Farmer"], onPasswordSheet: checkPasswordSheet ? onPasswordSheet : nil)
     }
 
-    @MainActor private func returnToFarmer(issuerOwner: XCUIApplication? = nil, afterCancellation: Bool = false) throws {
+    @MainActor private func returnToFarmer(issuerSurface: XCUIElement? = nil, afterCancellation: Bool = false) throws {
         checkpoint(.returnLink)
         var action: BrowserAction?
         var declinedPasswordSheet = false
@@ -770,7 +781,7 @@ final class PortalColdTests: XCTestCase {
         // page has already loaded. Permit a second observation, without
         // resubmitting credentials or fabricating the browser return link.
         let found = waitFor({
-            action = self.callbackAction(issuerOwner: issuerOwner, checkPasswordSheet: !afterCancellation) { point in
+            action = self.callbackAction(issuerSurface: issuerSurface, checkPasswordSheet: !afterCancellation) { point in
                 if !declinedPasswordSheet { declinedPasswordSheet = true; point.tap() }
             }
             return action != nil
@@ -977,7 +988,7 @@ final class PortalColdTests: XCTestCase {
             let code = role == "admin" ? try XCTUnwrap(env["FARMER_MFA"], "Synthetic factor exists") : nil
             try signInWithRenderedForm(email: email, password: password, adminFactor: code)
         }
-        try returnToFarmer(issuerOwner: surface as? XCUIApplication)
+        try returnToFarmer(issuerSurface: surface)
         checkpoint(.nativeInvitation)
         let invitation = app.descendants(matching: .any)["first-farm-invitation"].firstMatch
         let invitationVisible = {

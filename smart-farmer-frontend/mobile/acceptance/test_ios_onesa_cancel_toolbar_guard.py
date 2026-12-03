@@ -78,6 +78,24 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         active = SOURCE.split("func testActivePortal()", 1)[1].split("func testDismissSystemPasswordSheet()", 1)[0]
         self.assertNotIn(".coldForm", active)
 
+    def test_cold_return_searches_the_observed_web_view_before_cross_app_snapshots(self):
+        return_link = SOURCE.split("private func returnLink(", 1)[1].split("private func callbackAction(", 1)[0]
+        candidate, fallback = return_link.split("for owner in browserOwners + [springboard]", 1)
+        for required in (
+            "issuerSurface: XCUIElement?",
+            "issuerSurface.links.matching(names)",
+            "link.exists && link.isHittable && links.count == 1",
+            "tapVisiblePasswordDecline(in: $0)",
+        ):
+            self.assertIn(required, candidate)
+        self.assertIn("owner.links.matching(names)", fallback)
+        callback = SOURCE.split("private func callbackAction(", 1)[1].split("private func rememberedSessionActions(", 1)[0]
+        self.assertLess(
+            callback.index("returnLink(issuerSurface: issuerSurface"), callback.index("return renderedAction(")
+        )
+        cold = SOURCE.split("func testColdPortal()", 1)[1].split("func testActivePortal()", 1)[0]
+        self.assertIn("try returnToFarmer(issuerSurface: surface)", cold)
+
 
 if __name__ == "__main__":
     unittest.main()
