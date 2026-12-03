@@ -7,8 +7,18 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import Fastify from 'fastify';
+import {authorizeErrorCategory} from '../../scripts/device-fixture/authorize-error.mjs';
 import {installJoinEvidence} from '../../scripts/device-fixture/join-evidence.mjs';
 import {createDeviceNetworkEvidence, deviceNetworkStage} from '../../scripts/device-fixture/network-evidence.mjs';
+
+test('issuer diagnostics distinguish pool checkout from a new connection timeout', () => {
+  const cause = new Error('private database connection detail');
+  assert.equal(authorizeErrorCategory(new Error('timeout exceeded when trying to connect', {cause})),
+    'database-pool-checkout-timeout');
+  assert.equal(authorizeErrorCategory(new Error('Connection terminated due to connection timeout', {cause})),
+    'database-connect-timeout');
+  assert.equal(authorizeErrorCategory(cause), 'unexpected');
+});
 
 test('device network diagnostics preserve responses and reveal only finite phases, statuses and durations', () => {
   const secret = 'private-credential-or-request-body';
