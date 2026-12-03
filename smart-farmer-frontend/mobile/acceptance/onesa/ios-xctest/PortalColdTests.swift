@@ -187,7 +187,7 @@ final class PortalColdTests: XCTestCase {
         button.tap()
     }
 
-    @MainActor private func browserConsent() -> XCUIElement? {
+    @MainActor private func browserConsent() -> XCUICoordinate? {
         boundary(.consentLookup, .begin)
         defer { boundary(.consentLookup, .returned) }
         // Only query the exact system prompt. Enumerating every alert on a stale
@@ -199,7 +199,14 @@ final class PortalColdTests: XCTestCase {
             guard title.exists else { continue }
             let cancel = owner.buttons["Cancel"].firstMatch
             let accept = owner.buttons["Continue"].firstMatch
-            if cancel.exists && accept.exists && accept.isEnabled && accept.isHittable { return accept }
+            guard cancel.exists, accept.exists, accept.isEnabled, accept.isHittable else { continue }
+            let frame = accept.frame
+            let bounds = owner.frame
+            // The remote consent element can stall while resolving its activation point.
+            // Deliver the touch through the verified prompt owner's visible button bounds.
+            guard !frame.isEmpty, !frame.isInfinite, bounds.contains(frame) else { continue }
+            let offset = CGVector(dx: frame.midX - bounds.minX, dy: frame.midY - bounds.minY)
+            return owner.coordinate(withNormalizedOffset: .zero).withOffset(offset)
         }
         return nil
     }
@@ -242,15 +249,13 @@ final class PortalColdTests: XCTestCase {
             // coordinate touch on the app window never reaches SpringBoard.
             // Keep the fixed-title accessibility guard; use the recognized
             // frame only when WebKit does not publish the native control.
-            if screen?.systemConsentPoint() != nil, let button = self.browserConsent() {
-                consent = .element(button)
-            } else if let point = screen?.systemConsentPoint() {
-                consent = .point(point)
+            if let point = screen?.systemConsentPoint() {
+                consent = .point(self.browserConsent() ?? point)
             } else if screen?.hasLoopbackChrome == true {
                 self.renderObserved(.browserVisible)
                 return true
-            } else if let button = self.browserConsent() {
-                consent = .element(button)
+            } else if let point = self.browserConsent() {
+                consent = .point(point)
             }
             if let consent {
                 self.renderObserved(.systemConsent)
@@ -824,7 +829,7 @@ final class PortalColdTests: XCTestCase {
         let display = app.state == .runningForeground ? app : owner
         guard display.state == .runningForeground else { return }
         let frame = element.frame, bounds = display.frame
-        guard !frame.isEmpty, !frame.isInfinite, bounds.contains(frame),
+        guard !frame.isEmpty, !frame.isInfinite, bounds.intersects(frame),
               frame.minY > bounds.minY + bounds.height * 0.75 else { return }
         let title = owner.descendants(matching: .any)["Sign in to Onesa"].firstMatch
         let remember = owner.descendants(matching: .any)["Remember this browser"].firstMatch

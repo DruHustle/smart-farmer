@@ -21,7 +21,7 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
             "element.exists",
             "element.isEnabled",
             "!element.isHittable",
-            "bounds.contains(frame)",
+            "bounds.intersects(frame)",
             "frame.minY > bounds.minY + bounds.height * 0.75",
             '["Sign in to Onesa"]',
             '["Remember this browser"]',
@@ -95,6 +95,20 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         )
         cold = SOURCE.split("func testColdPortal()", 1)[1].split("func testActivePortal()", 1)[0]
         self.assertIn("try returnToFarmer(issuerSurface: surface)", cold)
+
+    def test_exact_system_consent_prefers_the_prompt_owners_live_button_bounds(self):
+        lookup = SOURCE.split("private func browserConsent()", 1)[1].split("private func captureConsentFailure()", 1)[0]
+        for required in (
+            "-> XCUICoordinate?", "label MATCHES[c] %@", "for owner in [springboard, app]",
+            "title.exists", "cancel.exists", "accept.isEnabled", "accept.isHittable",
+            "bounds.contains(frame)", "frame.midX - bounds.minX",
+            "owner.coordinate(withNormalizedOffset: .zero).withOffset(offset)",
+        ):
+            self.assertIn(required, lookup)
+        await_browser = SOURCE.split("private func awaitBrowser(", 1)[1].split("private func field(", 1)[0]
+        self.assertIn("screen?.systemConsentPoint()", await_browser)
+        self.assertIn("consent = .point(self.browserConsent() ?? point)", await_browser)
+        self.assertNotIn("consent = .element", await_browser)
 
 
 if __name__ == "__main__":
