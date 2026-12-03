@@ -29,6 +29,29 @@ export function createDeviceNetworkEvidence(owner, write = console.log, clock = 
       response.once('finish', () => end('finish'));
       response.once('close', () => end('close'));
     },
+    configProxy(stage, response, upstream) {
+      if (stage !== 'config') return;
+      let upstreamState = 'pending';
+      upstream.once('response', reply => {
+        upstreamState = 'headers';
+        const code = Number.isInteger(reply.statusCode) && reply.statusCode >= 100 &&
+          reply.statusCode <= 599 ? reply.statusCode : 0;
+        emit(`ONESA_DEVICE_CONFIG_PROXY headers ${code}`);
+        reply.once('aborted', () => emit('ONESA_DEVICE_CONFIG_PROXY upstream-aborted'));
+      });
+      upstream.once('error', error => {
+        upstreamState = 'error';
+        const kind = error?.code === 'ECONNRESET' ? 'reset' :
+          error?.code === 'ECONNREFUSED' ? 'refused' :
+          error?.code === 'ETIMEDOUT' ? 'timeout' : 'other';
+        emit(`ONESA_DEVICE_CONFIG_PROXY upstream-error ${kind}`);
+      });
+      response.once('close', () => {
+        if (!response.writableFinished) {
+          emit(`ONESA_DEVICE_CONFIG_PROXY client-close ${upstreamState}`);
+        }
+      });
+    },
     tls(error) {
       const certificate = new Set(['ERR_SSL_TLSV1_ALERT_UNKNOWN_CA', 'ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE',
         'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
