@@ -307,7 +307,9 @@ jobs:
           npm ci --prefix smart-farmer-frontend/web
       - name: Start the local HTTPS issuer, Farmer API and callback
         if: matrix.suite == 'onesa'
-        run: bash smart-farmer-frontend/mobile/acceptance/onesa/start.sh ios standalone
+        run: |
+          node --test scripts/device-fixture/network-config-proxy.test.mjs
+          bash smart-farmer-frontend/mobile/acceptance/onesa/start.sh ios standalone
       - name: Start isolated API and Metro
         if: matrix.suite != 'onesa'
         run: bash smart-farmer-frontend/mobile/acceptance/start-services.sh ios
