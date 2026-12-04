@@ -240,6 +240,12 @@ final class PortalColdTests: XCTestCase {
                 self.renderObserved(.consentTapped)
                 return false
             }
+            // After a verified OS consent touch, an observed WebView is enough
+            // to start checking the exact issuer controls. Waiting for pixel
+            // recognition first consumes the real authorization attempt's time.
+            if lastConsentTap != nil, self.browserOwners.contains(where: { $0.webViews.firstMatch.exists }) {
+                return true
+            }
             // When SpringBoard cannot publish the control, use the observed
             // frame (or an actual browser surface) instead of guessing a tap.
             let screen = self.renderedScreen(purpose: purpose)

@@ -116,6 +116,11 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         await_browser = SOURCE.split("private func awaitBrowser(", 1)[1].split("private func field(", 1)[0]
         self.assertIn("self.browserOwners.contains { $0.webViews.firstMatch.exists }", await_browser)
         self.assertIn("observe(.issuerLookup) { waitFor(ready) || ready() }", await_browser)
+        consent_touch = await_browser.index("self.boundary(.consentTap, .returned)")
+        verified_web_view = await_browser.index("if lastConsentTap != nil, self.browserOwners.contains(where:")
+        first_frame = await_browser.index("let screen = self.renderedScreen(purpose: purpose)")
+        self.assertLess(consent_touch, verified_web_view)
+        self.assertLess(verified_web_view, first_frame)
         active = SOURCE.split("func testActivePortal()", 1)[1].split("private func submitPreparedForumModeration", 1)[0]
         self.assertIn("self.rememberedSessionActions(email)", active)
         self.assertIn("return callback != nil || account != nil", active)
