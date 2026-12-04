@@ -1,8 +1,19 @@
 // Isolated device-fixture observations only. Never log request inputs, URLs,
 // record IDs, response bodies, native credentials, socket addresses or errors.
+const portalRoutes = new Map([
+  ['GET /api/v1/identity/auth', 'authorize'],
+  ['POST /api/v1/identity/token', 'issuer-token'],
+  ['POST /api/v1/identity/session', 'issuer-session'],
+]);
+const portalResume = /^\/api\/v1\/identity\/auth\/[A-Za-z0-9_-]{8,128}$/;
+const requestStages = new Set(['config', 'forum-feed', 'authorize', 'authorize-resume', 'issuer-token', 'issuer-session']);
+
 export function deviceNetworkStage(method, path, isPortal) {
+  if (isPortal) {
+    if (method === 'GET' && portalResume.test(path)) return 'authorize-resume';
+    return portalRoutes.get(method + ' ' + path) ?? null;
+  }
   if (method !== 'GET') return null;
-  if (isPortal) return path === '/api/v1/identity/auth' ? 'authorize' : null;
   if (path === '/v1/onesa/config') return 'config';
   if (/^\/v1\/farms\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/forum\/discussions$/i.test(path)) return 'forum-feed';
   return null;
@@ -14,7 +25,7 @@ export function createDeviceNetworkEvidence(owner, write = console.log, clock = 
   const emit = value => { if (emitted++ < 128) write(value); };
   return {
     request(stage, response) {
-      if (!['config', 'forum-feed', 'authorize'].includes(stage)) return;
+      if (!requestStages.has(stage)) return;
       const start = clock();
       let completed = false;
       emit(`ONESA_DEVICE_NETWORK ${stage} start 0 0`);

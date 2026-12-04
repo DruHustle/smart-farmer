@@ -227,14 +227,13 @@ async function listen(origin, isPortal) {
     networkEvidence.request(stage, response);
     // Record only the known surface and server receipt time. Query strings,
     // state, codes, cookies, and form inputs stay off this evidence channel.
-    if (request.method === "GET") {
-      const stage = isPortal && path === "/api/v1/identity/auth" ? "authorize" :
-        !isPortal && path === "/auth/onesa/callback" ? "callback-page" :
-        !isPortal && path === "/v1/onesa/config" ? "config" : null;
-      if (stage) response.once("finish", () => {
-        console.log(`ONESA_DEVICE_HTTP ${stage} ${response.statusCode} ${Date.now()}`);
-      });
+    let timedStage = stage;
+    if (!isPortal && stage !== "config") {
+      timedStage = request.method === "GET" && path === "/auth/onesa/callback" ? "callback-page" : null;
     }
+    if (timedStage) response.once("finish", () => {
+      console.log(`ONESA_DEVICE_HTTP ${timedStage} ${response.statusCode} ${Date.now()}`);
+    });
     if (
       (isPortal && path.startsWith("/api/")) ||
       (!isPortal && (path === "/ready" || path.startsWith("/v1/")))
