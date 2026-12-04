@@ -111,27 +111,22 @@ def submitted_session_response(trace, proxy):
     return start <= times[0] <= times[1] <= start + 45000
 
 
-def restored_invoice_login(trace):
-    # Confirm the intact original preview, explicit upload, actual restart and
-    # reauthentication. The continuation can then read only this restored draft.
-    def control(entry, command, key):
-        value = entry["command"].get(command, {})
-        target = value.get("condition", {}).get("visible") if command == "assertConditionCommand" else value.get("selector")
-        expected = {"idRegex": key, "optional": False}
-        # Newer traces require an enabled reauthentication button for both
-        # the visibility check and tap. Preserve the older exact selector too.
-        if key == "device-reauthenticate" and target == {**expected, "enabled": True}:
-            return entry["metadata"]["status"] == "COMPLETED"
-        return entry["metadata"]["status"] == "COMPLETED" and target == expected
+def invoice_control(entry, command, key, status="COMPLETED"):
+    value = entry["command"].get(command, {})
+    target = value.get("condition", {}).get("visible") if command == "assertConditionCommand" else value.get("selector")
+    expected = {"idRegex": key, "optional": False}
+    if key == "device-reauthenticate" and target == {**expected, "enabled": True}:
+        return entry["metadata"]["status"] == status
+    return entry["metadata"]["status"] == status and target == expected
 
+
+def invoice_restart_checkpoint(trace):
     i = 0
     for command, key in [
         ("assertConditionCommand", "invoice-local-source-image"),
         ("assertConditionCommand", "^invoice-upload-[0-9a-f-]+$"),
         ("stopAppCommand", None), ("launchAppCommand", None),
         ("assertConditionCommand", "device-reauthenticate"),
-        ("tapOnElement", "device-reauthenticate"),
-        ("assertConditionCommand", "auth-username"),
     ]:
         while i < len(trace):
             current = trace[i]
@@ -139,12 +134,22 @@ def restored_invoice_login(trace):
             if key is None:
                 matched = command in current["command"] and current["metadata"]["status"] == "COMPLETED"
             else:
-                matched = control(current, command, key)
+                matched = invoice_control(current, command, key)
             if matched:
                 break
         else:
-            return False
-    return lost_after_submit(trace[i:])
+            return None
+    return i
+
+
+def restored_invoice_login(trace, restarted):
+    unlocked = False
+    for i, current in enumerate(trace[restarted:], restarted):
+        if not unlocked:
+            unlocked = invoice_control(current, "tapOnElement", "device-reauthenticate")
+        elif invoice_control(current, "assertConditionCommand", "auth-username"):
+            return lost_after_submit(trace[i + 1:])
+    return False
 
 
 def checkpoint(report, commands, proxy=None):
@@ -180,7 +185,14 @@ def checkpoint(report, commands, proxy=None):
         if failure.splitlines()[0] not in {DEVICE_LOSS, STATIC_LOSS}:
             return None
         with open(commands, encoding="utf-8") as stream:
-            return "invoice-restored-postlogin" if restored_invoice_login(json.load(stream)) else None
+            trace = json.load(stream)
+        restarted = invoice_restart_checkpoint(trace)
+        if restarted is None:
+            return None
+        if (failure.splitlines()[0] == DEVICE_LOSS and restarted == len(trace) - 1
+                and invoice_control(trace[-1], "tapOnElement", "device-reauthenticate", "RUNNING")):
+            return "invoice-restored-before-auth"
+        return "invoice-restored-postlogin" if restored_invoice_login(trace, restarted) else None
     if failure == r'Assertion is false: "^Save Password\?$" is not visible':
         with open(commands, encoding="utf-8") as stream:
             trace = json.load(stream)

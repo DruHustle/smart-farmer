@@ -22,7 +22,8 @@ if [[ "$NATIVE_PLATFORM" == ios ]]; then
   # Start a fresh driver at each completed group while retaining the app and
   # fixture state. A failed group still stops the run without replaying writes.
   run_product_flow products-planning
-  run_product_flow products-accounting
+  run_product_flow product-accounting-supplier-bills
+  run_product_flow product-accounting-sales-invoices
   run_product_flow products-operations
   # Run 46811171609 failed in Maestro's system status-bar AX snapshot after
   # a moderation submit. Use short groups and an app-scoped native driver

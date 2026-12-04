@@ -164,6 +164,11 @@ class SubmittedLogin(unittest.TestCase):
             selector["enabled"] = False
             self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, prefix + trace(), flow))
             selector["enabled"] = True
+        interrupted = prefix[:5] + [{"command": prefix[5]["command"], "metadata": {"status": "RUNNING"}}]
+        self.assertEqual(self.checkpoint(sheet.DEVICE_LOSS, interrupted, flow), "invoice-restored-before-auth")
+        self.assertIsNone(self.checkpoint(sheet.STATIC_LOSS, interrupted, flow))
+        self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, interrupted[1:], flow))
+        self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, interrupted + [visible("auth-username")], flow))
 
 if __name__ == "__main__":
     unittest.main()
