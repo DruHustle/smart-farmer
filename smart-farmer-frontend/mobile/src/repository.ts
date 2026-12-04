@@ -1,3 +1,4 @@
+import { localActivity } from './today';
 import type { Attachment, FarmSnapshot, Mutation, OutboxState, RecordDraft } from './types';
 
 type Parameter = string | number | null;
@@ -110,17 +111,26 @@ export class LocalRepository {
     });
   }
 
-  saveDraft(farmId: string, draft: RecordDraft): Promise<void> {
-    return this.exclusive(async () => { await this.db.runAsync('INSERT INTO drafts(farm_id, value) VALUES(?, ?) ON CONFLICT(farm_id) DO UPDATE SET value = excluded.value', farmId, JSON.stringify(draft)); });
+  openDraft(farmId: string, initial: RecordDraft): Promise<RecordDraft> {
+    return this.exclusive(async () => {
+      await this.db.runAsync('INSERT INTO drafts(farm_id,value) VALUES(?,?) ON CONFLICT(farm_id) DO NOTHING', farmId, JSON.stringify(initial));
+      const row = await this.db.getFirstAsync<JsonRow>('SELECT value FROM drafts WHERE farm_id = ?', farmId);
+      return JSON.parse(row!.value) as RecordDraft;
+    });
   }
 
-  enqueue(mutation: Mutation, clearDraft = false): Promise<void> {
+  saveDraft(farmId: string, draft: RecordDraft): Promise<void> {
+    return this.exclusive(async () => { await this.db.runAsync("INSERT INTO drafts(farm_id, value) VALUES(?, ?) ON CONFLICT(farm_id) DO UPDATE SET value = excluded.value WHERE json_extract(drafts.value, '$.id') = ?", farmId, JSON.stringify(draft), draft.id); });
+  }
+
+  enqueue(mutation: Mutation, nextDraft: boolean | RecordDraft = false): Promise<void> {
     validateMutation(mutation);
     return this.exclusive(async () => {
       const existing = await this.db.getFirstAsync<JsonRow>('SELECT value FROM outbox WHERE id = ?', mutation.id);
       if (existing) {
         const prior = JSON.parse(existing.value) as Mutation;
         if (JSON.stringify(prior.body) !== JSON.stringify(mutation.body) || prior.farmId !== mutation.farmId || prior.kind !== mutation.kind) throw new Error('idempotency_conflict');
+        if (typeof nextDraft === 'object') throw new Error('versionConflict');
         return;
       }
       await this.db.execAsync('BEGIN IMMEDIATE');
@@ -134,7 +144,13 @@ export class LocalRepository {
             await this.db.runAsync('UPDATE attachments SET value = ? WHERE id = ?', JSON.stringify(attachment), attachment.id);
           }
         }
-        if (clearDraft) await this.db.runAsync('DELETE FROM drafts WHERE farm_id = ?', mutation.farmId);
+        if (typeof nextDraft === 'object') {
+          const draft = await this.db.getFirstAsync<JsonRow>('SELECT value FROM drafts WHERE farm_id = ?', mutation.farmId);
+          if (!draft || JSON.parse(draft.value).id !== mutation.id) throw new Error('versionConflict');
+          await this.db.runAsync('UPDATE drafts SET value = ? WHERE farm_id = ?', JSON.stringify(nextDraft), mutation.farmId);
+        } else if (nextDraft) {
+          await this.db.runAsync("DELETE FROM drafts WHERE farm_id = ? AND json_extract(value, '$.id') = ?", mutation.farmId, mutation.id);
+        }
         await this.db.execAsync('COMMIT');
       } catch (error) { await this.db.execAsync('ROLLBACK'); throw error; }
     });
@@ -156,6 +172,19 @@ export class LocalRepository {
     return this.exclusive(async () => {
       await this.db.execAsync('BEGIN IMMEDIATE');
       try {
+        if (mutation.kind === 'activity') {
+          // A receipt can arrive before a reconnecting device can fetch a fresh list.
+          const row = await this.db.getFirstAsync<JsonRow>('SELECT value FROM snapshots WHERE farm_id = ?', mutation.farmId);
+          if (row) {
+            const snapshot = JSON.parse(row.value) as FarmSnapshot;
+            const activity = localActivity(snapshot, mutation);
+            if (activity && !snapshot.activities.some(item => item.id === activity.id)) {
+              snapshot.activities.push(activity);
+              snapshot.activities.sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
+              await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
+            }
+          }
+        }
         await this.db.runAsync('INSERT INTO receipts(id, farm_id) VALUES(?, ?) ON CONFLICT(id) DO NOTHING', mutation.id, mutation.farmId);
         await this.db.runAsync('DELETE FROM outbox WHERE id = ? AND farm_id = ?', mutation.id, mutation.farmId);
         await this.db.execAsync('COMMIT');

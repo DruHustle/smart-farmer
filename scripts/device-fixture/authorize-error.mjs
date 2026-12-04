@@ -7,10 +7,10 @@ const codeCategories = new Map([
   ["57014", "database-statement-cancelled"],
   ["57P01", "database-shutdown"],
 ]);
-// Exact messages from the pinned pg 8.23.1 / pg-pool 3.14.0 sources. A new
-// connection timeout has no code and differs from the pool queue timeout.
+// Exact messages from the pinned pg-pool 3.14.0. Waiting for a pool client
+// and opening a new PostgreSQL connection have separate deadlines.
 const messageCategories = new Map([
-  ["timeout exceeded when trying to connect", "database-connect-timeout"],
+  ["timeout exceeded when trying to connect", "database-pool-checkout-timeout"],
   ["Connection terminated due to connection timeout", "database-connect-timeout"],
   ["Connection terminated unexpectedly", "database-connection-terminated"],
   ["Connection terminated", "database-connection-terminated"],

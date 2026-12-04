@@ -23,9 +23,20 @@ export function forecastIsStale(weather: Row, online: boolean, now = Date.now())
   const forecast = object(weather.forecast);
   const fetched = Date.parse(string(forecast.fetchedAt));
   const until = Date.parse(string(forecast.validUntil));
-  return !online || weather.stale === true || weather.locationMatched === false
+  return !online || weather.stale === true || weather.locationMatched !== true
     || !Number.isFinite(fetched) || fetched > now + 60_000 || now - fetched > 6 * 60 * 60 * 1000
-    || Number.isFinite(until) && until < now;
+    || !Number.isFinite(until) || until <= now;
+}
+
+export function forecastHours(weather: Row, now = Date.now()): { time: string; index: number }[] {
+  const forecast = object(weather.forecast);
+  const times = object(forecast.hourly).time;
+  const until = Date.parse(string(forecast.validUntil));
+  if (weather.locationMatched !== true || !Array.isArray(times) || !Number.isFinite(until) || until <= now) return [];
+  return times.flatMap((time, index) => {
+    const instant = typeof time === 'string' ? Date.parse(time) : NaN;
+    return instant > now - 3600_000 && instant < until ? [{ time: String(time), index }] : [];
+  }).slice(0, 24);
 }
 
 export const weatherMetrics = [

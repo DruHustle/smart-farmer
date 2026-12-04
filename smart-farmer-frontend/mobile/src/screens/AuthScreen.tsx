@@ -4,10 +4,11 @@ import * as ScreenCapture from 'expo-screen-capture';
 import { openOnesa, redeemOnesa, registerOnesa, registrationReturn, resumeRegistration, type OnesaConfig } from '../onesa';
 import { PolicyLink } from '../PolicyLink';
 import { createApi, isLocalApiHost } from '../api';
+import {readPublicOnesaConfig} from '../onesa-config';
 import { errorText, textFor } from '../i18n';
 import { accountLanguage, languageOptions } from '../language';
 import type { Language, Session } from '../types';
-import { Button, Card, Choice, Field, KeyboardDismissButton, Notice, styles } from '../ui';
+import { Button, Card, Choice, FarmerBrand, Field, KeyboardDismissButton, Notice, styles } from '../ui';
 
 export function AuthScreen({ origin, language, onLanguage, onSession }: { origin: string; language: Language; onLanguage: (language: Language) => void; onSession: (session: Session) => Promise<void> }) {
   const t = textFor(language);
@@ -32,9 +33,8 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
   onSessionRef.current = onSession;
   useEffect(() => {
     let mounted = true;
-    let returning = false;
     setPortal(null); setLocalOrigin(null); setConfigFailed(false);
-    void createApi(origin).request<(OnesaConfig | {enabled:false}) & {local_credentials?:boolean}>('/v1/onesa/config').then(config => {
+    void readPublicOnesaConfig(origin, () => mounted).then(config => {
       if (!mounted) return;
       const local = __DEV__ && config.local_credentials === true && isLocalApiHost(new URL(origin).hostname);
       if (local) setLocalOrigin(origin);
@@ -42,6 +42,11 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
         setPortal({origin, config});
       } else if (!local) setConfigFailed(true);
     }).catch(() => { if (mounted) setConfigFailed(true); });
+    return () => { mounted = false; };
+  }, [origin, configAttempt]);
+
+  useEffect(() => {
+    let mounted = true, returning = false;
     const handle = async (url: string | null | undefined) => {
       if (!mounted) return;
       if (url === registrationReturn) {
@@ -62,7 +67,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
     });
     void Linking.getInitialURL().then(handle).catch(() => {});
     return () => { mounted = false; subscription.remove(); };
-  }, [origin, configAttempt]);
+  }, [origin]);
 
   useEffect(() => {
     if (!registrationReturned || !onesa || busy || submitting.current) return;
@@ -119,7 +124,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
   }
 
   return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
-    <View style={styles.between}><Text style={styles.brand}>Smart Farmer</Text><Choice testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
+    <View style={styles.between}><FarmerBrand /><Choice testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
     <Text style={styles.title} accessibilityRole="header">{t.welcome}</Text><Text style={styles.muted}>{t.intro}</Text>
     {!configFailed && !onesa && !allowLocal && <Text style={styles.muted} accessibilityRole="text">{t.loading}</Text>}
     {configFailed && <Card>

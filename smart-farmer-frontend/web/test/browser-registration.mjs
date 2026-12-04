@@ -44,11 +44,12 @@ export async function registrationJourney(browser, ui, api, catalog, {language =
       assert.equal(body.nonce,nonce);
       assert.equal(body.language,language === 'en' ? 'sn' : language);
       assert.equal(createHash('sha256').update(body.verifier).digest('base64url'),challenge);
-      return route.fulfill({headers,json:{token:'synthetic-local-token',userId:listing,username:'synthetic-farmer',
+      return route.fulfill({headers,json:{token:'synthetic-local-token',userId:listing,username:'onesa+' + listing,
         language:body.language,vaultKey:'synthetic-vault-key',expiresAt:new Date(Date.now()+300000).toISOString()}});
     });
     await page.goto(destination);
     await page.locator('button.onesa-signin').waitFor();
+    assert.equal(await page.getByRole('button',{name:words.offlineUnlock,exact:true}).count(),0);
     assert.equal(await page.locator('a[href*="audience=admin"]').count(),0);
     assert.equal(await page.getByRole('link',{name:words.requestOnesaAdmin,exact:true}).count(),0);
     assert.equal(await page.getByRole('button',{name:words.requestOnesaAdmin,exact:true}).count(),0);
@@ -73,5 +74,62 @@ export async function registrationJourney(browser, ui, api, catalog, {language =
     await returned.waitForURL(newTab ? ui + '/' : destination);
     assert.equal(exchanges,1);
     assert.equal(await returned.evaluate(() => sessionStorage.getItem('smart-farmer:onesa:login')),null);
+    // The production account namespace is distinct from old farm-password accounts.
+    await returned.waitForFunction(async key => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('smart-farmer-private-v1', 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const request = db.transaction('encrypted').objectStore('encrypted').getKey(key);
+          request.onsuccess = () => resolve(request.result === key);
+          request.onerror = () => reject(request.error);
+        });
+      } finally { db.close(); }
+    }, api + '|onesa+' + listing);
+    await returned.reload({waitUntil:'networkidle'});
+    await returned.locator('button.onesa-signin').waitFor();
+    assert.equal(await returned.getByRole('button',{name:words.offlineUnlock,exact:true}).count(),0);
+    assert.equal(await returned.locator('input[type=password]').count(),0);
+  } finally { await context.close(); }
+}
+
+export async function deniedSignInJourney(browser, ui, api, words) {
+  const context = await browser.newContext({serviceWorkers:'block'});
+  try {
+    const page = await context.newPage();
+    const issuer = 'https://farmer-provider.example.test/';
+    const callback = ui + '/auth/onesa/callback';
+    const destination = ui + '/?page=reports';
+    let providerError = 'access_denied';
+    let exchanges = 0;
+    await page.addInitScript(() => localStorage.setItem('smart-farmer-language','en'));
+    await page.route(api + '/v1/onesa/config', route => route.fulfill({
+      headers:{'Access-Control-Allow-Origin':ui},
+      json:{issuer,clientId:'synthetic-farmer',audience:'https://farmer-api.example.test',callback},
+    }));
+    await page.route(api + '/v1/onesa/sessions', route => {
+      exchanges++;
+      return route.fulfill({status:403});
+    });
+    await page.route(issuer + 'authorize?**', route => {
+      const state = new URL(route.request().url()).searchParams.get('state');
+      const url = new URL(callback);
+      url.search = new URLSearchParams({state,iss:issuer,error:providerError,error_description:'private fixture detail'});
+      return route.fulfill({status:302,headers:{Location:url.href}});
+    });
+    await page.goto(destination);
+    for (const [error, label] of [['access_denied', words.signInAccessDenied], ['temporarily_unavailable', words.onesa_unavailable]]) {
+      providerError = error;
+      await page.getByRole('button',{name:words.onesaSignIn,exact:true}).click();
+      const notice = page.getByRole('alert').filter({hasText:label});
+      await notice.waitFor();
+      assert.equal(await notice.innerText(),label);
+      assert.equal(page.url(),destination);
+      assert.doesNotMatch(await page.locator('body').innerText(),/private fixture detail/);
+      assert.equal(exchanges,0);
+    }
   } finally { await context.close(); }
 }

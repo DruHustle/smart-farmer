@@ -169,3 +169,8 @@
 .auth-card>a+a{margin-top:4px}
 .form-grid>.form-error{grid-column:1/-1;margin:0}
 input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+
+/* Keep the signed-in identity present at compact widths without extra requests. */
+.current-user .account-avatar{width:30px;height:30px;flex:0 0 30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--green-dark);color:#fff;font-size:.76rem;font-weight:700;line-height:1}
+.current-user .account-display-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:540px){.app-header{padding-inline:10px;gap:6px}.header-actions{min-width:0;gap:5px}.current-user{display:flex;flex:0 0 30px;max-width:none;overflow:visible}.current-user .account-display-name{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.app-header .language-select{width:76px}.app-header .brand{gap:6px}}

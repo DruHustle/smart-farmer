@@ -15,7 +15,7 @@ import { LocalRepository } from './src/repository';
 import type { Language, Session } from './src/types';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
-import { Button, Choice, Notice, Sheet, colors, styles } from './src/ui';
+import { MotionPreference, Button, Choice, Notice, Sheet, colors, styles } from './src/ui';
 
 function observeSignOutPhase(phase: 'entry' | 'session-delete-completed' | 'notification-cleanup-completed' | 'notification-cleanup-failed' | 'local-auth-state-requested'): void {
   try { if (__DEV__) console.info('[native-signout]', phase); } catch { /* Diagnostics must not alter sign-out behavior. */ }
@@ -221,5 +221,5 @@ function Root() {
 }
 
 export default function App() {
-  return <SafeAreaProvider><SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><StatusBar barStyle="dark-content" /><Root /></SafeAreaView></SafeAreaProvider>;
+  return <SafeAreaProvider><MotionPreference><SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><StatusBar barStyle="dark-content" /><Root /></SafeAreaView></MotionPreference></SafeAreaProvider>;
 }

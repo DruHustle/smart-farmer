@@ -48,13 +48,14 @@ async function fixture(role='manager') {
   async function close(){await app.close();await db.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();}
   return {db,owner,operator,send,post,completedBooking,snapshot,close};
 }
-async function waitForBlock(db:pg.Pool,pid:number) {
+async function waitForBlock(db:pg.Pool,pid:number,expected:RegExp) {
   for(let n=0;n<100;n++) {
     const r=await db.query("SELECT query FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND $1=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock'",[pid]);
-    if(r.rowCount)return r.rows[0].query as string;
+    // The activity view and blocking PIDs can reflect adjacent statements.
+    if(r.rows.some(row=>expected.test(row.query)))return;
     await new Promise(resolve=>setTimeout(resolve,30));
   }
-  assert.fail('The request must reach a real PostgreSQL lock wait');
+  assert.fail(`The request must reach a real PostgreSQL lock wait for ${expected}`);
 }
 
 for(const operation of ['create worker','create manager','delete'] as const) {
@@ -74,7 +75,7 @@ for(const operation of ['create worker','create manager','delete'] as const) {
       // A normal table lock keeps the old INSERT/DELETE pending after its outer role read.
       await blocker.query('LOCK TABLE invitations IN SHARE MODE');
       pending=f.send(method,path,body,f.operator);
-      assert.match(await waitForBlock(f.db,pid),/farms|memberships|invitations/);
+      await waitForBlock(f.db,pid,/farms|memberships|invitations/);
       await blocker.query('COMMIT');open=false;
       const denied=await pending;
       assert.deepEqual({status:denied.statusCode,state:await f.snapshot()},{status:404,state:before},denied.body);
@@ -105,7 +106,7 @@ for(const change of ['demotion','removal'] as const) {
       await blocker.query(change==='demotion'?"UPDATE memberships SET role='worker' WHERE farm_id=$1 AND user_id=$2":'DELETE FROM memberships WHERE farm_id=$1 AND user_id=$2',[f.owner.farmId,f.operator.userId]);
       await blocker.query('SELECT id FROM service_bookings WHERE id=$1 FOR UPDATE',[booking.id]);
       pending=f.send('POST','/v1/reviews',body,f.operator);
-      assert.match(await waitForBlock(f.db,pid),/memberships|interaction_reviews/);
+      await waitForBlock(f.db,pid,/memberships|interaction_reviews/);
       await blocker.query('COMMIT');open=false;
       const denied=await pending;
       assert.deepEqual({status:denied.statusCode,state:await f.snapshot()},{status:404,state:before},denied.body);

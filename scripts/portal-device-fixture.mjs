@@ -29,6 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
+import { createDeviceNetworkEvidence, deviceNetworkStage } from "./device-fixture/network-evidence.mjs";
 import { createTransportEvidence } from "./device-fixture/transport-evidence.mjs";
 
 const scripts = dirname(fileURLToPath(import.meta.url)),
@@ -221,20 +222,21 @@ const page =
   '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onesa account</title><link rel="stylesheet" href="/portal.css"><div id="root"></div><script src="/portal.js" defer></script></html>';
 const transportEvidence = createTransportEvidence();
 async function listen(origin, isPortal) {
+  const networkEvidence = createDeviceNetworkEvidence(isPortal ? 'portal' : 'farmer');
   const handleRequest = (request, response) => {
     const path = new URL(request.url, origin).pathname;
-    const transport = isPortal && request.method === "GET" && path === "/api/v1/identity/auth"
-      ? transportEvidence.observeAuthorize(request, response) : undefined;
+    const stage = deviceNetworkStage(request.method, path, isPortal);
+    networkEvidence.request(stage, response);
+    const transport = stage === "authorize" ? transportEvidence.observeAuthorize(request, response) : undefined;
     // Record only the known surface and server receipt time. Query strings,
     // state, codes, cookies, and form inputs stay off this evidence channel.
-    if (request.method === "GET") {
-      const stage = isPortal && path === "/api/v1/identity/auth" ? "authorize" :
-        !isPortal && path === "/auth/onesa/callback" ? "callback-page" :
-        !isPortal && path === "/v1/onesa/config" ? "config" : null;
-      if (stage) response.once("finish", () => {
-        console.log(`ONESA_DEVICE_HTTP ${stage} ${response.statusCode} ${Date.now()}`);
-      });
+    let timedStage = stage;
+    if (!isPortal && stage !== "config") {
+      timedStage = request.method === "GET" && path === "/auth/onesa/callback" ? "callback-page" : null;
     }
+    if (timedStage) response.once("finish", () => {
+      console.log(`ONESA_DEVICE_HTTP ${timedStage} ${response.statusCode} ${Date.now()}`);
+    });
     if (
       (isPortal && path.startsWith("/api/")) ||
       (!isPortal && (path === "/ready" || path.startsWith("/v1/")))
@@ -266,6 +268,7 @@ async function listen(origin, isPortal) {
           reply.pipe(response);
         },
       );
+      networkEvidence.configProxy(stage, response, upstream);
       upstream.on("error", (error) => {
         transport?.upstreamError(error);
         response.writeHead(502);
@@ -321,6 +324,7 @@ async function listen(origin, isPortal) {
   const addresses = origin.hostname === "localhost" ? ["127.0.0.1", "::1"] : [origin.hostname];
   for (const host of addresses) {
     const server = https.createServer(tls, handleRequest);
+    server.on('tlsClientError', error => networkEvidence.tls(error));
     if (isPortal) transportEvidence.observeServer(server, host === "::1" ? "ipv6" : "ipv4");
     servers.push(server);
     server.listen({ port: Number(origin.port), host });

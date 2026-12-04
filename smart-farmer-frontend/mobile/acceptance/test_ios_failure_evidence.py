@@ -13,6 +13,51 @@ spec.loader.exec_module(evidence)
 
 
 class FailureEvidence(unittest.TestCase):
+    def test_device_network_receipts_reject_private_payloads_and_limit_output(self):
+        script = (Path(__file__).parent / "onesa/device.sh").read_text()
+        line = next(line for line in script.splitlines() if "awk -v from=" in line and "ONESA_DEVICE_NETWORK" in line)
+        program = line.split("'", 2)[1]
+        secret = "private-farm-record-or-credential"
+        valid = ["ONESA_DEVICE_NETWORK config start 0 0",
+                 "ONESA_DEVICE_NETWORK forum-feed finish 200 20000",
+                 "ONESA_DEVICE_NETWORK authorize start 0 0",
+                 "ONESA_DEVICE_NETWORK authorize close 0 5000",
+                 "ONESA_DEVICE_NETWORK config close 0 3600000",
+                 "ONESA_DEVICE_TLS farmer certificate"]
+        invalid = [valid[0] + " " + secret, "prefix " + valid[1],
+                   "ONESA_DEVICE_NETWORK " + secret + " finish 200 1",
+                   "ONESA_DEVICE_NETWORK config finish 200 3600001",
+                   "ONESA_DEVICE_NETWORK config finish 200 -1",
+                   "ONESA_DEVICE_NETWORK config finish 200 01",
+                   "ONESA_DEVICE_TLS farmer " + secret,
+                   "ONESA_DEVICE_TLS " + secret + " reset"]
+        result = subprocess.run(["awk", "-v", "from=1", program],
+            input="\n".join([valid[0]] + invalid + valid + [valid[0]] * 200) + "\n",
+            text=True, capture_output=True, check=True)
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[:len(valid)], valid)
+        self.assertEqual(len(lines), 128)
+        self.assertNotIn(secret, result.stdout)
+
+    def test_retry_and_forum_diagnostics_keep_only_fixed_control_facts(self):
+        lines = ["FARMER_XCUI_CONTROL retry farmer signIn absent",
+                 "FARMER_XCUI_CONTROL retry farmer configRetry present",
+                 "FARMER_XCUI_CONTROL forum farmer discussion not-hittable",
+                 "FARMER_XCUI_CONTROL forum farmer forumComposer disabled",
+                 "FARMER_XCUI_CONTROL forum farmer forumScroll present"]
+        secret = "private-farm-title-or-token"
+        log = "\n".join(lines + [lines[0] + " " + secret,
+            "FARMER_XCUI_CONTROL forum farmer " + secret + " present",
+            "FARMER_XCUI_CONTROL forum farmer discussion " + secret,
+            "FARMER_XCUI_BOUNDARY configRetry configRetryTap farmer begin",
+            "FARMER_XCUI_BOUNDARY configRetry configRetryTap farmer returned"])
+        result = evidence.classify(log, "member", "forumFeed")
+        self.assertEqual(len(result["controls"]), len(lines))
+        self.assertEqual(result["boundaries"], [
+            dict(checkpoint="configRetry", operation="configRetryTap", owner="farmer", event="begin"),
+            dict(checkpoint="configRetry", operation="configRetryTap", owner="farmer", event="returned")])
+        self.assertNotIn(secret, json.dumps(result))
+
     @staticmethod
     def timing_marker(checkpoint, milliseconds):
         return (f"FARMER_XCUI_CHECKPOINT {checkpoint}\n"

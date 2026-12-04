@@ -838,6 +838,47 @@ class ExactProductCITests(unittest.TestCase):
 
 
 class UnknownAppleOutcomeTests(unittest.TestCase):
+    def test_altool_help_accepts_exact_option_on_stdout_or_stderr(self):
+        for streams in [(b"--p8-file-path path", b""), (b"", b"--p8-file-path path")]:
+            with self.subTest(streams=streams), patch("upload.subprocess.run", return_value=subprocess.CompletedProcess(
+                    ["xcrun"], 0, stdout=streams[0], stderr=streams[1])) as runner:
+                upload.require_altool_key_path(upload.altool_help())
+                self.assertNotIn("APP_STORE_CONNECT_PRIVATE_KEY", runner.call_args.kwargs["env"])
+        for near_match in (b"--p8-file-path-extra", b"--other--p8-file-path", b"no matching option"):
+            with self.subTest(option=near_match), self.assertRaisesRegex(ValueError, "explicit API key-path"):
+                upload.require_altool_key_path((near_match, b""))
+
+    def test_assigned_build_requires_in_testing_readback_and_preserves_known_outcome(self):
+        for states in (["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"], ["MISSING_EXPORT_COMPLIANCE"], ["UNRECOGNIZED"]):
+            with self.subTest(states=states), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                artifacts = work / "artifacts"
+                artifacts.mkdir()
+                artifact = artifacts / "upload.ipa"
+                artifact.write_bytes(b"synthetic IPA")
+                path = artifacts / "receipt.json"
+                record = {"version": "1.2.3", "buildNumber": "17", "appId": "eu.onesa.fixture"}
+                path.write_text(json.dumps({**record, "platform": "ios", "artifactSha256": release.sha256(artifact),
+                                            "preparedSourceSha256": "a" * 64, "distribution": "signed-not-uploaded"}))
+                responses = [{"data": {"type": "buildBetaDetails", "attributes": {"internalBuildState": state}}}
+                             for state in states]
+                with patch("upload.upload_apple", return_value={"distribution": "internal-testflight-assigned",
+                                                               "buildId": "test-build"}) as assignment, \
+                        patch("upload.apple_token", return_value=("synthetic", None)), \
+                        patch("upload.request", side_effect=responses) as readback, patch("upload.time.sleep"):
+                    if states[-1] == "IN_BETA_TESTING":
+                        upload.upload({}, record, "ios", work, source_digest="a" * 64)
+                    else:
+                        with self.assertRaises(ValueError):
+                            upload.upload({}, record, "ios", work, source_digest="a" * 64)
+                    assignment.assert_called_once()
+                    self.assertEqual(readback.call_count, len(states))
+                    for call in readback.call_args_list:
+                        self.assertEqual(call.args[:2], ("GET", upload.APPLE + "/v1/builds/test-build/buildBetaDetail"))
+                receipt = json.loads(path.read_text())
+                self.assertEqual(receipt["distribution"], "internal-testflight-assigned")
+                self.assertEqual(receipt.get("internalBuildState"), "IN_BETA_TESTING" if len(states) == 2 else None)
+
     def test_cli_failure_is_neutral_and_never_exposes_command_arguments(self):
         with self.assertRaises(ValueError) as caught:
             release.command("python3", "-c", "import sys; sys.exit(7)", "synthetic-secret")
@@ -853,7 +894,8 @@ class UnknownAppleOutcomeTests(unittest.TestCase):
                 private = Path(directory)
                 with patch.dict(os.environ, env), patch("upload.apple_token", return_value=("synthetic", private / "key.p8")), \
                      patch("upload.verify_apple_destination"), patch("upload.request", return_value={"data": []}), \
-                     patch("upload.command", side_effect=[b"--p8-file-path", b"", error]) as command, \
+                     patch("upload.altool_help", return_value=(b"", b"--p8-file-path")), \
+                     patch("upload.command", side_effect=[b"", error]) as command, \
                      self.assertRaisesRegex(ValueError, "Apple upload response unknown") as caught:
                     upload.upload_apple(record, private / "fixture.ipa", private)
                 self.assertNotIn("synthetic-secret", str(caught.exception))

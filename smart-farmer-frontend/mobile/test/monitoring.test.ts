@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sensorIsStale, sensorRuleTarget, forecastIsStale } from '../src/monitoring';
+import { sensorIsStale, sensorRuleTarget, forecastHours, forecastIsStale } from '../src/monitoring';
 
 test('cached sensor readings age on the device and cannot stay live offline or with missing timestamps', () => {
   const now = Date.parse('2026-11-28T12:00:00Z');
@@ -32,4 +32,18 @@ test('forecast cache never hides a changed location, provider stale state, expir
   assert.equal(forecastIsStale(weather, true, now + 7 * 3600_000), true);
   assert.equal(forecastIsStale({ ...weather, forecast: { ...weather.forecast, validUntil: '2026-11-28T11:30:00Z' } }, true, now), true);
   assert.equal(forecastIsStale({}, true, now), true);
+});
+
+
+test('hourly readings retain metric array positions and are available only for the confirmed farm and remaining validity', () => {
+  const now = Date.parse('2026-12-01T10:15:00Z');
+  const times = ['2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', '2026-12-01T12:00:00Z'];
+  const forecast = { hourly: { time: times }, fetchedAt: times[0], validUntil: times[3] };
+  assert.deepEqual(forecastHours({ forecast, locationMatched: true }, now), [{ index: 1, time: times[1] }, { index: 2, time: times[2] }]);
+  for (const locationMatched of [false, undefined]) {
+    assert.equal(forecastIsStale({ forecast, locationMatched }, true, now), true);
+    assert.deepEqual(forecastHours({ forecast, locationMatched }, now), []);
+  }
+  assert.deepEqual(forecastHours({ forecast, locationMatched: true }, Date.parse(times[3]!)), []);
+  assert.equal(forecastIsStale({ locationMatched: true, forecast: { ...forecast, validUntil: null } }, true, now), true);
 });
