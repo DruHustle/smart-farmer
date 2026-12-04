@@ -64,3 +64,30 @@ test('records only the exact Portal authorize request lifecycle', () => {
   downstream.emit('finish');
   assert.deepEqual(values, ['ONESA_DEVICE_NETWORK authorize start 0 0', 'ONESA_DEVICE_NETWORK authorize close 0 20']);
 });
+
+test('distinguishes the Portal resume redirect, token exchange and session check', () => {
+  const issuer = '/api/v1/identity/';
+  const values = [];
+  const receipt = createDeviceNetworkEvidence('portal', line => values.push(line), () => 0);
+  for (const [method, path, phase, status] of [
+    ['GET', 'auth/public_case', 'authorize-resume', 303],
+    ['POST', 'token', 'issuer-token', 400],
+    ['POST', 'session', 'issuer-session', 200],
+  ]) {
+    assert.equal(deviceNetworkStage(method, issuer + path, true), phase);
+    assert.equal(deviceNetworkStage(method, issuer + path, false), null);
+    assert.equal(deviceNetworkStage(method, issuer + path + '/extra', true), null);
+    const response = Object.assign(new EventEmitter(), { statusCode: status });
+    receipt.request(phase, response);
+    response.emit('finish');
+    response.emit('close');
+  }
+  assert.equal(deviceNetworkStage('GET', issuer + 'token', true), null);
+  assert.equal(deviceNetworkStage('POST', issuer + 'auth/public_case', true), null);
+  assert.equal(deviceNetworkStage('GET', issuer + 'auth/short', true), null);
+  assert.deepEqual(values, [
+    'ONESA_DEVICE_NETWORK authorize-resume start 0 0', 'ONESA_DEVICE_NETWORK authorize-resume finish 303 0',
+    'ONESA_DEVICE_NETWORK issuer-token start 0 0', 'ONESA_DEVICE_NETWORK issuer-token finish 400 0',
+    'ONESA_DEVICE_NETWORK issuer-session start 0 0', 'ONESA_DEVICE_NETWORK issuer-session finish 200 0',
+  ]);
+});
