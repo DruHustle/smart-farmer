@@ -76,15 +76,14 @@ def lost_after_submit(trace):
         next(iter(entry["command"].values())) for entry in tail
     ]
     control = {"idRegex": "auth-submit", "optional": False}
+    optional_decline = {"textRegex": "^Not Now$", "optional": True}
+    anchored_decline = {**optional_decline, "below": {"textRegex": SHEET_BODY, "optional": False}}
     return (submit["selector"] == control and submit["optional"] is False
             and platform["condition"] == {"platform": "IOS"}
             and hidden["condition"] == {"notVisible": control} and hidden["optional"] is False
             and sheet["sourceDescription"] == "dismiss-password-save.yaml"
             and config["config"] == {"appId": "eu.onesa.smartfarmer"}
-            and decline["optional"] is True and decline["selector"] == {
-                "textRegex": "^Not Now$", "optional": True,
-                "below": {"textRegex": SHEET_BODY, "optional": False},
-            })
+            and decline["optional"] is True and decline["selector"] in (optional_decline, anchored_decline))
 
 
 def submitted_session_response(trace, proxy):

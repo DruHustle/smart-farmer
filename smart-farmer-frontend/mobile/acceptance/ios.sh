@@ -213,7 +213,9 @@ run_native_login() {
     rm -f "$prompt_image"
   fi
   mv "$report" "$EVIDENCE/$label-before-password-sheet.xml"
-  maestro --device "$device" test --no-reinstall-driver "$@" \
+  local driver=(maestro --device "$device" test)
+  if [[ "$checkpoint" != submitted-driver-lost ]]; then driver+=(--no-reinstall-driver); fi
+  "${driver[@]}" "$@" \
     --format junit --output "$report" --test-output-dir "$EVIDENCE/$label-after-password-sheet" \
     "$resume"
 }
