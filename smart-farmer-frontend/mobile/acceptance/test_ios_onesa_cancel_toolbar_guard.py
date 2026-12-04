@@ -59,9 +59,9 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
             self.assertIn(required, body)
 
     def test_only_initial_cancel_reveal_uses_cold_form_then_fresh_controls(self):
-        rendered = SOURCE.split("private func renderedCancel()", 1)[1].split("func testCancelPortal()", 1)[0]
+        rendered = SOURCE.split("private func renderedCancel(", 1)[1].split("func testCancelPortal()", 1)[0]
         self.assertIn("cancelRevealAttempted ? .controls : .coldForm", rendered)
-        self.assertIn("renderedScreen(purpose: purpose)", rendered)
+        self.assertIn("observedScreen ?? renderedScreen(purpose: purpose)", rendered)
         self.assertIn('labels: ["Cancel sign-in"]', rendered)
         for required in ("currentCheckpoint == .consent", 'FARMER_ROLE"] == "cancel"',
                          "!cancelRevealAttempted", "screen.hasLoopbackChrome", "screen.coldFormReady",
@@ -73,6 +73,7 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         self.assertIn('["cancel", "member", "admin"]', request)
         cancel = SOURCE.split("func testCancelPortal()", 1)[1].split("func testColdPortal()", 1)[0]
         self.assertIn("awaitBrowser(purpose: .coldForm)", cancel)
+        self.assertIn("alreadyRevealed == self.cancelRevealAttempted", cancel)
         callback = SOURCE.split("private func returnToFarmer(", 1)[1].split("private func rememberedSessionActions", 1)[0]
         self.assertNotIn(".coldForm", callback)
         active = SOURCE.split("func testActivePortal()", 1)[1].split("func testDismissSystemPasswordSheet()", 1)[0]
@@ -115,12 +116,15 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
         self.assertIn("[.runningForeground, .runningBackground].contains(authSheet.state)", owners)
         await_browser = SOURCE.split("private func awaitBrowser(", 1)[1].split("private func field(", 1)[0]
         self.assertIn("self.browserOwners.contains { $0.webViews.firstMatch.exists }", await_browser)
-        self.assertIn("observe(.issuerLookup) { waitFor(ready) || ready() }", await_browser)
+        self.assertIn("if let frame = issuerFrame, ready(frame) { return true }", await_browser)
+        self.assertIn("return waitFor({ ready(nil) }) || ready(nil)", await_browser)
         consent_touch = await_browser.index("self.boundary(.consentTap, .returned)")
-        verified_web_view = await_browser.index("if lastConsentTap != nil, self.browserOwners.contains(where:")
+        verified_web_view = await_browser.index("if purpose == .controls, lastConsentTap != nil,")
         first_frame = await_browser.index("let screen = self.renderedScreen(purpose: purpose)")
         self.assertLess(consent_touch, verified_web_view)
         self.assertLess(verified_web_view, first_frame)
+        cold = SOURCE.split("func testColdPortal()", 1)[1].split("func testActivePortal()", 1)[0]
+        self.assertLess(cold.index("self.renderedColdFormReady(in: screen)"), cold.index("self.portalWeb()"))
         active = SOURCE.split("func testActivePortal()", 1)[1].split("private func submitPreparedForumModeration", 1)[0]
         self.assertIn("self.rememberedSessionActions(email)", active)
         self.assertIn("return callback != nil || account != nil", active)

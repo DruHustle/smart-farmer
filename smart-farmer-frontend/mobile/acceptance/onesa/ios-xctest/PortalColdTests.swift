@@ -219,9 +219,10 @@ final class PortalColdTests: XCTestCase {
     }
 
     @MainActor private func awaitBrowser(captureFailure: Bool = true, purpose: RenderPurpose = .controls,
-                                         _ ready: @escaping () -> Bool) -> Bool {
+                                         _ ready: @escaping (RenderedScreen?) -> Bool) -> Bool {
         var lastConsentTap: Date?
         var retriedConsent = false
+        var issuerFrame: RenderedScreen?
         boundary(.browserReadiness, .begin)
         let visible = waitFor({
             // A SpringBoard consent alert can abort a full-screen XCTest
@@ -240,10 +241,10 @@ final class PortalColdTests: XCTestCase {
                 self.renderObserved(.consentTapped)
                 return false
             }
-            // After a verified OS consent touch, an observed WebView is enough
-            // to start checking the exact issuer controls. Waiting for pixel
-            // recognition first consumes the real authorization attempt's time.
-            if lastConsentTap != nil, self.browserOwners.contains(where: { $0.webViews.firstMatch.exists }) {
+            // A remembered session can return directly. Cold journeys need an
+            // issuer form, which the WebView shell can expose before its page loads.
+            if purpose == .controls, lastConsentTap != nil,
+               self.browserOwners.contains(where: { $0.webViews.firstMatch.exists }) {
                 return true
             }
             // When SpringBoard cannot publish the control, use the observed
@@ -258,6 +259,7 @@ final class PortalColdTests: XCTestCase {
             if let point = screen?.systemConsentPoint() {
                 consent = .point(self.browserConsent() ?? point)
             } else if screen?.hasLoopbackChrome == true {
+                if purpose == .coldForm { issuerFrame = screen }
                 self.renderObserved(.browserVisible)
                 return true
             } else if let point = self.browserConsent() {
@@ -285,7 +287,10 @@ final class PortalColdTests: XCTestCase {
             if captureFailure { captureConsentFailure() }
             return false
         }
-        return observe(.issuerLookup) { waitFor(ready) || ready() }
+        return observe(.issuerLookup) {
+            if let frame = issuerFrame, ready(frame) { return true }
+            return waitFor({ ready(nil) }) || ready(nil)
+        }
     }
 
     @MainActor private func field(_ label: String, in web: XCUIElement) -> XCUIElement {
@@ -617,10 +622,10 @@ final class PortalColdTests: XCTestCase {
                               titleBottom: screen.titleBottom)
     }
 
-    @MainActor private func renderedColdFormReady() -> Bool {
+    @MainActor private func renderedColdFormReady(in screen: RenderedScreen?) -> Bool {
         guard currentCheckpoint == .consent,
               ["member", "admin"].contains(ProcessInfo.processInfo.environment["FARMER_ROLE"] ?? ""),
-              let screen = renderedScreen(purpose: .coldForm), screen.coldFormReady,
+              let screen = screen ?? renderedScreen(purpose: .coldForm), screen.coldFormReady,
               screen.unique("Sign in to Onesa") != nil, screen.unique("Email address") != nil,
               screen.unique("Remember this browser") != nil else { return false }
         // The observer proves ordered public form geometry on this exact frame.
@@ -884,14 +889,14 @@ final class PortalColdTests: XCTestCase {
         return nil
     }
 
-    @MainActor private func renderedCancel() -> BrowserAction? {
+    @MainActor private func renderedCancel(in observedScreen: RenderedScreen?) -> BrowserAction? {
         boundary(.renderedCancelLookup, .begin)
         defer { boundary(.renderedCancelLookup, .returned) }
         // Before the sole reveal, the verified blank form is enough to observe
         // the obstruction. After scrolling, demand a fresh ordinary controls
         // observation and the actual Cancel action; readiness never cancels.
         let purpose: RenderPurpose = cancelRevealAttempted ? .controls : .coldForm
-        guard let screen = renderedScreen(purpose: purpose) else { return nil }
+        guard let screen = observedScreen ?? renderedScreen(purpose: purpose) else { return nil }
         if let action = renderedAction(in: screen, labels: ["Cancel sign-in"],
                                        landmarks: ["Sign in to Onesa", "Remember this browser"]) {
             return action
@@ -930,8 +935,12 @@ final class PortalColdTests: XCTestCase {
         try startOnesaSignIn()
         checkpoint(.consent)
         var cancel: BrowserAction?
-        let visible = awaitBrowser(purpose: .coldForm) {
-            cancel = self.portalCancel() ?? self.renderedCancel()
+        let visible = awaitBrowser(purpose: .coldForm) { screen in
+            let alreadyRevealed = self.cancelRevealAttempted
+            cancel = self.renderedCancel(in: screen)
+            if cancel == nil && alreadyRevealed == self.cancelRevealAttempted {
+                cancel = self.portalCancel()
+            }
             return cancel != nil
         }
         try XCTUnwrap(visible ? cancel : nil, "Actual issuer offers cancel sign-in").tap()
@@ -965,9 +974,10 @@ final class PortalColdTests: XCTestCase {
         try startOnesaSignIn()
         checkpoint(.consent)
         var surface: XCUIElement?
-        let visible = awaitBrowser(purpose: .coldForm) {
+        let visible = awaitBrowser(purpose: .coldForm) { screen in
+            if self.renderedColdFormReady(in: screen) { return true }
             surface = self.portalWeb() ?? self.embeddedIssuer()
-            return surface != nil || self.renderedColdFormReady()
+            return surface != nil
         }
         try XCTUnwrap(visible ? true : nil, "System browser owns the issuer form")
         let email = try XCTUnwrap(env["FARMER_EMAIL"], "Synthetic email exists")
@@ -1126,7 +1136,7 @@ final class PortalColdTests: XCTestCase {
         var account: BrowserAction?
         // A remembered browser may return immediately or ask which account to
         // continue as. Neither path enters credentials or joins a farm again.
-        let ready = awaitBrowser(captureFailure: false) {
+        let ready = awaitBrowser(captureFailure: false) { _ in
             let actions = self.rememberedSessionActions(email)
             callback = actions.callback
             account = actions.account
