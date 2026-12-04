@@ -29,7 +29,7 @@ test('retained join receipts distinguish no request and reject private or out-of
 
 test('issuer error diagnostics recognize only exact pinned connection failures', async () => {
   const {authorizeErrorCategory} = await import('../../../scripts/device-fixture/authorize-error.mjs');
-  assert.equal(authorizeErrorCategory(new Error('timeout exceeded when trying to connect')), 'database-connect-timeout');
+  assert.equal(authorizeErrorCategory(new Error('timeout exceeded when trying to connect')), 'database-pool-checkout-timeout');
   assert.equal(authorizeErrorCategory(new Error('Connection terminated due to connection timeout')), 'database-connect-timeout');
   assert.equal(authorizeErrorCategory(new Error('Connection terminated unexpectedly')), 'database-connection-terminated');
   assert.equal(authorizeErrorCategory(new Error('Connection terminated')), 'database-connection-terminated');
@@ -73,7 +73,9 @@ test('retained issuer diagnostics admit fixed categories only from the current p
     input: [
       'ONESA_DEVICE_AUTHORIZE_ERROR connection-reset',
       'ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout',
+      'ONESA_DEVICE_AUTHORIZE_ERROR database-pool-checkout-timeout',
       'ONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated',
+      'ONESA_DEVICE_AUTHORIZE_ERROR database-pool-checkout-timeout ' + secret,
       'ONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated ' + secret,
       'ONESA_DEVICE_AUTHORIZE_ERROR ' + secret,
       secret + ' ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout',
@@ -81,7 +83,13 @@ test('retained issuer diagnostics admit fixed categories only from the current p
     ].join('\n') + '\n',
     encoding: 'utf8',
   });
-  assert.equal(output, 'ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout\nONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated\nONESA_DEVICE_AUTHORIZE_ERROR unexpected\n');
+  assert.equal(output, [
+    'ONESA_DEVICE_AUTHORIZE_ERROR database-connect-timeout',
+    'ONESA_DEVICE_AUTHORIZE_ERROR database-pool-checkout-timeout',
+    'ONESA_DEVICE_AUTHORIZE_ERROR database-connection-terminated',
+    'ONESA_DEVICE_AUTHORIZE_ERROR unexpected',
+    '',
+  ].join('\n'));
   assert.equal(output.includes(secret), false);
 });
 

@@ -7,6 +7,9 @@ set -euo pipefail
 device=${1:?simulator UDID required}
 layout=${2:-ipad}
 case "$layout" in ipad|iphone) ;; *) exit 2 ;; esac
+attempt=${3:-}
+[[ -z "$attempt" || "$attempt" =~ ^[a-z][a-z0-9-]{0,62}$ ]] || exit 2
+suffix=${attempt:+-$attempt}
 native="$PWD/smart-farmer-frontend/mobile"
 evidence="$RUNNER_TEMP/native-evidence"
 work="$RUNNER_TEMP/onesa-device/native-browser-driver"
@@ -15,14 +18,14 @@ bash "$native/acceptance/onesa/ios-xctest/browser.sh" prepare "$device"
 shopt -s nullglob
 runs=("$work"/build/Build/Products/*.xctestrun)
 [[ ${#runs[@]} == 1 && -f "${runs[0]}" ]] || { echo 'Missing native system UI test runner' >&2; exit 1; }
-result="$RUNNER_TEMP/$layout-system-password-dismiss.xcresult"
+result="$RUNNER_TEMP/$layout-system-password-dismiss$suffix.xcresult"
 if ! xcodebuild test-without-building -xctestrun "${runs[0]}" \
     -destination "platform=iOS Simulator,id=$device" \
     -parallel-testing-enabled NO -test-timeouts-enabled YES \
     -maximum-test-execution-time-allowance 180 \
     -resultBundlePath "$result" \
     -only-testing:FarmerBrowserTests/PortalColdTests/testDismissSystemPasswordSheet \
-    > "$evidence/ios-system-password-dismiss.log" 2>&1; then
+    > "$evidence/ios-system-password-dismiss$suffix.log" 2>&1; then
   echo 'Apple system password dismissal or authenticated workspace check failed; native acceptance remains red' >&2
   exit 1
 fi
