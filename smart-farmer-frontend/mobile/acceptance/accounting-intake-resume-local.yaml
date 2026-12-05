@@ -1,0 +1,19 @@
+appId: eu.onesa.smartfarmer
+---
+# The confirmed restart and local draft checks ran before the driver disconnected.
+# Use the existing screen. A delivered reauthentication tap already shows sign-in.
+- runFlow:
+    when:
+      visible:
+        id: device-reauthenticate
+        enabled: true
+    commands:
+      - tapOn:
+          id: device-reauthenticate
+          enabled: true
+- extendedWaitUntil:
+    visible:
+      id: auth-username
+    timeout: 45000
+- runFlow: credentials.yaml
+- runFlow: accounting-intake-readback.yaml

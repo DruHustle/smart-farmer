@@ -77,7 +77,8 @@ jobs:
           NODE_ENV: production
         run: |
           cd "$MOBILE"
-          ./android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --console=plain
+          bash ../../scripts/mobile_release/android-gradle.sh android/gradlew -p android \
+            :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --console=plain
           test -s android/app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Exercise binary signing, package identity and signer rejection using a disposable certificate
         env:

@@ -53,6 +53,12 @@ class SubmittedLogin(unittest.TestCase):
         for flow in ("login", "reconcile-signin"):
             self.assertEqual(self.checkpoint(sheet.DEVICE_LOSS + "\n  at driver", trace(), flow),
                              "submitted-driver-lost")
+        observed = trace()
+        observed[-1]["command"]["tapOnElement"]["selector"].pop("below")
+        self.assertEqual(self.checkpoint(sheet.DEVICE_LOSS, observed, "reconcile-signin"),
+                         "submitted-driver-lost")
+        observed[-1]["command"]["tapOnElement"]["selector"]["idRegex"] = "other-control"
+        self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, observed, "reconcile-signin"))
 
     def test_first_visibility_wait_requires_exactly_one_confirmed_session_from_that_tap(self):
         entries = trace()[:3]
@@ -164,6 +170,11 @@ class SubmittedLogin(unittest.TestCase):
             selector["enabled"] = False
             self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, prefix + trace(), flow))
             selector["enabled"] = True
+        interrupted = prefix[:5] + [{"command": prefix[5]["command"], "metadata": {"status": "RUNNING"}}]
+        self.assertEqual(self.checkpoint(sheet.DEVICE_LOSS, interrupted, flow), "invoice-restored-before-auth")
+        self.assertIsNone(self.checkpoint(sheet.STATIC_LOSS, interrupted, flow))
+        self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, interrupted[1:], flow))
+        self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, interrupted + [visible("auth-username")], flow))
 
 if __name__ == "__main__":
     unittest.main()

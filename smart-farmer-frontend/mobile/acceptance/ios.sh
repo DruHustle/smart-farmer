@@ -148,6 +148,19 @@ run_native_login() {
       return 1
     fi
   fi
+  if [[ "$layout" == iphone && "$checkpoint" == record-tap ]]; then
+    # The verified failure frame above contains Apple's sheet, while simctl
+    # can omit that overlay even when it still blocks Farmer. Native XCTest
+    # checks the live Apple control and the authenticated Record tab itself.
+    # No credentials are replayed; the existing session is the one under test.
+    bash "$NATIVE_DIR/acceptance/ios-dismiss-native-password-sheet.sh" \
+      "$device" "$layout" "$label-recovery" || return 1
+    mv "$report" "$EVIDENCE/$label-before-password-sheet.xml"
+    maestro --device "$device" test --no-reinstall-driver \
+      --format junit --output "$report" --test-output-dir "$EVIDENCE/$label-after-password-sheet" \
+      "$NATIVE_DIR/acceptance/record-after-login.yaml"
+    return $?
+  fi
   xcrun simctl io "$device" screenshot "$prompt_image" || return 1
   if ! prompt_point=$(python3 "$check" locate "$prompt_image" "$layout"); then
     if [[ "$checkpoint" == record-assertion ]]; then
@@ -200,7 +213,9 @@ run_native_login() {
     rm -f "$prompt_image"
   fi
   mv "$report" "$EVIDENCE/$label-before-password-sheet.xml"
-  maestro --device "$device" test --no-reinstall-driver "$@" \
+  local driver=(maestro --device "$device" test)
+  if [[ "$checkpoint" != submitted-driver-lost ]]; then driver+=(--no-reinstall-driver); fi
+  "${driver[@]}" "$@" \
     --format junit --output "$report" --test-output-dir "$EVIDENCE/$label-after-password-sheet" \
     "$resume"
 }
