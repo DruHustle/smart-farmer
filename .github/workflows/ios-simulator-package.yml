@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_MAC_RUNNER || '"macos-26"') }}
     timeout-minutes: 70
     env:
       CI: '1'

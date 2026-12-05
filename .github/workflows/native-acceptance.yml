@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [farm, onesa]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_ANDROID_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 60
     # Preserve each platform's compile/cache without blocking the other platform's UI feedback.
     concurrency:
@@ -186,7 +186,7 @@ jobs:
         suite: ${{ fromJSON((contains(github.event.pull_request.body, '[ios-onesa-only]') || (github.event_name == 'workflow_dispatch' && inputs.ios_onesa_diagnostics)) && '["onesa"]' || (((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.ios_invoice || contains(github.event.pull_request.body, '[ios-invoice-replay]')) && '["farm","onesa","invoice","tablet"]' || '["farm","onesa","tablet"]')) }}
     # Compare the standard ARM environment after unresolved Intel UI stalls.
     # This is an environment qualification, not a claim that the stalls are fixed.
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_MAC_RUNNER || '"macos-26"') }}
     # The cold farm projection is 104m50s. Tablet's measured cold build adds
     # 23m33s to its 80m14s recovery estimate, before the warm reset.
     # Give only those suites job headroom; action deadlines stay fixed.
