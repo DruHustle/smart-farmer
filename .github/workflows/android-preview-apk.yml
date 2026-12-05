@@ -39,7 +39,7 @@ env:
   EXPO_PUBLIC_COMMUNITY_RULES_URL: ${{ inputs.play_upload_input && 'https://farmer.onesa.eu/community-guidelines' || '' }}
 jobs:
   package:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_ANDROID_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 65
     steps:
       - name: Check hosted validation allowance
@@ -47,8 +47,8 @@ jobs:
           PRIVATE_REPO: ${{ github.event.repository.private }}
           PRIVATE_ALLOWANCE: ${{ vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED }}
         run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$PRIVATE_REPO" = false || test "$PRIVATE_ALLOWANCE" = true
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || test "$RUNNER_ENVIRONMENT" = github-hosted
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || test "$PRIVATE_REPO" = false || test "$PRIVATE_ALLOWANCE" = true
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
