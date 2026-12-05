@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   workflows:
-    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     services:
       postgres:
@@ -103,7 +103,7 @@ jobs:
           retention-days: 7
 
   native:
-    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       CI: 'true'
@@ -125,7 +125,7 @@ jobs:
         run: npm run build
 
   storage:
-    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       postgres:
@@ -182,7 +182,7 @@ jobs:
         run: npm run test:backup --prefix smart-farmer-backend
 
   web-container:
-    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -193,7 +193,7 @@ jobs:
         run: node smart-farmer-frontend/web/scripts/test-container.mjs
 
   arm64-release:
-    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-24.04-arm"') }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
       contents: read
