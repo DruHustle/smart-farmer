@@ -32,10 +32,34 @@ appId: eu.onesa.smartfarmer
       id: forum-compose-body
     direction: DOWN
     timeout: 30000
+# Android can report a partially visible multiline input as visible. Center
+# the actual field before typing, rather than relying on that first match.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: forum-compose-body
+          direction: DOWN
+          visibilityPercentage: 80
+          centerElement: true
+          timeout: 20000
 - tapOn:
     id: forum-compose-body
 - inputText: Synthetic unshared offline forum text.
 - runFlow: dismiss-keyboard.yaml
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Capture the post-keyboard viewport even if exact draft validation fails.
+      - takeScreenshot: android-offline-forum-draft-before-assert
+      - extendedWaitUntil:
+          visible:
+            id: forum-compose-body
+            text: '^Synthetic unshared offline forum text[.]$'
+          timeout: 15000
 - assertVisible:
     id: forum-compose-body
     text: '^Synthetic unshared offline forum text[.]$'
