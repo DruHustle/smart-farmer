@@ -56,6 +56,17 @@ Then open the site in a new browser, follow Company Portal sign-in, create a syn
 
 `TRUST_PROXY_IPS` is empty by default. When using a proxy, configure only its verified exact source IP address(es), not a subnet or a blanket trust setting. The ingress must replace untrusted forwarded-client headers and the API port must remain reachable only from the trusted ingress. Test spoofed and genuine client addresses, per-client authentication and global rate limits through the actual tunnel before allowing public traffic. A wrong proxy identity can collapse all users into one rate limit or trust a forged address. Do not enable this setting based only on container assumptions.
 
+On the Onesa VM the tunnel connector reaches the API through the loopback port, so the API sees every tunnel request from the gateway of the `smart-farmer-onesa_farmer` Compose network (`docker network inspect smart-farmer-onesa_farmer`). Before setting `TRUST_PROXY_IPS` to that exact gateway, confirm in the API request log that it is the only non-loopback peer. Cloudflare appends the address it saw to `X-Forwarded-For`, so the trusted hop yields that address and client-supplied values to its left are ignored. Requests through the Vercel rewrite on `farmer.onesa.eu` arrive at Cloudflare from Vercel's egress addresses; they share those addresses' limits rather than receiving per-browser limits. With the setting empty, every visitor shares one bucket, including the sign-in code exchange limit.
+
+The live check on 7 December 2026, at revision `7d38749`, enabled the gateway address and found:
+
+- A direct client received its own `x-ratelimit-remaining` sequence.
+- Single and chained forged `X-Forwarded-For` values continued that client's sequence instead of starting a new one.
+- Cloudflare refused a forged `CF-Connecting-IP` with HTTP 403.
+- Requests through `farmer.onesa.eu` used separate buckets for different Vercel egress addresses.
+
+Repeat these checks after any network, tunnel or ingress change. Restoring the empty value returns to the single shared bucket.
+
 Only after these gates: start an explicitly approved local DB if needed, run the migration once via the `ops` profile, verify the schema, start exactly one API and worker, confirm readiness and durable storage, then start the web service and perform isolated authorized acceptance through HTTPS. Create disposable acceptance users only within the approved test workflow. The owner confirmed this is the first production deployment and that authorized engineers may hold the existing owner role. Keep AI advisory and hardware commands disabled until the equipment, interlocks, authorized engineer, operator, fresh-state checks and audit path are separately commissioned. Camera media remains on its authorized separate pipeline.
 
 Before rollback, preserve new data and queue state. Restore backups to new isolated database and media targets, prove compatibility, and retain the current release until the recovery path is independently verified. No command in this candidate changes DNS, starts containers, removes volumes or modifies production by itself.
