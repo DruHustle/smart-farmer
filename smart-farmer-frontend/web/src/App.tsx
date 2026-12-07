@@ -188,8 +188,7 @@ export function App() {
         {recordProject !== null && <RecordActivity key={farm.id + ":" + farm.role + ":" + recordProject} initialProject={recordProject} onClose={() => setRecordProject(null)}/>}
         {farmData.projects.length > 0 && recordProject === null && page !== 'market' && page !== 'services' && page !== 'accounting' && page !== 'forum' && <button className="record-fab" onClick={() => setRecordProject('')}><Icon name="plus" size={21}/><span>{t.record}</span></button>}
       </Context.Provider> : snapshot.membershipsChecked && !snapshot.requiresAuth ? <section className="panel">
-        <h1>{t.join}</h1><p>{t.noFarmMembership}</p>
-        {joinFarmForm}
+        <h1>{t.firstFarmTitle}</h1><p>{t.firstFarmIntro}</p>
         <form className="form-grid first-farm" aria-label={t.createFirstFarm} noValidate onSubmit={e => {
           e.preventDefault();
           if (!online || busy) return;
@@ -205,8 +204,9 @@ export function App() {
         }}>
           <h2>{t.createFirstFarm}</h2>
           <Field label={t.farmName}><input name="farmName" defaultValue={snapshot.newFarmRequest?.name} readOnly={!!snapshot.newFarmRequest} required maxLength={100}/></Field>
-          <button className="secondary" disabled={!online || busy}>{snapshot.newFarmRequest ? t.retry : t.createFirstFarm}</button>
+          <button className="primary" disabled={!online || busy}>{snapshot.newFarmRequest ? t.retry : t.createFirstFarm}</button>
         </form>
+        <div className="first-farm join-farm"><h2>{t.join}</h2><p>{t.noFarmMembership}</p>{joinFarmForm}</div>
         <button className="text-button" onClick={() => setPage('account-deletion')}>{t.deletionTitle}</button>
         <button className="text-button" onClick={() => void logout()}>{t.logout}</button>
       </section> : <div className="loading-card"><Icon name="leaf" size={30}/><p>{online ? t.loading : t.no_saved_data}</p><button onClick={lock}>{t.signIn}</button></div>}
