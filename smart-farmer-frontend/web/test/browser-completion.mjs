@@ -225,6 +225,9 @@ export async function completionJourneys({page, context, browser, api, ui, apiCa
   const joinForm = worker.getByRole('form', {name: sn.join, exact: true});
   await visible(joinForm);
   await visible(worker.getByText(sn.noFarmMembership, {exact: true}));
+  // Without a farm, creating one is the first choice; accepting an invitation follows it.
+  await visible(worker.getByRole('heading', {name: sn.firstFarmTitle, level: 1, exact: true}));
+  assert.ok(await worker.locator('form.first-farm').evaluate(create => Boolean(create.compareDocumentPosition(document.querySelector('.join-farm')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'creating a farm is offered before accepting an invitation');
   const invitation = await apiCall(`${base}/invitations`, {role: 'worker'}, token);
   await joinForm.getByLabel(sn.invitationToken).fill(invitation.token);
   await joinForm.getByRole('button', {name: sn.join, exact: true}).click();

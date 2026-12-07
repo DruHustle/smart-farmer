@@ -62,6 +62,8 @@ export const phrases = {
   onesaSignIn: ['Pinda', 'Ngena'], onesa_unavailable: ['Kupinda hakusi kuwanikwa pari zvino.', 'Ukungena akutholakali okwamanje.'],
   signIn: ['Pinda', 'Ngena'], register: ['Gadzira purazi', 'Dala ipulazi'], username: ['Zita rekupinda', 'Ibizo lokungena'], password: ['Pasiwedhi', 'Igama lokudlula'], farmName: ['Zita repurazi', 'Ibizo lepulazi'],
   createFirstFarm: ['Gadzira purazi', 'Dala ipulazi'],
+  firstFarmTitle: ['Gadzira purazi rako', 'Dala ipulazi lakho'],
+  firstFarmIntro: ['Gadzira purazi rako kuti utange kuchengeta zvinyorwa. Kana wakakokwa kupurazi remumwe munhu, gamuchira kukokwa pazasi.', 'Dala ipulazi lakho ukuze uqalise ukugcina imibhalo. Nxa umenywe epulazini lomunye, yamukela isimemo ngezansi.'],
   noFarmMembership: ['Hausati uri nhengo yepurazi. Isa kodhi yekukokwa kuti ubatane nepurazi.', 'Awukabi lilunga lepulazi. Faka ikhodi yesimemo ukuze ujoyine ipulazi.'],
   passwordHint: ['Mavara 12 kana kupfuura.', 'Izinhlamvu ezingu-12 kumbe ngaphezulu.'], continue: ['Enderera', 'Qhubeka'], logout: ['Buda muakaundi', 'Phuma ku-akhawunti'], lock: ['Kiya', 'Khiya'],
   offlineUnlock: ['Vhura zvinyorwa zvepurazi zvakachengetwa', 'Vula amarekhodi epulazi agciniweyo'], offlineUnlockHint: ['Shandisa zita remushandisi repurazi nepasiwedhi zvawakashandisa kuchengetedza zvinyorwa mubhurawuza rino.', 'Sebenzisa ibizo lomsebenzisi wepulazi lephasiwedi owazisebenzisa ukugcina amarekhodi kulesi siphequluli.'],

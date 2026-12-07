@@ -140,6 +140,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .hero-signin>.text-button,.hero-signin>a,.hero-signin .auth-links .text-button {color:#fff;min-height:44px}
 .hero-signin .auth-links {padding:0;margin:0;border:0;flex-basis:100%}
 .hero-signin .notice {flex-basis:100%;color:#611b15}
+/* A titled explanation reads top to bottom; the default notice row squeezes its title into a one-word column on phones. */
+.notice.deletion-notice {display:block}
 .harvest-example {width:min(100% - 3rem,74rem);margin:clamp(2.5rem,5vw,5rem) auto .5rem;display:grid;grid-template-columns:1.2fr 1fr;gap:clamp(1.75rem,5vw,6rem);align-items:center}
 .guide-copy {display:flex;align-items:flex-start;gap:1rem}
 .guide-copy img,.task-guide {flex-shrink:0;object-fit:cover;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #cbd7c7}

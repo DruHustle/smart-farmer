@@ -43,4 +43,7 @@ export const previewPhrases = {
   guestSeller: ['Mutengesi', 'Umthengisi'],
   guestShared: ['Chinhu chawakatumirwa', 'Into oyithunyelweyo'],
   guestUnavailable: ['Musika hausi kuwanikwa pari zvino.', 'Imakethe kayitholakali okwamanje.'],
+  guestEmptyMarket: ['Hapana zvinotengeswa parizvino. Pinda kuti utengese zvako.', 'Akukho okuthengiswayo okwamanje. Ngena ukuze uthengise okwakho.'],
+  guestEmptyServices: ['Hapana mabasa ari kupihwa parizvino. Pinda kuti upe basa rako.', 'Akukho misebenzi enikelwayo okwamanje. Ngena ukuze unikele owakho.'],
+  guestNoMatches: ['Hapana chakawanikwa pakutsvaga kwako.', 'Akukho okutholakeleyo ekudingeni kwakho.'],
 };
