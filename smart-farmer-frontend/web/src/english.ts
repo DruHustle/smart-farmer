@@ -1306,6 +1306,8 @@ export const english: Words = {
   password: "Password",
   farmName: "Farm name",
   createFirstFarm: "Create a farm",
+  firstFarmTitle: "Set up your farm",
+  firstFarmIntro: "Create your farm to start keeping records. If someone invited you to their farm, accept the invitation below instead.",
   noFarmMembership: "You’re not a member of a farm yet. Enter an invitation code to join.",
   passwordHint: "Use at least 12 characters.",
   continue: "Continue",
