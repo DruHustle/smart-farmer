@@ -209,3 +209,15 @@ details[open]>summary::after {content:'';transform:rotate(-135deg) translateY(-2
   .record-fab{bottom:calc(80px + env(safe-area-inset-bottom))}
   .setup-guide .setup-head{flex-direction:column;gap:2px}.setup-count{padding-top:0}
 }
+
+/* Onesa product lockup (brand standard, December 2026): mark + "onesa" + small product name on one baseline. */
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.brand{--brand-size:1.5rem;display:inline-flex;align-items:center;gap:calc(var(--brand-size) * .35);color:var(--ink);text-decoration:none;flex-shrink:0;min-width:0;line-height:1}
+.brand .brand-mark{width:calc(var(--brand-size) * 1.05);height:calc(var(--brand-size) * 1.05);border-radius:calc(var(--brand-size) * .28);flex:0 0 auto;background:var(--green);color:#fff}
+.brand .brand-mark svg{width:66%;height:66%}
+.brand-words{display:inline-flex;align-items:baseline;gap:.3em;white-space:nowrap;min-width:0}
+.brand-onesa{font-family:var(--display);font-size:var(--brand-size);font-weight:800;letter-spacing:-.03em;color:var(--ink)}
+.brand-product{font-size:calc(var(--brand-size) * .43);font-weight:400;letter-spacing:.01em;color:#2f7d4f}
+h1 .brand{--brand-size:1.9rem}
+@media(max-width:540px){.brand{--brand-size:1.3rem}}
+@media(max-width:360px){.brand{--brand-size:1.18rem}}

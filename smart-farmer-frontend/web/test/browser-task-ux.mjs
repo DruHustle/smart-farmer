@@ -33,6 +33,10 @@ export async function taskUxJourney({browser, ui, apiCall, catalog, unique}) {
     await next.getByText(t.overdue, {exact: true}).waitFor();
     assert.match(await next.getAttribute('class'), /overdue/);
 
+    const brand = page.locator('.app-header .brand');
+    assert.equal(await brand.locator('.visually-hidden').textContent(), 'Onesa Smart Farmer', 'the lockup reads as one name');
+    assert.equal(await brand.locator(':scope > [aria-hidden="true"]').count(), 2, 'mark and words are hidden from screen readers');
+    assert.equal((await brand.locator('.brand-words').innerText()).replace(/\s+/g, ' '), 'onesa smart farmer');
     const nav = page.locator('.mobile-nav');
     const tabTops = await nav.getByRole('button').evaluateAll(items => items.map(item => Math.round(item.getBoundingClientRect().top)));
     assert.equal(tabTops.length, 6);

@@ -42,6 +42,11 @@ export function Icon({name, size = 20}: {name: string; size?: number}) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] ?? paths.leaf}</svg>;
 }
 export function PageHead({title, subtitle, action}: {title: string; subtitle?: string; action?: ReactNode}) {return <div className="page-head"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action}</div>;}
+/** Onesa product lockup: the Smart Farmer mark, "onesa" and a small product name on one baseline, read as one name. */
+export function BrandLockup({href}: {href?: string}) {
+  const parts = <><span className="brand-mark" aria-hidden="true"><Icon name="leaf"/></span><span className="brand-words" aria-hidden="true"><span className="brand-onesa">onesa</span><span className="brand-product">smart farmer</span></span></>;
+  return href ? <a className="brand" href={href} aria-label="Onesa Smart Farmer">{parts}</a> : <span className="brand"><span className="visually-hidden">Onesa Smart Farmer</span>{parts}</span>;
+}
 export function Empty({icon = 'leaf', title, text, action}: {icon?: string; title: string; text?: string; action?: ReactNode}) {return <div className="empty"><span className="empty-icon"><Icon name={icon} size={28}/></span><h3>{title}</h3>{text && <p>{text}</p>}{action}</div>;}
 export function Badge({value, tone}: {value: string; tone?: string}) {return <span className={`badge ${tone ?? ''}`}>{value}</span>;}
 export function Field({label: title, hint, children, className = ''}: {label: string; hint?: string; children: ReactNode; className?: string}) {
