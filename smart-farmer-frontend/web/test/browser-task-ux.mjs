@@ -5,6 +5,8 @@ import AxeBuilder from '@axe-core/playwright';
 /**
  * Daily work loop against the real API: overdue work leads and is labelled,
  * and the assignee or a manager completes it in one short step that syncs.
+ * Navigation fits one row on a 320 px phone, a new owner sees (and can hide)
+ * the setup steps, and Record work never covers the desktop page.
  */
 export async function taskUxJourney({browser, ui, apiCall, catalog, unique}) {
   const t = catalog.en;
@@ -31,7 +33,24 @@ export async function taskUxJourney({browser, ui, apiCall, catalog, unique}) {
     await next.getByText(t.overdue, {exact: true}).waitFor();
     assert.match(await next.getAttribute('class'), /overdue/);
 
-    await page.locator('.mobile-nav').getByRole('button', {name: t.more, exact: true}).click();
+    const nav = page.locator('.mobile-nav');
+    const tabTops = await nav.getByRole('button').evaluateAll(items => items.map(item => Math.round(item.getBoundingClientRect().top)));
+    assert.equal(tabTops.length, 6);
+    assert.equal(new Set(tabTops).size, 1, 'phone navigation is a single row');
+    const navBox = await nav.boundingBox();
+    assert.ok(navBox.height <= 80, `phone navigation is ${navBox.height}px tall`);
+    const fab = await page.locator('.record-fab').boundingBox();
+    assert.ok(fab.y + fab.height <= navBox.y, 'Record work floats above the navigation');
+    const guide = page.locator('.setup-guide');
+    await guide.getByRole('heading', {name: t.setupTitle, exact: true}).waitFor();
+    assert.match(await guide.locator('.setup-count').textContent(), /^2\/4 /, 'project and scheduled work count; stock and people remain');
+    await guide.getByRole('button', {name: t.setupHide, exact: true}).click();
+    await guide.waitFor({state: 'detached'});
+
+    await nav.getByRole('button', {name: t.more, exact: true}).click();
+    assert.equal(await page.locator('.menu-group > h2').count(), 6, 'More is grouped');
+    await page.locator('.danger-zone').getByRole('button', {name: t.deletionTitle, exact: true}).waitFor();
+    assert.equal(await page.locator('.button-row').getByRole('button', {name: t.deletionTitle}).count(), 0, 'account deletion is apart from sign out');
     await page.locator('.menu-panel').getByRole('button', {name: t.tasks, exact: true}).click();
     const rows = page.locator('.task-row');
     await rows.first().waitFor();
@@ -57,6 +76,14 @@ export async function taskUxJourney({browser, ui, apiCall, catalog, unique}) {
     assert.equal(stored.status, 'completed');
     assert.equal(stored.evidence, 'Drinkers scrubbed and refilled');
     assert.equal(stored.version, 2);
+
+    await nav.getByRole('button', {name: t.today, exact: true}).click();
+    await page.locator('.overview-strip').waitFor();
+    assert.equal(await page.locator('.setup-guide').count(), 0, 'hidden setup steps stay hidden for this farm');
+    await page.setViewportSize({width: 1280, height: 800});
+    const desktopRecord = page.locator('.workspace-toolbar .record-fab');
+    await desktopRecord.waitFor();
+    assert.equal(await desktopRecord.evaluate(element => getComputedStyle(element).position), 'static', 'Record work sits in the toolbar on desktop');
   } finally {
     await context.close();
   }
