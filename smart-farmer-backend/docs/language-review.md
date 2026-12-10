@@ -6,7 +6,7 @@ The two user-facing language identifiers are `sn` and `nd`. `nr` is not a substi
 
 The current translations are draft software translations. **No fluent Shona or Zimbabwean Northern Ndebele reviewer has signed them off.** Translation-key tests establish that strings exist; they do not establish fluency, dialect suitability or comprehension under field conditions. Ordinary audio capture is supported without claiming speech recognition or text-to-speech for either language.
 
-The glossary below records current catalog wording for review. It is a consistency aid, not an assertion that every term is the preferred local agricultural term.
+Web strings added in the December 2026 workflow review live in `smart-farmer-frontend/web/src/ux-locales.ts` so a reviewer can check them as one set. The glossary below records current catalog wording for review. It is a consistency aid, not an assertion that every term is the preferred local agricultural term.
 
 | Concept | Shona draft | Northern Ndebele draft | Meaning to preserve |
 | --- | --- | --- | --- |
@@ -38,6 +38,8 @@ The glossary below records current catalog wording for review. It is a consisten
 | Completed | Rapera | Uphelile | Work supported by completion evidence |
 | Private photograph | Mufananidzo | Isithombe | Private unless deliberately published in a listing |
 | Voice note | Izwi rakarekodhwa | Ilizwi elirekhodiweyo | Original audio attachment |
+| Overdue | Yapfuura nguva | Sekudlule isikhathi | Open work past its due time; not failed, cancelled or blocked |
+| Mark done | Zvapera | Kuphelile | Completes a task with a short note of what was actually done |
 
 ## Fluent review procedure
 
