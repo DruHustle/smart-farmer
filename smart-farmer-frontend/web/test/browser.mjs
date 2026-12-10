@@ -293,9 +293,9 @@ try {
   checkpoint('Viewer invitation and read-only farm overview');
   await viewerJourney({browser, ui, apiCall, farm, token, sn, unique});
   pass('A separately invited viewer can open the farm summary without operational controls at 320px');
-  checkpoint('Overdue work leads and completes in one step');
+  checkpoint('Overdue work leads and completes in one step; one-row phone navigation and setup steps');
   await taskUxJourney({browser, ui, apiCall, catalog, unique});
-  pass('Overdue work is labelled and listed first; the assignee completes it with a note in one step that syncs to the API (en 320px, axe clean)');
+  pass('Overdue work is labelled and listed first; the assignee completes it with a note in one step that syncs to the API (en 320px, axe clean); the phone navigation is one row, setup steps hide per farm, More is grouped and Record work sits in the desktop toolbar');
 
   checkpoint('Phone and desktop notifications evidence');
   await more('notifications');

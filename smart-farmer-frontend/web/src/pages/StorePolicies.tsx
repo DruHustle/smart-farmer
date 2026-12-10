@@ -1,13 +1,10 @@
-import {Icon} from '../components/ui';
+import {BrandLockup} from '../components/ui';
 
 export function StorePolicies({policy}: {policy: 'privacy' | 'community-guidelines'}) {
   const privacy = policy === 'privacy';
   return <div className="auth-screen">
     <header className="auth-top">
-      <a className="brand" href="/" aria-label="Smart Farmer home">
-        <span className="brand-mark"><Icon name="leaf" size={23}/></span>
-        <strong>Smart Farmer</strong>
-      </a>
+      <BrandLockup href="/"/>
     </header>
     <main className="store-policy auth-card">
       <h1>{privacy ? 'Privacy policy' : 'Community guidelines'}</h1>

@@ -188,3 +188,36 @@ details[open]>summary::after {content:'';transform:rotate(-135deg) translateY(-2
   .task-main>.task-actions {flex-basis:100%;padding-left:41px}
 }
 @media (prefers-reduced-motion:reduce){summary::after{transition:none}}
+
+/* Navigation and first-run review, December 2026. */
+.toolbar-actions{display:flex;align-items:center;gap:10px}
+@media(min-width:781px){.record-fab{position:static;box-shadow:none;min-height:38px;padding:8px 15px;border-radius:10px;font-size:.84rem;display:inline-flex;align-items:center;gap:6px}.record-fab svg{width:17px;height:17px}}
+.menu-group{margin:0 0 18px}.menu-group>h2{font-size:.86rem;font-weight:700;color:var(--muted);margin:0 4px 8px}
+.danger-zone{border-color:#efd2cc}.danger-zone h2{font-size:1rem;margin:0 0 6px}.danger-zone .danger-action{color:#a4262c;border-color:#e3b8b1;background:#fff}.danger-zone .danger-action:hover{background:#fbeceb}
+.setup-guide .setup-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.setup-guide h2{margin:0 0 4px}.setup-count{font-size:.8rem;color:var(--muted);white-space:nowrap;padding-top:4px}
+.setup-guide ol{list-style:none;margin:12px 0 8px;padding:0;display:grid;gap:6px}
+.setup-step{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-height:50px;font-weight:600;color:inherit}
+.setup-step:hover{border-color:var(--green);background:var(--green-soft)}.setup-text{flex:1;min-width:0}
+.setup-mark{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sun-soft);color:var(--sun);flex:0 0 auto}
+.setup-guide li.complete .setup-mark{background:var(--green-soft);color:var(--green)}.setup-guide li.complete .setup-text{color:var(--muted);font-weight:550}
+@media(max-width:520px){
+  .mobile-nav{grid-template-columns:repeat(6,minmax(0,1fr));padding:5px 4px max(6px,env(safe-area-inset-bottom))}
+  .mobile-nav>button{min-height:52px;gap:3px;padding:6px 0 4px;font-size:.66rem;line-height:1.2}
+  .mobile-nav>button svg{width:19px;height:19px}
+  .mobile-nav>button>span{overflow-wrap:normal;word-break:normal;hyphens:auto}
+  .workspace{padding-bottom:150px}
+  .record-fab{bottom:calc(80px + env(safe-area-inset-bottom))}
+  .setup-guide .setup-head{flex-direction:column;gap:2px}.setup-count{padding-top:0}
+}
+
+/* Onesa product lockup (brand standard, December 2026): mark + "onesa" + small product name on one baseline. */
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.brand{--brand-size:1.5rem;display:inline-flex;align-items:center;gap:calc(var(--brand-size) * .35);color:var(--ink);text-decoration:none;flex-shrink:0;min-width:0;line-height:1}
+.brand .brand-mark{width:calc(var(--brand-size) * 1.05);height:calc(var(--brand-size) * 1.05);border-radius:calc(var(--brand-size) * .28);flex:0 0 auto;background:var(--green);color:#fff}
+.brand .brand-mark svg{width:66%;height:66%}
+.brand-words{display:inline-flex;align-items:baseline;gap:.3em;white-space:nowrap;min-width:0}
+.brand-onesa{font-family:var(--display);font-size:var(--brand-size);font-weight:800;letter-spacing:-.03em;color:var(--ink)}
+.brand-product{font-size:calc(var(--brand-size) * .43);font-weight:400;letter-spacing:.01em;color:#2f7d4f}
+h1 .brand{--brand-size:1.9rem}
+@media(max-width:540px){.brand{--brand-size:1.3rem}}
+@media(max-width:360px){.brand{--brand-size:1.18rem}}

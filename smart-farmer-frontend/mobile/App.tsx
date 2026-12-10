@@ -15,7 +15,7 @@ import { LocalRepository } from './src/repository';
 import type { Language, Session } from './src/types';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
-import { MotionPreference, Button, Choice, Notice, Sheet, colors, styles } from './src/ui';
+import { MotionPreference, Button, Choice, FarmerBrand, Notice, Sheet, colors, styles } from './src/ui';
 
 function observeSignOutPhase(phase: 'entry' | 'session-delete-completed' | 'notification-cleanup-completed' | 'notification-cleanup-failed' | 'local-auth-state-requested'): void {
   try { if (__DEV__) console.info('[native-signout]', phase); } catch { /* Diagnostics must not alter sign-out behavior. */ }
@@ -205,11 +205,11 @@ function Root() {
 
   function nativeBusy(value: boolean) { nativePromptRef.current = value; if (mounted.current) setNativePrompt(value); }
 
-  if (starting) return <View style={[styles.content, { paddingTop: 32 }]}><Text style={styles.brand}>Smart Farmer</Text><Text style={styles.text}>{t.loading}</Text></View>;
-  if (configurationError) return <ScrollView contentContainerStyle={styles.content}><Text style={styles.brand}>Smart Farmer</Text><Choice label={t.language} closeLabel={t.close} value={language} onChange={changeLanguage} options={languageOptions} /><Notice text={errorText(language, configurationError)} error /></ScrollView>;
+  if (starting) return <View style={[styles.content, { paddingTop: 32 }]}><FarmerBrand /><Text style={styles.text}>{t.loading}</Text></View>;
+  if (configurationError) return <ScrollView contentContainerStyle={styles.content}><FarmerBrand /><Choice label={t.language} closeLabel={t.close} value={language} onChange={changeLanguage} options={languageOptions} /><Notice text={errorText(language, configurationError)} error /></ScrollView>;
   if (!session) return <AuthScreen origin={origin} language={language} onLanguage={changeLanguage} onSession={authenticated} />;
   return <View style={styles.page}>
-    {repository && !locked && !expired ? <WorkspaceScreen key={`${session.origin}:${session.userId}`} session={session} repository={repository} language={language} onLanguage={changeLanguage} onExpired={() => expire(session.token)} onLogout={requestSignOut} onLock={lock} nativeBusy={nativePrompt} onNativePrompt={nativeBusy} onReauthenticate={reauthenticate} /> : <View style={styles.content}><Text style={styles.brand}>Smart Farmer</Text></View>}
+    {repository && !locked && !expired ? <WorkspaceScreen key={`${session.origin}:${session.userId}`} session={session} repository={repository} language={language} onLanguage={changeLanguage} onExpired={() => expire(session.token)} onLogout={requestSignOut} onLock={lock} nativeBusy={nativePrompt} onNativePrompt={nativeBusy} onReauthenticate={reauthenticate} /> : <View style={styles.content}><FarmerBrand /></View>}
     <Sheet title={t.locked} visible={locked || expired} dismissible={false} onClose={() => undefined} closeLabel={t.locked}>
       <Text style={styles.heading}>{session.username}</Text><Text style={styles.text}>{expired ? t.sessionExpired : t.unlockHint}</Text>
       {error ? <Notice text={errorText(language, error)} error /> : null}
