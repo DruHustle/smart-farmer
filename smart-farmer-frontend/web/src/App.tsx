@@ -125,9 +125,14 @@ export function App() {
   async function run(action: () => Promise<void>, success = ''): Promise<boolean> {setBusy(true); setNotice(''); try {await action(); if (success) setNotice(success); return true;} catch (error) {setNotice(errorLabel(t, error)); return false;} finally {setBusy(false);}}
   async function enqueue(entry: Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'> | Array<Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'>>) {
     if (!vault) throw new Error('unauthorized');
-    await queueRecords(vault, Array.isArray(entry) ? entry : [entry]);
+    const entries = Array.isArray(entry) ? entry : [entry];
+    await queueRecords(vault, entries);
     setNotice(t.queued);
-    if (navigator.onLine) void sync(vault.snapshot().preferences?.automaticMedia ?? false);
+    // Online, the record usually leaves the outbox at once; say so instead of promising a later sync.
+    if (navigator.onLine) void sync(vault.snapshot().preferences?.automaticMedia ?? false).then(() => {
+      const ids = new Set(entries.map(item => item.id));
+      if (!vault.snapshot().outbox.some(item => ids.has(item.id))) setNotice(current => current === t.queued ? t.saved : current);
+    });
   }
   async function changeLanguage(value: Lang) {
     setNotice(current => translatedNotice(current, lang, value));

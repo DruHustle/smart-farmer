@@ -52,6 +52,7 @@ export async function taskUxJourney({browser, ui, apiCall, catalog, unique}) {
     await overdueRow.getByRole('button', {name: t.markDone, exact: true}).last().click();
     assert.equal((await saved).status(), 200);
     await rows.filter({hasText: overdue.title}).waitFor({state: 'detached'});
+    await page.locator('.notice').getByText(t.saved, {exact: true}).waitFor();
     const stored = (await apiCall(`${base}/tasks`, undefined, token)).items.find(task => task.id === overdue.id);
     assert.equal(stored.status, 'completed');
     assert.equal(stored.evidence, 'Drinkers scrubbed and refilled');
