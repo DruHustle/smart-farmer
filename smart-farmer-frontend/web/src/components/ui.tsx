@@ -1,5 +1,5 @@
-import {cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactNode, type FormEvent} from 'react';
-import {useFarm} from '../context';
+import {Children, cloneElement, isValidElement, useContext, useEffect, useId, useRef, useState, type ReactNode, type FormEvent} from 'react';
+import {Context, useFarm} from '../context';
 import {label} from '../locales';
 export function Icon({name, size = 20}: {name: string; size?: number}) {
   const paths: Record<string, ReactNode> = {
@@ -44,8 +44,14 @@ export function Field({label: title, hint, children, className = ''}: {label: st
     : children;
   return <label className={`field ${className}`}><span id={`${id}-label`}>{title}</span>{control}{hint && <small id={`${id}-hint`}>{hint}</small>}</label>;
 }
-export function Section({title, children, action, className = ''}: {title: string; children: ReactNode; action?: ReactNode; className?: string}) {return <section className={`panel ${className}`}><div className="section-head"><h2>{title}</h2>{action}</div>{children}</section>;}
-export function ExpandForm({title, children, open = false}: {title: string; children: ReactNode; open?: boolean}) {return <details className="form-disclosure" open={open || undefined}><summary><Icon name="plus"/><span>{title}</span></summary><div className="form-body">{children}</div></details>;}
+export function Section({title, children, action, className = ''}: {title: string; children: ReactNode; action?: ReactNode; className?: string}) {
+  // A card that only holds a disclosure with the same words becomes one compact action, not a repeated heading.
+  const items = Children.toArray(children);
+  const only = items.length === 1 && isValidElement<{title?: string; heading?: boolean}>(items[0]) && items[0].type === ExpandForm ? items[0] : null;
+  if (!action && only?.props.title === title) return <section className={`panel action-panel ${className}`}>{cloneElement(only, {heading: true})}</section>;
+  return <section className={`panel ${className}`}><div className="section-head"><h2>{title}</h2>{action}</div>{children}</section>;
+}
+export function ExpandForm({title, children, open = false, heading = false}: {title: string; children: ReactNode; open?: boolean; heading?: boolean}) {return <details className="form-disclosure" open={open || undefined}><summary><Icon name={title === useContext(Context)?.t.edit ? 'record' : 'plus'}/>{heading ? <h2>{title}</h2> : <span>{title}</span>}</summary><div className="form-body">{children}</div></details>;}
 export function Modal({title, onClose, children}: {title: string; onClose: () => void; children: ReactNode}) {
   const dialog = useRef<HTMLDialogElement>(null); const titleId = useId();
   const {t} = useFarm();

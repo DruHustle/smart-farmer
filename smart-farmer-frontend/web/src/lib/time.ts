@@ -37,6 +37,15 @@ export function displayNumber(value: unknown, language: Lang, decimals = 3): str
   if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return '—';
   return new Intl.NumberFormat(`${language}-ZW`, {maximumFractionDigits: decimals}).format(Number(value));
 }
+/** Storage sizes in binary units, e.g. 250 MB, so quotas are readable. */
+export function displayBytes(value: unknown, language: Lang): string {
+  const bytes = Number(value);
+  if (value === null || value === undefined || value === '' || !Number.isFinite(bytes) || bytes < 0) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let size = bytes, unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {size /= 1024; unit++;}
+  return `${displayNumber(size, language, unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
 export function displayMoney(value: unknown, currency: string, language: Lang): string {
   if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return '—';
   const digits = currencyMinorUnit(currency);

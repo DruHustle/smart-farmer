@@ -14,6 +14,7 @@ import {accountingJourneys} from './browser-accounting.mjs';
 import {forumJourneys} from './browser-forum.mjs';
 import {trackingJourneys} from './browser-tracking.mjs';
 import {viewerJourney} from './browser-viewer.mjs';
+import {taskUxJourney} from './browser-task-ux.mjs';
 import {nodeRedJourneys} from './browser-node-red.mjs';
 import {catalog} from '../src/locales.ts';
 import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
@@ -292,6 +293,9 @@ try {
   checkpoint('Viewer invitation and read-only farm overview');
   await viewerJourney({browser, ui, apiCall, farm, token, sn, unique});
   pass('A separately invited viewer can open the farm summary without operational controls at 320px');
+  checkpoint('Overdue work leads and completes in one step');
+  await taskUxJourney({browser, ui, apiCall, catalog, unique});
+  pass('Overdue work is labelled and listed first; the assignee completes it with a note in one step that syncs to the API (en 320px, axe clean)');
 
   checkpoint('Phone and desktop notifications evidence');
   await more('notifications');
