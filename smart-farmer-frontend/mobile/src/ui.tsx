@@ -56,16 +56,16 @@ export function MotionPreference({ children }: { children: ReactNode }) {
   return <ReducedMotion.Provider value={reduced}>{children}</ReducedMotion.Provider>;
 }
 
-/** Onesa product lockup: the Smart Farmer mark, "onesa" and a small product name on one baseline, read as one name. */
+/** Onesa product lockup: the Onesa Farmer mark, "onesa" and a small product name on one baseline, read as one name. */
 export const brandColors = { product: '#2F7D4F' };
 export function FarmerBrand() {
-  return <View accessible accessibilityRole="text" accessibilityLabel="Onesa Smart Farmer" testID="onesa-lockup"
+  return <View accessible accessibilityRole="text" accessibilityLabel="Onesa Farmer" testID="onesa-lockup"
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%', flexShrink: 1 }}>
     <Image source={require('../assets/icon.png')} accessible={false} importantForAccessibility="no"
       style={{ width: 26, height: 26, borderRadius: 7 }} />
     <View importantForAccessibility="no-hide-descendants" style={{ flexDirection: 'row', alignItems: 'baseline', gap: 7, flexShrink: 1 }}>
       <Text maxFontSizeMultiplier={1.6} style={{ fontFamily: displayFont, fontSize: 24, letterSpacing: -0.7, color: colors.ink }}>onesa</Text>
-      <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={{ fontSize: 10.5, fontWeight: '400', color: brandColors.product, flexShrink: 1 }}>smart farmer</Text>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={{ fontSize: 10.5, fontWeight: '400', color: brandColors.product, flexShrink: 1 }}>farmer</Text>
     </View>
   </View>;
 }

@@ -646,8 +646,8 @@ final class PortalColdTests: XCTestCase {
         guard landmarks.isSubset(of: screen.words) else { renderObserved(.landmarksMissing); return nil }
         let targets = screen.rows.filter { labels.contains($0.text) && $0.box.maxY < titleBottom }
         guard targets.count == 1, let box = targets.first?.box else { renderObserved(.ambiguousAction); return nil }
-        if landmarks == ["Smart Farmer"], !screen.rows.contains(where: {
-            $0.text == "Smart Farmer" && $0.box.minY > box.maxY
+        if landmarks == ["Onesa Farmer"], !screen.rows.contains(where: {
+            $0.text == "Onesa Farmer" && $0.box.minY > box.maxY
         }) { renderObserved(.landmarksMissing); return nil }
         guard let point = screen.point(at: CGPoint(x: box.midX, y: box.midY)) else { renderObserved(.outsideOwner); return nil }
         renderObserved(.actionReady)
@@ -734,7 +734,7 @@ final class PortalColdTests: XCTestCase {
     }
 
     @MainActor private func returnLink(checkPasswordSheet: Bool = true) -> XCUIElement? {
-        let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
+        let names = NSPredicate(format: "label IN %@", ["Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer"])
         for owner in browserOwners + [springboard] {
             if checkPasswordSheet && tapVisiblePasswordDecline(in: owner) { return nil }
             // SafariViewService can expose the real callback link beneath a
@@ -752,12 +752,12 @@ final class PortalColdTests: XCTestCase {
                                            onPasswordSheet: ((XCUICoordinate) -> Void)? = nil) -> BrowserAction? {
         if let link = returnLink(checkPasswordSheet: checkPasswordSheet) { return .element(link) }
         if let owner = issuerOwner {
-            let names = NSPredicate(format: "label IN %@", ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"])
+            let names = NSPredicate(format: "label IN %@", ["Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer"])
             let links = owner.links.matching(names)
             if links.count == 1, links.firstMatch.isHittable { return .element(links.firstMatch) }
         }
-        return renderedAction(labels: ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"],
-                              landmarks: ["Smart Farmer"], onPasswordSheet: checkPasswordSheet ? onPasswordSheet : nil)
+        return renderedAction(labels: ["Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer"],
+                              landmarks: ["Onesa Farmer"], onPasswordSheet: checkPasswordSheet ? onPasswordSheet : nil)
     }
 
     @MainActor private func returnToFarmer(issuerOwner: XCUIApplication? = nil, afterCancellation: Bool = false) throws {
@@ -789,10 +789,10 @@ final class PortalColdTests: XCTestCase {
         // account-only observation must not be discarded as the wrong page.
         // Each OCR observation has its own bound; keep one observation per poll.
         guard let screen = renderedScreen() else { return (nil, nil) }
-        let callbackLabels: Set<String> = ["Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"]
-        if screen.hasLoopbackChrome, screen.words.contains("Smart Farmer"),
+        let callbackLabels: Set<String> = ["Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer"]
+        if screen.hasLoopbackChrome, screen.words.contains("Onesa Farmer"),
            !screen.words.isDisjoint(with: callbackLabels) { renderObserved(.callbackPage) }
-        if let callback = renderedAction(in: screen, labels: callbackLabels, landmarks: ["Smart Farmer"]) {
+        if let callback = renderedAction(in: screen, labels: callbackLabels, landmarks: ["Onesa Farmer"]) {
             return (callback, nil)
         }
         // The observer emits this fixed label only for the full expected account button.
@@ -919,9 +919,9 @@ final class PortalColdTests: XCTestCase {
         // browser link. Merely observing an HTTP 200 is not sufficient.
         try returnToFarmer(afterCancellation: true)
         let denied = NSPredicate(format: "label IN %@", [
-            "Onesa did not grant access to Smart Farmer.",
-            "Onesa haina kupa mvumo yekupinda muSmart Farmer.",
-            "I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer."
+            "Onesa did not grant access to Onesa Farmer.",
+            "Onesa haina kupa mvumo yekupinda muOnesa Farmer.",
+            "I-Onesa kayinikanga imvumo yokungena ku-Onesa Farmer."
         ])
         let error = app.staticTexts.matching(denied).firstMatch
         let signIn = app.descendants(matching: .any)["auth-onesa"].firstMatch

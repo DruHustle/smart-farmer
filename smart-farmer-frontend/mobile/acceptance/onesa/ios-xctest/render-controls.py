@@ -17,7 +17,7 @@ from pathlib import Path
 
 LABELS = ("Sign in to Onesa", "Email address", "Password", "Remember this browser", "Email and password",
           "Authenticator or recovery code", "Continue", "Cancel", "Cancel sign-in",
-          "Smart Farmer", "Dzokera muSmart Farmer", "Buyela ku-Smart Farmer",
+          "Onesa Farmer", "Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer",
           "Save Password?", "Save", "Not Now")
 LOCAL_BROWSER_TITLES = {"localhost", "localhost:46501", "127.0.0.1", "127.0.0.1:46502"}
 REQUEST_ID = r"[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}"
@@ -191,7 +191,7 @@ def recognize_frame(frame, email, purpose="controls"):
 
     screen = read("3")
     labels = {row["text"] for row in screen["rows"]}
-    callback = {"Dzokera muSmart Farmer", "Buyela ku-Smart Farmer"} & labels
+    callback = {"Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer"} & labels
     form = {"Email address", "Password", "Cancel sign-in", "Remember this browser"} <= labels
     if "systemConsentTitle" in labels and {"Cancel", "Continue"} <= labels:
         return screen
@@ -204,7 +204,7 @@ def recognize_frame(frame, email, purpose="controls"):
     # email to already appear made every valid first form pay for a second OCR
     # pass, which can time out on a freshly migrated macOS simulator. The
     # caller still verifies exact visible controls before touching anything.
-    if screen["chrome"] and ((callback and "Smart Farmer" in labels) or form):
+    if screen["chrome"] and ((callback and "Onesa Farmer" in labels) or form):
         return screen
     # Sparse segmentation also finds the earlier, narrow inline link. Use
     # the same frame for both passes and keep duplicate controls ambiguous.

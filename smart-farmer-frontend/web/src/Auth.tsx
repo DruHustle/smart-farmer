@@ -190,6 +190,6 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       <dl className="sample-record"><div><dt>{t.project}</dt><dd>{t.sampleMaizeField}</dd></div><div><dt>{t.harvest}</dt><dd>120 kg</dd></div></dl>
     </section>
     <PublicPreview t={t} busy={busy} target={target} onOpen={openFeature} onBrowse={browse}/><AppAvailability heading={t.mobileTitle} comingSoon={t.mobileComingSoon}/>{guestTab && <GuestMarket key={guestTab} t={t} lang={language} tab={guestTab} shared={sharedListing} busy={busy} onTab={browse} onSignIn={signInFor}/>}
-    <footer className="auth-footer">{t.translationNote} · <a href="/privacy">Privacy policy</a> · <a href="/community-guidelines">Community guidelines</a> · <a href="/account-deletion">{t.deletionTitle}</a></footer>
+    <footer className="auth-footer">{t.footerLine}{language !== 'en' && <> · {t.translationNote}</>} · <a href="/privacy">Privacy policy</a> · <a href="/community-guidelines">Community guidelines</a> · <a href="/account-deletion">{t.deletionTitle}</a></footer>
   </div>;
 }

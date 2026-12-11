@@ -1,4 +1,4 @@
-/* Smart Farmer: shared web/native colours. Display font is bundled, never fetched remotely. */
+/* Onesa Farmer: shared web/native colours. Display font is bundled, never fetched remotely. */
 :root{
   --display:'League Spartan',ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   --ink:#14263a;--muted:#4a5866;--line:#d3dbcf;--paper:#fff;--page:#f3f6ef;
