@@ -1,10 +1,10 @@
 # Photo credits
 
-All photos are used under the [Unsplash License](https://unsplash.com/license) (free for commercial use; attribution not required but given here). They were resized and re-encoded for the web. Replace them with Smart Farmer's own field photography when it is available.
+The Unsplash photos listed below are used under the [Unsplash License](https://unsplash.com/license). The hero image was generated for Onesa Farmer. All images were encoded for the web.
 
 | File | Subject | Photographer | Source |
 | --- | --- | --- | --- |
-| `farmer-hero-1600.webp` (wide screens only) | Soybean farmer tending crops | Richard Nyoni | https://unsplash.com/photos/1AoGjqdyDLU |
+| `harvest-day.webp` | Farmers sorting tomatoes at harvest | AI-generated | Onesa Farmer hero |
 | `work.webp` | Farmers harvesting leafy greens, Karonga District, Malawi | Richard Nyoni | https://unsplash.com/photos/HzdCcbUDCbo |
 | `maize.webp` | Maize field before harvest | Divaris Shirichena | https://unsplash.com/photos/855EM9zaNjU |
 | `homestead.webp` | Brick building with thatched roof and garden | Divaris Shirichena | https://unsplash.com/photos/GiNMIpcbl2M |
