@@ -14,7 +14,7 @@ export const coreEnglish = {
   "record": "Record",
   "more": "More",
   "welcome": "From first rains to market day.",
-  "intro": "Turn records into decisions, connect with buyers and experts, and plan your next move with weather insights and intelligent guidance.",
+  "intro": "Tasks, harvests and money in one place.",
   "privacyPolicy": "Privacy policy",
   "communityRules": "Community guidelines",
   "acceptCommunity": "I agree to the community guidelines.",
