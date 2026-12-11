@@ -68,8 +68,8 @@ export function notificationText(row: any, language: string) {
     title: catalog[row.message_key] ?? catalog.reminder,
     privatePushBody:
       language === "nd"
-        ? "Vula iSmart Farmer ukuze ubone isaziso sakho."
-        : "Vhura Smart Farmer kuti uone chiziviso chako.",
+        ? "Vula i-Onesa Farmer ukuze ubone isaziso sakho."
+        : "Vhura Onesa Farmer kuti uone chiziviso chako.",
     body: [row.arguments?.title, row.arguments?.note, row.arguments?.code]
       .filter(Boolean)
       .join(" · ")

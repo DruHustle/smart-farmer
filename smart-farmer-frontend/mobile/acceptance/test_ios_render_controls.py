@@ -174,19 +174,19 @@ class SimulatorControls(unittest.TestCase):
         self.assertNotIn("Cancel", names(title.replace("localhost", "example.com")))
 
     def test_callback_below_compact_browser_title_can_occupy_top_twelfth(self):
-        result = screen([(1, 1, 12, 160, "127.0.0.1"), (2, 1, 36, 35, "Smart Farmer"),
-                         (3, 1, 65, 100, "Dzokera muSmart Farmer")])
+        result = screen([(1, 1, 12, 160, "127.0.0.1"), (2, 1, 36, 35, "Onesa Farmer"),
+                         (3, 1, 65, 100, "Dzokera muOnesa Farmer")])
         heading, link = (row["box"] for row in result["rows"])
         self.assertGreater(link[1] + link[3]/2, .88)
         self.assertLess(link[1] + link[3], heading[1])
         self.assertLess(heading[1] + heading[3], result["titleBottom"])
 
     def test_both_languages_and_wrapped_return_link_stay_distinct_from_heading(self):
-        for first, last, label in (("Dzokera", "muSmart Farmer", "Dzokera muSmart Farmer"),
-                                   ("Buyela", "ku-Smart Farmer", "Buyela ku-Smart Farmer")):
-            result = screen([(1, 1, 80, 165, "127.0.0.1"), (2, 1, 220, 80, "Smart Farmer"),
+        for first, last, label in (("Dzokera", "muOnesa Farmer", "Dzokera muOnesa Farmer"),
+                                   ("Buyela", "ku-Onesa Farmer", "Buyela ku-Onesa Farmer")):
+            result = screen([(1, 1, 80, 165, "127.0.0.1"), (2, 1, 220, 80, "Onesa Farmer"),
                              (3, 1, 310, 95, first), (3, 2, 330, 95, last)])
-            self.assertEqual([row["text"] for row in result["rows"]], ["Smart Farmer", label])
+            self.assertEqual([row["text"] for row in result["rows"]], ["Onesa Farmer", label])
             self.assertGreater(result["rows"][0]["box"][1], sum(result["rows"][1]["box"][1::2]))
 
     def test_ambiguous_actions_are_preserved_for_the_driver_to_reject(self):

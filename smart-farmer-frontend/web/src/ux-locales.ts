@@ -20,7 +20,7 @@ export const uxPhrases = {
   moreAdvice: ['Mazano nerubatsiro', 'Iseluleko losizo'],
   morePeopleSettings: ['Vanhu nezvirongwa', 'Abantu lezilungiselelo'],
   setupTitle: ['Gadzirira purazi rako', 'Lungisa ipulazi lakho'],
-  setupIntro: ['Matanho aya anoita kuti Smart Farmer ikubatsire iwe nevaunoshanda navo.', 'Lezi zinyathelo zenza i-Smart Farmer incede wena labo osebenza labo.'],
+  setupIntro: ['Matanho aya anoita kuti Onesa Farmer ikubatsire iwe nevaunoshanda navo.', 'Lezi zinyathelo zenza i-Onesa Farmer incede wena labo osebenza labo.'],
   setupProject: ['Wedzera purojekiti yako yekutanga yezvirimwa kana zvipfuyo', 'Engeza iphrojekthi yakho yokuqala yezilimo kumbe izifuyo'],
   setupStock: ['Nyora zviri mudura parizvino', 'Bhala okusesitolo khathesi'],
   setupPeople: ['Koka vanhu vaunoshanda navo', 'Mema abantu osebenza labo'],
@@ -28,5 +28,5 @@ export const uxPhrases = {
   setupProgress: ['matanho apera', 'izinyathelo eziphelileyo'],
   setupHide: ['Viga matanho aya', 'Fihla lezi zinyathelo'],
   accountDangerZone: ['Bvisa akaundi', 'Susa i-akhawunti'],
-  accountDangerHint: ['Izvi zvinokumbira kuti akaundi yako yeSmart Farmer nezvinyorwa zvayo zvibviswe. Hazvikanganisi kupinda kwako mune zvimwe zvigadzirwa zveOnesa.', 'Lokhu kucela ukuthi i-akhawunti yakho ye-Smart Farmer lemibhalo yayo kususwe. Akuthinti ukungena kwakho kwezinye izinto ze-Onesa.'],
+  accountDangerHint: ['Izvi zvinokumbira kuti akaundi yako yeOnesa Farmer nezvinyorwa zvayo zvibviswe. Hazvikanganisi kupinda kwako mune zvimwe zvigadzirwa zveOnesa.', 'Lokhu kucela ukuthi i-akhawunti yakho ye-Onesa Farmer lemibhalo yayo kususwe. Akuthinti ukungena kwakho kwezinye izinto ze-Onesa.'],
 } as const;

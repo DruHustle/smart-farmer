@@ -1,7 +1,7 @@
 /** Machine-authored sn / Zimbabwean Northern Ndebele for the signed-out feature preview; fluent review is tracked separately. */
 export const previewPhrases = {
-  previewTitle: ['Zvaunogona kuita neSmart Farmer', 'Ongakwenza nge-Smart Farmer'],
-  previewIntro: ['Ona zviri muSmart Farmer pasina akaundi. Pinda neOnesa kana uchida kushandisa purazi rako.', 'Bona okuku-Smart Farmer ungelayo i-akhawunti. Ngena nge-Onesa nxa ufuna ukusebenzisa ipulazi lakho.'],
+  previewTitle: ['Zvaunogona kuita neOnesa Farmer', 'Ongakwenza nge-Onesa Farmer'],
+  previewIntro: ['Ona zviri muOnesa Farmer pasina akaundi. Pinda neOnesa kana uchida kushandisa purazi rako.', 'Bona okuku-Onesa Farmer ungelayo i-akhawunti. Ngena nge-Onesa nxa ufuna ukusebenzisa ipulazi lakho.'],
   previewNavigation: ['Zviri papeji ino', 'Okukulelikhasi'],
   previewFeatures: ['Zvaunogona kuita', 'Ongakwenza'],
   previewMobileApps: ['Maapp efoni', 'Ama-app efoni'],
@@ -25,7 +25,7 @@ export const previewPhrases = {
   previewAccounting: ['Ongorora mainvoice, nyora kubhadhara uye tevera mari yakashandiswa parudzi rwemari.', 'Hlola ama-invoyisi, bhala ukubhadala, ulandele izindleko ngohlobo lwemali.'],
   previewRecordsTitle: ['Zvinyorwa neruzivo', 'Imibhalo lolwazi'],
   previewReports: ['Ongorora mari yakashandiswa, kutengesa nezviri mudura, nemishumo yePDF neCSV.', 'Hlola izindleko, okuthengisiweyo lempahla egciniweyo, ngemibiko ye-PDF le-CSV.'],
-  mobileTitle: ['Smart Farmer pafoni', 'Smart Farmer efonini'],
+  mobileTitle: ['Onesa Farmer pafoni', 'Onesa Farmer efonini'],
   mobileComingSoon: ['Zviri kuuya', 'Kuyeza'],
   sampleTask1: ['Diridza munda wechibage', 'Thelela insimu yomumbu'],
   sampleTask2: ['Pa huku chikafu', 'Phakela izinkukhu'],

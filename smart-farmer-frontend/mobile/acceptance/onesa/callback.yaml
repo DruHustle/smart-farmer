@@ -7,14 +7,14 @@ appId: eu.onesa.smartfarmer
       # Safari can cover the successful callback with its password-save sheet.
       # Wait for an observed outcome, then dismiss only that exact OS sheet.
       - extendedWaitUntil:
-          visible: '^(Dzokera muSmart Farmer|Buyela ku-Smart Farmer|Save Password[?])$'
+          visible: '^(Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer|Save Password[?])$'
           timeout: 45000
       - runFlow: ../dismiss-password-save.yaml
       - assertNotVisible: '^Save Password[?]$'
 - extendedWaitUntil:
-    visible: '^(Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'
+    visible: '^(Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'
     timeout: 45000
-- tapOn: '^(Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'
+- tapOn: '^(Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'
 - runFlow:
     when:
       platform: Android

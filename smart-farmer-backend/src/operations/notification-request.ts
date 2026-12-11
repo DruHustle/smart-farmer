@@ -73,8 +73,8 @@ export function prepareNotificationRequest(
   // within the existing request-size limit instead of dropping accepted content.
   const emailBody = Buffer.byteLength(JSON.stringify(richEmail)) <= 16384 ? richEmail : email;
   const body = JSON.stringify(kind === "email" ? emailBody : kind === "push" ? {
-    to: address, title: id.startsWith("verify:") ? content.title : "Smart Farmer",
-    body: id.startsWith("verify:") ? content.body : (content.privatePushBody ?? "Smart Farmer"),
+    to: address, title: id.startsWith("verify:") ? content.title : "Onesa Farmer",
+    body: id.startsWith("verify:") ? content.body : (content.privatePushBody ?? "Onesa Farmer"),
     data: { notificationId: id }, ttl: 3600, sound: "default",
   } : { id, to: address, text: content.title + "\n" + content.body });
   const request = requestSchema.parse({

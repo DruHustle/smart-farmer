@@ -68,7 +68,7 @@ export function normalizeOpenMeteo(data: any, latitude: number, longitude: numbe
   const times = h.time.map(t => new Date(t * 1000).toISOString());
   validateTimes(times);
   return {kind: 'forecast', validFrom: times[0], validUntil: new Date(Date.parse(times.at(-1)!) + HOUR).toISOString(), latitude, longitude,
-    attribution: 'Weather data by Open-Meteo; normalized for Smart Farmer.', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attribution: 'Weather data by Open-Meteo; normalized for Onesa Farmer.', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     hourly: {...h, time: times}, units};
 }
 export function normalizeMetNo(data: any, latitude: number, longitude: number): Forecast {
@@ -86,7 +86,7 @@ export function normalizeMetNo(data: any, latitude: number, longitude: number): 
   const rows = series.filter(x => Date.parse(x.time) <= Date.parse(series[0].time) + 72 * HOUR);
   return {kind: 'forecast', validFrom: rows[0].time, validUntil: new Date(Date.parse(rows.at(-1)!.time) + HOUR).toISOString(),
     latitude, longitude, issuedAt: parsed.data.properties.meta.updated_at,
-    attribution: 'Weather data from MET Norway, licensed under CC BY 4.0; normalized and wind converted to km/h by Smart Farmer.',
+    attribution: 'Weather data from MET Norway, licensed under CC BY 4.0; normalized and wind converted to km/h by Onesa Farmer.',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     hourly: {time: rows.map(x => x.time), temperature_2m: rows.map(x => x.data.instant.details.air_temperature ?? null),
       relative_humidity_2m: rows.map(x => x.data.instant.details.relative_humidity ?? null),

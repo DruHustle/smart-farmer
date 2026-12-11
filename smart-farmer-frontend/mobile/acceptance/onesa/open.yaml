@@ -9,7 +9,7 @@ appId: eu.onesa.smartfarmer
       # The simulator can present the bundle name or its display name. Consent
       # can also finish between the accessibility query and the targeted tap.
       - extendedWaitUntil:
-          visible: '^(“Smart ?Farmer” Wants to Use “localhost” to Sign In|Sign in to Onesa|Email address|Cancel sign-in|Continue as .*|Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'
+          visible: '^(“Smart ?Farmer” Wants to Use “localhost” to Sign In|Sign in to Onesa|Email address|Cancel sign-in|Continue as .*|Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'
           timeout: 45000
       - runFlow:
           when:

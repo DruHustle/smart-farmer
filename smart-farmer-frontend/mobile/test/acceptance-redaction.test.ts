@@ -108,7 +108,7 @@ test('unfinished private auth commands retain only fixed categories and never va
     const capture=join(directory,'2026-11-12_000000','cold');mkdirSync(capture,{recursive:true});
     writeFileSync(join(capture,'commands.json'),JSON.stringify([
       {command:{assertConditionCommand:{condition:{visible:{textRegex:'^'+email+'$'}}}},metadata:{status:'FAILED'}},
-      {command:{assertConditionCommand:{condition:{visible:{textRegex:'^(Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'}}}},metadata:{status:'RUNNING'}},
+      {command:{assertConditionCommand:{condition:{visible:{textRegex:'^(Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'}}}},metadata:{status:'RUNNING'}},
       {command:{assertConditionCommand:{condition:{visible:{idRegex:'first-farm-invitation'}}}},metadata:{status:'RUNNING'}},
       {command:{inputTextCommand:{text:secret}},metadata:{status:'COMPLETED'}},
       {command:{privateUnrecognizedCommand:secret},metadata:{status:'FAILED'}},
