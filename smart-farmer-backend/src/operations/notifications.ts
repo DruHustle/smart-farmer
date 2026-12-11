@@ -46,6 +46,7 @@ const messages: Record<string, Record<string, string>> = {
     camera_escalation: "Chiitiko chekamera hachisati chabvumwa",
     reminder: "Chiyeuchidzo",
     verification: "Kodhi yekusimbisa",
+    stock_low: "Zviri mudura zvaderera",
   },
   nd: {
     forecast_threshold: "Isixwayiso somumo womkhathi",
@@ -59,17 +60,35 @@ const messages: Record<string, Record<string, string>> = {
     camera_escalation: "Isigameko sekhamera asikaqinisekiswa",
     reminder: "Isikhumbuzo",
     verification: "Ikhodi yokuqinisekisa",
+    stock_low: "Okusesitolo sekuphansi",
+  },
+  en: {
+    forecast_threshold: "Weather warning",
+    sensor_threshold: "Equipment reading warning",
+    task_assigned: "Task assigned to you",
+    task_due: "Task due",
+    incident_attention: "Incident needs attention",
+    maintenance_due: "Maintenance due",
+    equipment_stale: "Equipment readings are late",
+    camera_attention: "Camera event",
+    camera_escalation: "Camera event not yet acknowledged",
+    reminder: "Reminder",
+    verification: "Verification code",
+    stock_low: "Stock is low",
   },
 };
+const privatePushBodies: Record<string, string> = {
+  sn: "Vhura Onesa Farmer kuti uone chiziviso chako.",
+  nd: "Vula i-Onesa Farmer ukuze ubone isaziso sakho.",
+  en: "Open Onesa Farmer to see your notification.",
+};
 export function notificationText(row: any, language: string) {
-  const catalog = messages[language] ?? messages.sn;
+  const lang = language === "nd" || language === "en" ? language : "sn";
+  const catalog = messages[lang];
   return {
-    language: language === "nd" ? "nd" : "sn",
+    language: lang,
     title: catalog[row.message_key] ?? catalog.reminder,
-    privatePushBody:
-      language === "nd"
-        ? "Vula i-Onesa Farmer ukuze ubone isaziso sakho."
-        : "Vhura Onesa Farmer kuti uone chiziviso chako.",
+    privatePushBody: privatePushBodies[lang],
     body: [row.arguments?.title, row.arguments?.note, row.arguments?.code]
       .filter(Boolean)
       .join(" · ")
@@ -114,7 +133,10 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
     if (!a) return;
     const q = listQuery.parse(req.query),
       lang = (
-        await ctx.db.query("SELECT language FROM users WHERE id=$1", [a.userId])
+        await ctx.db.query(
+          "SELECT COALESCE(p.language,u.language) AS language FROM users u LEFT JOIN notification_preferences p ON p.user_id=u.id AND p.farm_id=$2 WHERE u.id=$1",
+          [a.userId, a.farmId],
+        )
       ).rows[0].language;
     const rows = (
       await ctx.db.query(
@@ -161,6 +183,7 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
       sms: row?.sms ?? false,
       quietStart: row?.quiet_start ?? null,
       quietEnd: row?.quiet_end ?? null,
+      language: row?.language ?? null,
     };
   });
   app.patch(
@@ -176,6 +199,8 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
           sms: z.boolean(),
           quietStart: clock.nullable().default(null),
           quietEnd: clock.nullable().default(null),
+          // The app sends the language it is shown in, so emails match what the person reads.
+          language: z.enum(["en", "sn", "nd"]).nullable().default(null),
         })
         .strict()
         .refine((v) => (v.quietStart === null) === (v.quietEnd === null))
@@ -183,7 +208,7 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
       return ctx.transaction(async (c) => {
         await lockProductMembership(c, a.farmId, a.userId, [...writeRoles, "adviser"]);
         await c.query(
-          "INSERT INTO notification_preferences(farm_id,user_id,in_app,push,email,sms,quiet_start,quiet_end) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(farm_id,user_id) DO UPDATE SET in_app=$3,push=$4,email=$5,sms=$6,quiet_start=$7,quiet_end=$8 RETURNING *",
+          "INSERT INTO notification_preferences(farm_id,user_id,in_app,push,email,sms,quiet_start,quiet_end,language) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(farm_id,user_id) DO UPDATE SET in_app=$3,push=$4,email=$5,sms=$6,quiet_start=$7,quiet_end=$8,language=COALESCE($9,notification_preferences.language) RETURNING *",
           [
             a.farmId,
             a.userId,
@@ -193,6 +218,7 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
             b.sms,
             b.quietStart,
             b.quietEnd,
+            b.language,
           ],
         );
         return b;
@@ -505,6 +531,15 @@ export function registerNotifications(app: FastifyInstance, ctx: Context) {
 }
 export async function queueNotifications(c: PoolClient) {
   await c.query(
+    "UPDATE stock_reorder_levels r SET low_since=NULL FROM stock_items s WHERE s.farm_id=r.farm_id AND s.id=r.stock_item_id AND r.low_since IS NOT NULL AND s.quantity-s.reserved_quantity>r.reorder_level",
+  );
+  await c.query(
+    "UPDATE stock_reorder_levels r SET low_since=now() FROM stock_items s WHERE s.farm_id=r.farm_id AND s.id=r.stock_item_id AND r.low_since IS NULL AND s.quantity-s.reserved_quantity<=r.reorder_level",
+  );
+  await c.query(
+    "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT s.farm_id,m.user_id,'stock','stock_low',jsonb_build_object('title',s.name,'note',trim_scale(s.quantity-s.reserved_quantity)::text||' '||s.unit||' ≤ '||trim_scale(r.reorder_level)::text||' '||s.unit),'stock_item',s.id,'low-stock:'||s.id||':'||floor(extract(epoch FROM r.low_since)*1000000)::bigint FROM stock_reorder_levels r JOIN stock_items s ON s.farm_id=r.farm_id AND s.id=r.stock_item_id JOIN memberships m ON m.farm_id=s.farm_id AND m.role IN ('owner','manager') WHERE r.low_since IS NOT NULL AND r.low_since>now()-interval '24 hours' ON CONFLICT DO NOTHING",
+  );
+  await c.query(
     "INSERT INTO notifications(farm_id,user_id,kind,message_key,arguments,entity_type,entity_id,dedupe_key) SELECT e.farm_id,m.user_id,'camera','camera_escalation',jsonb_build_object('title',a.name,'kind',e.kind,'source',e.source),'camera_event',e.id,'camera-escalated:'||e.id FROM camera_events e JOIN assets a ON a.id=e.asset_id JOIN memberships m ON m.farm_id=e.farm_id AND m.role IN ('owner','manager') WHERE e.acknowledged_at IS NULL AND e.received_at<now()-interval '5 minutes' AND e.expires_at>now() ON CONFLICT DO NOTHING",
   );
   await c.query(
@@ -534,7 +569,7 @@ export async function deliverNotifications(db: Pool, max = 20) {
       await c.query("SET LOCAL synchronous_commit=on");
       r = (
         await c.query(
-          "SELECT d.*,n.farm_id,n.user_id,n.message_key,n.arguments,n.acknowledged_at,c.channel,c.address_cipher,c.address_hash,c.verified_at,c.disabled_at,c.user_id AS channel_user_id,u.language,f.timezone,p.quiet_start,p.quiet_end,CASE c.channel WHEN 'push' THEN p.push WHEN 'email' THEN p.email ELSE p.sms END AS opted_in,EXISTS(SELECT 1 FROM memberships m WHERE m.farm_id=n.farm_id AND m.user_id=n.user_id AND m.role<>'viewer' AND (n.kind<>'camera' OR EXISTS(SELECT 1 FROM camera_events e WHERE e.id=n.entity_id AND e.expires_at>now() AND (m.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM camera_access ca WHERE ca.asset_id=e.asset_id AND ca.user_id=n.user_id))))) AS member FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN notification_channels c ON c.id=d.channel_id JOIN users u ON u.id=n.user_id JOIN farms f ON f.id=n.farm_id LEFT JOIN notification_preferences p ON p.farm_id=n.farm_id AND p.user_id=n.user_id WHERE d.state='pending' AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at FOR UPDATE OF d SKIP LOCKED LIMIT 1",
+          "SELECT d.*,n.farm_id,n.user_id,n.message_key,n.arguments,n.acknowledged_at,c.channel,c.address_cipher,c.address_hash,c.verified_at,c.disabled_at,c.user_id AS channel_user_id,COALESCE(p.language,u.language) AS language,f.timezone,p.quiet_start,p.quiet_end,CASE c.channel WHEN 'push' THEN p.push WHEN 'email' THEN p.email ELSE p.sms END AS opted_in,EXISTS(SELECT 1 FROM memberships m WHERE m.farm_id=n.farm_id AND m.user_id=n.user_id AND m.role<>'viewer' AND (n.kind<>'camera' OR EXISTS(SELECT 1 FROM camera_events e WHERE e.id=n.entity_id AND e.expires_at>now() AND (m.role IN ('owner','manager') OR EXISTS(SELECT 1 FROM camera_access ca WHERE ca.asset_id=e.asset_id AND ca.user_id=n.user_id))))) AS member FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN notification_channels c ON c.id=d.channel_id JOIN users u ON u.id=n.user_id JOIN farms f ON f.id=n.farm_id LEFT JOIN notification_preferences p ON p.farm_id=n.farm_id AND p.user_id=n.user_id WHERE d.state='pending' AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at FOR UPDATE OF d SKIP LOCKED LIMIT 1",
         )
       ).rows[0];
       if (!r) {

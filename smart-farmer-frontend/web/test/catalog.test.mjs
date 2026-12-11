@@ -25,3 +25,10 @@ test('switching language keeps visible save and validation feedback understandab
   }
   assert.equal(translatedNotice('Field 12', 'nd', 'sn'), 'Field 12');
 });
+
+test('A first visit opens in English while a saved language is kept', async () => {
+  const {readLanguage} = await import('../src/locales.ts');
+  assert.equal(readLanguage(null), 'en');
+  assert.equal(readLanguage('unknown'), 'en');
+  for (const saved of ['sn', 'nd', 'en']) assert.equal(readLanguage(saved), saved);
+});

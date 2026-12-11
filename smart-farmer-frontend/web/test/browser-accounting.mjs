@@ -216,7 +216,7 @@ export async function accountingJourneys({page, context, browser, api, ui, apiCa
   for (const path of [`${base}/summary`, `${base}/invoices/${saleId}`, `${base}/documents/${documentId}/content`, `${base}/invoices/${saleId}/pdf`]) {
     const denied = await fetch(api + path, {headers: {Authorization: `Bearer ${otherIdentity.token}`}, signal: AbortSignal.timeout(10000)}); assert.equal(denied.status, 404, `nonfinancial role denied ${path}`);
   }
-  const otherContext = await browser.newContext({viewport: {width: 390, height: 844}}); watchContext(otherContext);
+  const otherContext = await browser.newContext({viewport: {width: 390, height: 844}}); await otherContext.addInitScript(() => {try {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');} catch {/* storage is blocked in sandboxed and opaque-origin documents */}}); watchContext(otherContext);
   try {const other = await otherContext.newPage(); await other.goto(ui); await other.getByLabel(sn.username, {exact: true}).fill(`web_worker_${unique}`); await other.getByLabel(sn.password, {exact: true}).fill('worker-browser-password-2026'); await other.getByRole('button', {name: sn.continue, exact: true}).click(); await visible(other.locator('.farm-switch')); await other.locator('.language-select').selectOption('sn'); await other.locator('.mobile-nav').getByRole('button', {name: sn.more, exact: true}).click(); assert.equal(await other.locator('.menu-panel').getByRole('button', {name: sn.accounting, exact: true}).count(), 0);} finally {await otherContext.close();}
   await tab(sn.invoiceReports);
   const manual = await expand(section(sn.accountingManualJournal), sn.accountingManualJournal);

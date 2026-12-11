@@ -71,8 +71,9 @@ export async function previewJourney(browser, ui, api, catalog) {
       await syntheticOnesa(page, ui, api, language === 'en' ? 'sn' : language);
       await page.goto(ui);
       if (language === 'en') {
-        await page.getByRole('combobox', {name: catalog.sn.language}).selectOption('en');
-        await page.getByRole('heading', {name: t.welcome, exact: true}).waitFor();
+        // A first visit with no saved choice opens in English, and the choice persists.
+        await page.getByRole('combobox', {name: t.language, exact: true}).waitFor();
+        assert.equal(await page.locator('html').getAttribute('lang'), 'en');
         await page.reload();
         await page.getByRole('combobox', {name: t.language, exact: true}).waitFor();
       }

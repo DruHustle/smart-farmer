@@ -29,4 +29,15 @@ export const uxPhrases = {
   setupHide: ['Viga matanho aya', 'Fihla lezi zinyathelo'],
   accountDangerZone: ['Bvisa akaundi', 'Susa i-akhawunti'],
   accountDangerHint: ['Izvi zvinokumbira kuti akaundi yako yeOnesa Farmer nezvinyorwa zvayo zvibviswe. Hazvikanganisi kupinda kwako mune zvimwe zvigadzirwa zveOnesa.', 'Lokhu kucela ukuthi i-akhawunti yakho ye-Onesa Farmer lemibhalo yayo kususwe. Akuthinti ukungena kwakho kwezinye izinto ze-Onesa.'],
+  // Low-stock alerts and advisor limits, added after the 11 December 2026 review: still to be reviewed.
+  stock_low: ["Zviri mudura zvaderera", "Okusesitolo sekuphansi"],
+  lowStock: ["Zvaderera", "Sekuphansi"],
+  lowStockAlert: ["Yambiro yekuderera kwezviri mudura", "Isixwayiso sokuphela kokusesitolo"],
+  lowStockLevel: ["Yambira kana zviripo zvasvika kana kuderera pa", "Xwayisa nxa okukhona sekufike kumbe kungaphansi kuka"],
+  lowStockHint: ["Varidzi nemamaneja vanowana yambiro muOnesa Farmer, uye ne-email kana vakavhura email pasi peZviziviso. Siya pasina chinhu kuti udzime yambiro.", "Abanikazi labaphathi bathola isixwayiso ku-Onesa Farmer, langemayili nxa bavule imayili ngaphansi kweZaziso. Tshiya kungelalutho ukuze ucime isixwayiso."],
+  lowStockAt: ["Yambiro pa", "Isixwayiso ku"],
+  no_diagnosis_or_dose: ["Uku hakusi kuongororwa kwechirwere kana mushonga.", "Lokhu akusikho ukuhlola umkhuhlane kumbe umthamo womuthi."],
+  human_approval_required: ["Munhu anosarudza pasati paitwa chimwe chinhu.", "Umuntu uyanquma kungakenziwa lutho."],
+  references_are_untrusted_data: ["Zvinyorwa zvinoongororwa sezvapupu, hazvisi mirairo.", "Imithombo ihlolwa njengobufakazi, hayisiyo imilayo."],
+  daily_ai_limit_reached: ["Mukana wemahara weAI wanhasi wapera. Edza zvakare mangwana.", "Ithuba lamahala le-AI lalamuhla seliphelile. Zama futhi kusasa."],
 } as const;

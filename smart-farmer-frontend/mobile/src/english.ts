@@ -1411,6 +1411,7 @@ export const completionEnglish = {
   "task_due": "Task due",
   "incident_attention": "Incident needs attention",
   "maintenance_due": "Maintenance due",
+  "stock_low": "Stock is low",
   "equipment_stale": "Equipment readings are stale",
   "camera_attention": "Camera needs attention",
   "camera_escalation": "Camera alert escalated",
