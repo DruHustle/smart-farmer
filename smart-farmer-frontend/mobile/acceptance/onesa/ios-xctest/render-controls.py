@@ -282,9 +282,17 @@ def _observe(data_path, session, log_name, timing):
             reported.add(name)
 
     stage("observer-started")
-    deadline = time.monotonic() + 600
-    observing = False
-    while (now := time.monotonic()) < deadline:
+    # browser.sh starts this observer before xcodebuild installs and launches
+    # the test runner, and stops it when xcodebuild exits. Run 48810091208
+    # took 11 minutes to launch the runner; a deadline counted from this host
+    # startup expired first and left every frame request unanswered. Before
+    # the first frame request, wait only while that owner is still running.
+    owner = os.getppid()
+    deadline = None
+    while True:
+        now = time.monotonic()
+        if os.getppid() != owner or (deadline is not None and now >= deadline):
+            break
         if directory is None or not directory.is_dir():
             directory = request_directory(root, session, Path(log_name))
             if directory is None:
@@ -298,13 +306,10 @@ def _observe(data_path, session, log_name, timing):
             continue
         parsed = parse_request(request)
         if parsed is not None and parsed[0] != last:
-            if not observing:
-                # xcodebuild starts this observer before its test runner is
-                # installed/launched. Give the actual test its existing 600s
-                # observation window from its first valid frame request, not
-                # from that earlier host startup. Only this first request sets
-                # the deadline; later/duplicate requests cannot extend it.
-                observing = True
+            if deadline is None:
+                # Give the actual test its 600s observation window from its
+                # first valid frame request. Only this first request sets the
+                # deadline; later/duplicate requests cannot extend it.
                 deadline = now + 600
             request_id, purpose = parsed
             last = request_id

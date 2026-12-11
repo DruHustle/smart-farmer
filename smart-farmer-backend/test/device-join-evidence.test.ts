@@ -15,10 +15,20 @@ test('device network diagnostics preserve responses and reveal only finite phase
   const farm = '12345678-1234-4234-8234-123456789abc';
   assert.equal(deviceNetworkStage('GET', '/v1/onesa/config', false), 'config');
   assert.equal(deviceNetworkStage('GET', `/v1/farms/${farm}/forum/discussions`, false), 'forum-feed');
+  // Both hops of the sign-in exchange: the app's code post to Farmer and
+  // Farmer's server calls to the issuer through the Portal proxy.
+  assert.equal(deviceNetworkStage('POST', '/v1/onesa/sessions', false), 'session');
+  assert.equal(deviceNetworkStage('POST', '/api/v1/identity/token', true), 'token');
+  assert.equal(deviceNetworkStage('POST', '/api/v1/identity/session', true), 'identity-session');
   for (const [method, path, portal] of [
     ['POST', '/v1/onesa/config', false], ['GET', '/v1/onesa/config', true],
     ['GET', `/v1/farms/${farm}/forum/discussions/${secret}`, false],
     ['GET', '/v1/onesa/config?private=' + secret, false], ['GET', '/unrelated', false],
+    ['GET', '/v1/onesa/sessions', false], ['POST', '/v1/onesa/sessions', true],
+    ['POST', '/v1/onesa/sessions/' + secret, false],
+    ['GET', '/api/v1/identity/token', true], ['POST', '/api/v1/identity/token', false],
+    ['POST', '/api/v1/identity/session', false], ['POST', '/api/v1/identity/revoke', true],
+    ['POST', '/api/v1/identity/token?code=' + secret, true],
   ] as const) assert.equal(deviceNetworkStage(method, path, portal), null);
   const receipts: string[] = [];
   let time = 10;
@@ -33,6 +43,18 @@ test('device network diagnostics preserve responses and reveal only finite phase
   const closed = Object.assign(new EventEmitter(), {statusCode:200});
   probe.request('forum-feed', closed); time += 20000; closed.emit('close'); closed.emit('finish');
   assert.deepEqual(receipts, ['ONESA_DEVICE_NETWORK forum-feed start 0 0', 'ONESA_DEVICE_NETWORK forum-feed close 0 20000']);
+  // Farmer aborts its issuer call after 5 s; the proxy sees that as a close without a response.
+  receipts.length = 0;
+  const issuer = createDeviceNetworkEvidence('portal', (line: string) => receipts.push(line), () => time);
+  const token = Object.assign(new EventEmitter(), {statusCode:200, body:secret});
+  issuer.request('token', token); time += 5000; token.emit('close');
+  const assertion = Object.assign(new EventEmitter(), {statusCode:200, body:secret});
+  issuer.request('identity-session', assertion); time += 312; assertion.emit('finish');
+  const exchange = Object.assign(new EventEmitter(), {statusCode:503, body:secret});
+  probe.request('session', exchange); time += 74; exchange.emit('finish');
+  assert.deepEqual(receipts, ['ONESA_DEVICE_NETWORK token start 0 0', 'ONESA_DEVICE_NETWORK token close 0 5000',
+    'ONESA_DEVICE_NETWORK identity-session start 0 0', 'ONESA_DEVICE_NETWORK identity-session finish 200 312',
+    'ONESA_DEVICE_NETWORK session start 0 0', 'ONESA_DEVICE_NETWORK session finish 503 74']);
   const unrelated = new EventEmitter();
   probe.request(secret, unrelated);
   assert.equal(unrelated.eventNames().length, 0);

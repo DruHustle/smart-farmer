@@ -1106,14 +1106,23 @@ final class PortalColdTests: XCTestCase {
         try returnToFarmer(issuerOwner: surface as? XCUIApplication)
         checkpoint(.nativeInvitation)
         let invitation = app.descendants(matching: .any)["first-farm-invitation"].firstMatch
+        let workspace = app.descendants(matching: .any)["workspace-language"].firstMatch
         let invitationVisible = {
             self.observe(.invitationVisible, owner: .farmer) { self.app.state == .runningForeground && invitation.exists }
         }
+        // After the return-link tap the auth sheet hands the callback to the app,
+        // which then exchanges the code once in a request its client bounds at
+        // 20 s (src/api.ts). The handoff itself has no app bound: a hosted Mac
+        // finished the exchange 36 s after the tap (run 48796433651), after a
+        // 25 s wait had already failed the journey. Wait up to 75 s for the
+        // signed-in result. This only observes; nothing is replayed.
+        _ = waitFor({
+            invitationVisible() || self.observe(.unjoinedWorkspace, owner: .farmer) { workspace.exists }
+        }, seconds: 75)
         if !waitFor(invitationVisible, seconds: 25) {
             // Only retry membership discovery in the signed-in, unjoined workspace.
             // Never replay sign-in, token exchange, or farm invitation acceptance.
             XCTAssertEqual(app.state, .runningForeground, "Callback did not return to Farmer")
-            let workspace = app.descendants(matching: .any)["workspace-language"].firstMatch
             XCTAssertTrue(observe(.unjoinedWorkspace, owner: .farmer) { workspace.exists }, "The signed-in workspace did not open")
             XCTAssertFalse(observe(.unjoinedForum, owner: .farmer) { app.descendants(matching: .any)["tab-forum"].firstMatch.exists },
                            "The fixture already belongs to a farm")

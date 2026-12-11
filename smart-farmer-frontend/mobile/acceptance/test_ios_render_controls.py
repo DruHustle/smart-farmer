@@ -416,7 +416,9 @@ class SimulatorControls(unittest.TestCase):
             folder = root / "Library/Caches/farmer-ocr-session"
             folder.mkdir(parents=True)
             (folder / "request").write_text("unknown 11111111-2222-3333-4444-555555555555")
+            # Without a valid request no window opens; the observer ends with its owner.
             with patch.object(controls.time, "monotonic", side_effect=[0, 1, 601]), \
+                    patch.object(controls.os, "getppid", side_effect=[100, 100, 100, 1]), \
                     patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
                     redirect_stdout(io.StringIO()):
                 controls.observe(str(root), "session", str(root / "private.log"))
@@ -431,14 +433,14 @@ class SimulatorControls(unittest.TestCase):
             root = Path(private).resolve()
             folder = root / "Library/Caches/farmer-ocr-session"
             folder.mkdir(parents=True)
-            (folder / "request").write_text(first)
-            requests = iter((second, late))
+            requests = iter((first, second, late))
             def after_response(_seconds):
                 (folder / "request").write_text(next(requests))
-            # First real frame follows 590s of runner installation/launch.
-            # Its next frame must still work after host time 600s, while a
-            # third request cannot renew the single 600s active window.
-            with patch.object(controls.time, "monotonic", side_effect=[0, 590, 601, 1190]), \
+            # Run 48810091208 launched its runner 11 minutes after the observer
+            # started. The first real frame request here arrives at host time
+            # 700s; its next frame must still work, while a third request
+            # cannot renew the single 600s window that the first one opened.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 700, 1299, 1300]), \
                     patch.object(controls.time, "sleep", side_effect=after_response), \
                     patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
                     redirect_stdout(io.StringIO()):
@@ -474,14 +476,36 @@ class SimulatorControls(unittest.TestCase):
             self.assertEqual(lines[-1], "FARMER_OCR_TIMING frames 2 max-ms 31500 timeouts 1")
             self.assertEqual(json.loads((folder / "response.json").read_text())["screen"], None)
 
-    def test_no_request_before_bootstrap_deadline_never_starts_observation(self):
+    def test_observer_waits_for_a_late_runner_only_while_its_owner_runs(self):
         with tempfile.TemporaryDirectory() as private:
             root = Path(private).resolve()
-            with patch.object(controls.time, "monotonic", side_effect=[0, 599, 600]), \
-                    patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
-                    redirect_stdout(io.StringIO()):
+            output = io.StringIO()
+            # No runner directory yet at host times 0s and 900s: keep looking.
+            # Once browser.sh is gone (reparented), stop without observing.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 900, 1800]), \
+                    patch.object(controls.os, "getppid", side_effect=[100, 100, 100, 1]), \
+                    patch.object(controls.time, "sleep") as sleep, \
+                    patch.object(controls, "recognize_frame") as recognize, \
+                    redirect_stdout(output):
                 controls.observe(str(root), "session", str(root / "private.log"))
             recognize.assert_not_called()
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(output.getvalue().splitlines(), ["FARMER_OCR_STAGE observer-started"])
+
+    def test_observer_stops_with_its_owner_even_inside_an_observation_window(self):
+        request = "11111111-2222-3333-4444-555555555555"
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text(request)
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1]), \
+                    patch.object(controls.os, "getppid", side_effect=[100, 100, 1]), \
+                    patch.object(controls.time, "sleep"), \
+                    patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            recognize.assert_called_once()
 
 
 if __name__ == "__main__":
