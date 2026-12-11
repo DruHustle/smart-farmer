@@ -136,7 +136,8 @@ export const languageOptions = [
   {value: 'en', name: 'English'},
 ] as const;
 export function readLanguage(value: string | null): Lang {
-  return languageOptions.find(option => option.value === value)?.value ?? 'sn';
+  // A first visit (no saved choice) opens in English; a saved choice is kept.
+  return languageOptions.find(option => option.value === value)?.value ?? 'en';
 }
 export function label(words: Words, key: string): string {return words[key as Key] ?? (/^(kg|g|l|ml|mm|cm|m|m2|m3|ha|h|s|bar|kPa|V|A|kW|kWh|rpm|pH|°C|C|%|l\/min|m3\/h|km\/h)$/.test(key) ? key : words.unknown);}
 export function errorLabel(words: Words, error: unknown): string {const code = error instanceof Error ? error.message : String(error); if (code === 'Failed to fetch' || code === 'Load failed' || code === 'TimeoutError' || code.includes('aborted')) return words.network_error; return words[code as Key] ?? words.error;}

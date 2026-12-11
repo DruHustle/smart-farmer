@@ -84,10 +84,30 @@ export async function taskUxJourney({browser, ui, apiCall, catalog, unique}) {
     await nav.getByRole('button', {name: t.today, exact: true}).click();
     await page.locator('.overview-strip').waitFor();
     assert.equal(await page.locator('.setup-guide').count(), 0, 'hidden setup steps stay hidden for this farm');
+    // A manager sets a low-stock level; at or below it the item is marked low for everyone.
+    const feedId = randomUUID();
+    await apiCall(`${base}/stock`, {id: feedId, name: 'Task review layer feed', unit: 'kg', quantity: 12}, token);
+    await page.getByRole('button', {name: t.refresh, exact: true}).click();
+    await nav.getByRole('button', {name: t.more, exact: true}).click();
+    await page.locator('.menu-panel').getByRole('button', {name: t.stock, exact: true}).click();
+    const feedRow = page.locator('.stock-row').filter({hasText: 'Task review layer feed'});
+    await feedRow.waitFor();
+    assert.equal(await feedRow.getByText(t.lowStock, {exact: true}).count(), 0, 'no badge before a level is set');
+    const alert = feedRow.locator('details').filter({hasText: t.lowStockAlert});
+    await alert.locator('summary').click();
+    await alert.getByLabel(`${t.lowStockLevel} (kg)`, {exact: true}).fill('15');
+    const levelSaved = page.waitForResponse(response => new URL(response.url()).pathname === `${base}/stock/${feedId}/reorder-level` && response.request().method() === 'PUT');
+    await alert.getByRole('button', {name: t.save, exact: true}).click();
+    assert.equal((await levelSaved).status(), 200);
+    await feedRow.getByText(t.lowStock, {exact: true}).waitFor();
+    assert.equal(Number((await apiCall(`${base}/stock`, undefined, token)).items.find(item => item.id === feedId).reorder_level), 15);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'stock actions fit at 320px');
+
     await page.setViewportSize({width: 1280, height: 800});
     const desktopRecord = page.locator('.workspace-toolbar .record-fab');
     await desktopRecord.waitFor();
     assert.equal(await desktopRecord.evaluate(element => getComputedStyle(element).position), 'static', 'Record work sits in the toolbar on desktop');
+
   } finally {
     await context.close();
   }
