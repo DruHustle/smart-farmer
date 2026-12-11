@@ -124,11 +124,23 @@ class LocalFlowRecovery(unittest.TestCase):
     def read(self, name):
         return (ROOT / name).read_text()
 
-    def test_choice_sheets_reopen_once_only_when_the_option_never_appeared(self):
+    def test_choice_sheets_reopen_once_only_when_the_sheet_is_closed(self):
         flow = self.read("open-choice.yaml")
         self.assertEqual(flow.count("\n- tapOn:\n    id: ${CHOICE_ID}\n"), 1)
         self.assertEqual(flow.count("- tapOn:\n          id: ${CHOICE_ID}\n          enabled: true"), 1)
-        self.assertIn("notVisible:\n        id: ${CHOICE_ID}-option-${CHOICE_OPTION}", flow)
+        self.assertIn("visible:\n      id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n    timeout: 15000\n    optional: true", flow)
+        # Run 48758094102: the first tap opened the sheet, but its options took
+        # longer than the wait, and the retry then looked for the covered control.
+        # The retry is gated on the sheet being closed, never on the option alone.
+        retry = flow.split("- runFlow:\n", 1)[1]
+        self.assertIn("when:\n      visible:\n        id: ${CHOICE_ID}\n      notVisible:\n        id: sheet-close\n", retry)
+        self.assertNotIn("notVisible:\n        id: ${CHOICE_ID}-option-", flow)
+        self.assertTrue(flow.rstrip().endswith("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}"))
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        choice = ui.split("export function Choice", 1)[1].split("export function", 1)[0]
+        self.assertIn("<Sheet title={label} visible={open}", choice)
+        self.assertNotIn("closeTestID", choice)
+        self.assertIn("closeTestID = 'sheet-close'", ui)
         for name, choice, option in (("forum-restore-verify.yaml", "forum-mode", "all"),
                                      ("forum-hide-prepare.yaml", "forum-mode", "reports"),
                                      ("forum-hide-verify-restore-prepare.yaml", "forum-mode", "hidden"),
