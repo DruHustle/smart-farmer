@@ -5,6 +5,13 @@ appId: eu.onesa.smartfarmer
 - runFlow: forum-open.yaml
 - tapOn:
     id: forum-new
+# Opening the composer is local. On a stalled simulator the sheet reached the
+# accessibility tree after Maestro's lookup ended (run 48796402863), so wait
+# for it without tapping New discussion again.
+- extendedWaitUntil:
+    visible:
+      id: forum-compose-name
+    timeout: 90000
 - tapOn:
     id: forum-compose-name
 - inputText: OfflineForumGrower

@@ -150,6 +150,37 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
             self.assertNotIn(f"id: {choice}-option-", text)
 
+    def test_forum_new_is_brought_into_view_then_awaited_without_scrolling(self):
+        flow = self.read("forum-open.yaml")
+        tail = flow.split("id: workspace-language", 1)[1]
+        scroll = "- scrollUntilVisible:\n    element:\n      id: forum-new\n    centerElement: true\n    direction: DOWN\n"
+        wait = "- extendedWaitUntil:\n    visible:\n      id: forum-new\n      enabled: true\n    timeout: 60000\n"
+        self.assertIn(scroll, tail)
+        self.assertLess(tail.index(scroll), tail.index(wait))
+        self.assertTrue(flow.rstrip().endswith(wait.rstrip()))
+        self.assertNotIn("tapOn:\n    id: forum-new", flow)
+
+    def test_composer_is_awaited_after_one_new_discussion_tap(self):
+        # Publish, edit and reply in the author journey; one refused offline publish.
+        for name, submits in (("forum-author.yaml", 3), ("forum-offline.yaml", 1)):
+            flow = self.read(name)
+            self.assertEqual(flow.count("id: forum-new"), 1, name)
+            opened = flow.split("- tapOn:\n    id: forum-new\n", 1)[1]
+            wait = "- extendedWaitUntil:\n    visible:\n      id: forum-compose-name\n    timeout: 90000\n"
+            self.assertIn(wait, opened, name)
+            self.assertLess(opened.index(wait), opened.index("- tapOn:\n    id: forum-compose-name"), name)
+            # Each publication is still submitted exactly once.
+            self.assertEqual(flow.count("- tapOn:\n    id: forum-compose-submit"), submits, name)
+
+    def test_fixture_servers_outlast_ios_connection_reuse(self):
+        portal = (ROOT.parent.parent.parent / "scripts" / "portal-device-fixture.mjs").read_text()
+        self.assertIn("const DEVICE_KEEP_ALIVE_MS = 600_000;", portal)
+        listener = portal.split("const server = https.createServer(tls, handleRequest);", 1)[1].split("servers.push(server);", 1)[0]
+        self.assertIn("server.keepAliveTimeout = DEVICE_KEEP_ALIVE_MS;", listener)
+        farm = self.read("fixture.mjs")
+        proxy = farm.split("const proxy = createServer(", 1)[1]
+        self.assertLess(proxy.index("proxy.keepAliveTimeout = 600_000;"), proxy.index("proxy.listen(3001, '127.0.0.1'"))
+
     def test_search_draft_is_retyped_once_and_still_asserted_exactly(self):
         flow = self.read("forum-read.yaml")
         retry = flow.split("- inputText: Native community discussion\n", 1)[1]

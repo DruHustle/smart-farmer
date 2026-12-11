@@ -13,8 +13,7 @@ spec.loader.exec_module(sheet)
 
 def trace():
     submit = {"idRegex": "auth-submit", "optional": False}
-    decline = {"textRegex": "^Not Now$", "optional": True,
-               "below": {"textRegex": sheet.SHEET_BODY, "optional": False}}
+    decline = dict(sheet.DECLINE)
     events = [
         ("tapOnElement", "COMPLETED", {"selector": submit, "optional": False}),
         ("runFlowCommand", "RUNNING", {"condition": {"platform": "IOS"}}),
@@ -48,6 +47,32 @@ class SubmittedLogin(unittest.TestCase):
         self.assertIn("when:\\n            visible:\\n              id: sheet-close".replace("\\n", "\n"), section)
         self.assertIn("tapOn:\\n                id: sheet-close".replace("\\n", "\n"), section)
         self.assertNotIn("text: '^Sarudza", section)
+
+    def test_decline_selector_is_the_one_the_dismiss_flow_records(self):
+        # 26868a3 removed `below:` from the flow but not from this recognizer, so
+        # run 48796433651's reconcile-signin driver loss was not recognized.
+        flow = Path(__file__).with_name("dismiss-password-save.yaml").read_text()
+        tap = flow.split("- tapOn:\n", 1)[1].split("\n- ", 1)[0]
+        fields = dict(line.strip().split(": ", 1) for line in tap.splitlines() if line.strip())
+        self.assertEqual(fields, {"text": "'^Not Now$'", "optional": "true"})
+        self.assertEqual(sheet.DECLINE, {"textRegex": "^Not Now$", "optional": True})
+
+    def test_observed_reconcile_driver_loss_after_submit(self):
+        # The exact tail retained by run 48796433651 after the session POST returned 200.
+        observed = [
+            ("tapOnElement", "COMPLETED", {"selector": {"idRegex": "auth-submit", "optional": False}, "optional": False}),
+            ("runFlowCommand", "RUNNING", {"condition": {"platform": "IOS"}, "optional": False}),
+            ("assertConditionCommand", "COMPLETED", {"condition": {"notVisible": {"idRegex": "auth-submit", "optional": False}}, "timeout": "120000", "optional": False}),
+            ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml", "config": {"appId": "eu.onesa.smartfarmer"}, "optional": False}),
+            ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "eu.onesa.smartfarmer"}, "optional": False}),
+            ("tapOnElement", "RUNNING", {"selector": {"textRegex": "^Not Now$", "optional": True}, "retryIfNoChange": False, "optional": True}),
+        ]
+        commands = [{"command": {kind: data}, "metadata": {"status": status}} for kind, status, data in observed]
+        self.assertEqual(self.checkpoint(sheet.DEVICE_LOSS + "\n  at driver", commands, "reconcile-signin"),
+                         "submitted-driver-lost")
+        # Only the decline the flow actually records is accepted.
+        commands[-1]["command"]["tapOnElement"]["selector"]["below"] = {"textRegex": "^Other$", "optional": False}
+        self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, commands, "reconcile-signin"))
 
     def test_observed_login_and_reauthentication(self):
         for flow in ("login", "reconcile-signin"):

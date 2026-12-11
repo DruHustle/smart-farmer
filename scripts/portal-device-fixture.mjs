@@ -219,6 +219,7 @@ async function publicApi(path, data, bearer) {
 }
 const page =
   '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onesa account</title><link rel="stylesheet" href="/portal.css"><div id="root"></div><script src="/portal.js" defer></script></html>';
+const DEVICE_KEEP_ALIVE_MS = 600_000;
 async function listen(origin, isPortal) {
   const networkEvidence = createDeviceNetworkEvidence(isPortal ? 'portal' : 'farmer');
   const handleRequest = (request, response) => {
@@ -324,6 +325,10 @@ async function listen(origin, isPortal) {
   const addresses = origin.hostname === "localhost" ? ["127.0.0.1", "::1"] : [origin.hostname];
   for (const host of addresses) {
     const server = https.createServer(tls, handleRequest);
+    // Node closes an idle keep-alive connection after 5 s, but iOS reuses it
+    // later and does not resend a POST lost on that closed connection. Run
+    // 48796402863's join failed in 95 ms and never reached Farmer this way.
+    server.keepAliveTimeout = DEVICE_KEEP_ALIVE_MS;
     server.on('tlsClientError', error => networkEvidence.tls(error));
     servers.push(server);
     server.listen({ port: Number(origin.port), host });
