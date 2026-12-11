@@ -11,7 +11,7 @@ export async function viewerJourney({browser, ui, apiCall, farm, token, sn, uniq
   const otherName = 'Viewer second farm';
   const otherFarm = await apiCall('/v1/farms', {id: randomUUID(), name: otherName}, token);
   const otherInvite = await apiCall(`/v1/farms/${otherFarm.id}/invitations`, {role: 'viewer'}, token);
-  const context = await browser.newContext({viewport: {width: 320, height: 740}}); await context.addInitScript(() => {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');});
+  const context = await browser.newContext({viewport: {width: 320, height: 740}}); await context.addInitScript(() => {try {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');} catch {/* storage is blocked in sandboxed and opaque-origin documents */}});
   try {
     const page = await context.newPage();
     const farmRequests = [];

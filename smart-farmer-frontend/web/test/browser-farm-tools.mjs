@@ -9,7 +9,7 @@ import {farmToolWords} from '../src/farm-tools-locales.ts';
 import {localDateTime,farmDate} from '../src/lib/time.ts';
 
 export async function farmToolJourneys({browser,ui,api,apiCall,farm,project,token,username,password,unique,checkpoint,pass,artifacts,watchContext,pace}) {
-  const context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/Los_Angeles'}); await context.addInitScript(() => {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');});watchContext(context);
+  const context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/Los_Angeles'}); await context.addInitScript(() => {try {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');} catch {/* storage is blocked in sandboxed and opaque-origin documents */}});watchContext(context);
   const page=await context.newPage();page.setDefaultTimeout(15000);
   const t=catalog.en,w=farmToolWords('en'),base=`/v1/farms/${farm.id}`;
   await page.goto(ui);await page.getByLabel(catalog.sn.language,{exact:true}).selectOption('en');
