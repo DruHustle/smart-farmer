@@ -13,7 +13,7 @@ export const coreEnglish = {
   "farm": "Farm",
   "record": "Record",
   "more": "More",
-  "welcome": "Farm with insight. Move with confidence.",
+  "welcome": "From first rains to market day.",
   "intro": "Turn records into decisions, connect with buyers and experts, and plan your next move with weather insights and intelligent guidance.",
   "privacyPolicy": "Privacy policy",
   "communityRules": "Community guidelines",

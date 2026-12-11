@@ -69,8 +69,8 @@ Serve `dist/` using HTTPS in production. Localhost is supported for development.
 
 ### Signed-out visitors and guests
 
-The homepage pairs “Farm with insight. Move with confidence.” with “Keep your
-farm organised, from daily tasks to sales.” Sign-in, account creation and offline
+The homepage opens with “From first rains to market day.” and one plain line on
+field tasks, harvests and farm money. Sign-in, account creation and offline
 unlock remain beside the concise introduction. Two short header links, **Features**
 and **Mobile apps**, jump to the sections below. The Shona and Zimbabwean Northern
 Ndebele strings remain draft translations pending fluent-language review. Text can
@@ -87,7 +87,7 @@ forecasts are marked as coming soon. The tour makes no API calls. Each card's
 "sign in to use" action stores that feature's route (`/?page=…`) before Onesa
 sign-in, so the visitor returns to that feature.
 
-A separate **Smart Farmer on mobile** section below the tour always identifies
+A separate **Your farm, in your pocket** (mobile apps) section below the tour always identifies
 iPhone/iPad and Android. A shared coming-soon note names the stores whose apps are
 not yet published. Only verified public URLs in `src/components/app-store-listings.ts`
 become active links; the current null URLs remain noninteractive platform labels,

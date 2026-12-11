@@ -29,14 +29,14 @@ export const phrases = {
 
   today: ['Nhasi', 'Lamuhla'], farm: ['Purazi rangu', 'Ipulazi lami'], market: ['Musika', 'Imakethe'], services: ['Mabasa nemichina', 'Imisebenzi lemishini'], more: ['Zvimwe', 'Okunye'],
   // Homepage positioning: English approved; these Shona/Ndebele drafts await fluent review.
-  welcome: ['Ziva zvinodiwa nepurazi rako nhasi.', 'Yazi okufunwa lipulazi lakho lamuhla.'],
+  welcome: ['Kubva pamvura yekutanga kusvika kumusika.', 'Kusukela ezulwini lokuqala kusiya emakethe.'],
   intro: ['Chengeta purazi rako rakarongeka, kubva kumabasa ezuva nezuva kusvika pakutengesa.', 'Gcina ipulazi lakho lihlelekile, kusukela emisebenzini yansuku zonke kusiya ekuthengiseni.'],
   heroAdvice: ['Mazano neAI', 'Izeluleko le-AI'],
   heroWeather: ['Mamiriro ekunze nezviziviso', 'Umkhathi lezaziso'],
   heroMarkets: ['Misika nevatengi', 'Izimakethe labathengi'],
   heroServices: ['Mabasa nerubatsiro', 'Imisebenzi loncedo'],
   heroMoney: ['Mari nemaakaundi', 'Imali lama-akhawunti'],
-  harvestExample: ['Muenzaniso wegoho rakanyorwa', 'Isibonelo sesivuno esibhaliweyo'],
+  harvestExample: ['Kirogiramu imwe neimwe inokosha.', 'Ikhilogiramu ngayinye iyabaluleka.'],
   harvestExampleDetail: ['Uyu muenzaniso. Nyora munda nemakirogiramu awakakohwa. Uchazviwana muzvinyorwa zvako zvichangobva kuitwa.', 'Lesi yisibonelo. Bhala insimu lamakhilogiramu owavunileyo. Uzawathola kumarekhodi akho asanda kubhalwa.'],
   sampleMaizeField: ['Munda wechibage wekuchamhembe', 'Insimu yomumbu esenyakatho'],
   discardActivityDraft: ['Bvisa zvawanyora zvisati zvatumirwa nemafaira awasarudza?', 'Susa okungakathunyelwa lamafayela owakhethileyo?'],

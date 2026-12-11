@@ -8,6 +8,8 @@ The current translations are draft software translations. **No fluent Shona or Z
 
 Web strings added in the December 2026 workflow review live in `smart-farmer-frontend/web/src/ux-locales.ts` so a reviewer can check them as one set. The glossary below records current catalog wording for review. It is a consistency aid, not an assertion that every term is the preferred local agricultural term.
 
+The 11 December 2026 copy refresh rewrote the signed-out headings as short, inspiring lines: `welcome` (web and native), `harvestExample`, `previewTitle` and `mobileTitle`. Their Shona and Ndebele text is a new draft. A reviewer should check that each reads naturally and keeps the English meaning: "From first rains to market day", "Every kilo counts", "Tools that grow with you" and "Your farm, in your pocket". The Shona and Ndebele footer keeps the translation-review notice.
+
 | Concept | Shona draft | Northern Ndebele draft | Meaning to preserve |
 | --- | --- | --- | --- |
 | Farm | Purazi | Ipulazi | A farm with its own members and private records |
