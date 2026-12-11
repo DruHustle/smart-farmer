@@ -46,7 +46,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .preview-head p{color:var(--muted)}
 .auth-footer{color:var(--muted);line-height:1.7}
 @media(min-width:781px){
-  .auth-hero{background:linear-gradient(90deg,#0a1c14e6 0,#0a1c14b3 30%,#0a1c1400 60%),url('./assets/photos/farmer-hero-1600.webp') left top/max(140%,1400px) auto no-repeat}
   .auth-intro,.auth-intro h1,.auth-intro>p{color:#fff}
   .auth-intro{max-width:370px}
   .auth-intro :focus-visible{outline-color:#fff}
@@ -127,7 +126,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 
 /* The photograph remains part of the introduction at every width. */
 .auth-hero {background:#122c20;padding-bottom:clamp(3.5rem,7vw,7.5rem)}
-.field-hero-photo {position:absolute;inset:0;z-index:-1;background:url('./assets/photos/farmer-hero-1600.webp') center 40%/cover no-repeat;transform:scaleX(-1)}
+.field-hero-photo {position:absolute;inset:0;z-index:-1;background:url('./assets/photos/harvest-day.webp') center 25%/cover no-repeat}
 .auth-hero::before {content:'';position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.83) 28%,rgba(8,28,19,.28) 57%,transparent 80%)}
 .auth-main {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:clamp(28rem,41vw,40rem);gap:1.75rem;margin-top:clamp(2rem,4vw,4.25rem)}
 .auth-intro,.auth-intro h1,.auth-intro>p {max-width:37rem;color:white}
@@ -163,7 +162,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
   .auth-main .auth-intro {max-width:min(27rem,85%);margin:0}
   .auth-intro h1 {font-size:clamp(2.75rem,8vw,4.2rem);margin:0 0 .8rem}
   .auth-intro>p {color:#fff;font-size:1rem}
-  .field-hero-photo {background-position:30% top}
+  .field-hero-photo {background-position:72% top}
   .auth-hero::before {background:linear-gradient(0deg,#102b20 3%,rgba(8,28,19,.87) 37%,rgba(8,28,19,.42) 63%,rgba(8,28,19,.08) 80%)}
   .harvest-example {grid-template-columns:1fr;gap:1rem}
   .sample-record {padding:1rem 0}
