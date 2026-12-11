@@ -254,13 +254,26 @@ class FailureEvidence(unittest.TestCase):
         secret = "synthetic-private-element-description"
         names = ["frameCaptureFailed", "consentLookupFailed", "consentTapFailed", "ownerSnapshotFailed",
                  "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "cancelRevealRetried",
-                 "keyboardDismissRetried"]
+                 "keyboardDismissRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
         log = "\n".join([f"FARMER_RENDER {name}" for name in names] +
                         [f"FARMER_RENDER consentTapFailed {secret}", f"FARMER_RENDER {secret}",
                          f"Failed to take screenshot of {secret}"])
         receipt = evidence.classify(log, "member", "consent")
         self.assertEqual(receipt["renderObservations"], sorted(names))
         self.assertEqual(receipt["signals"], ["snapshot-failure"])
+        self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_a_pending_join_after_the_farm_wait_is_a_fixed_boundary_fact(self):
+        secret = "synthetic-private-farm-name"
+        receipt = evidence.classify("\n".join([
+            "FARMER_XCUI_BOUNDARY farmWorkspace namedFarm farmer false",
+            "FARMER_XCUI_BOUNDARY farmWorkspace joinPending farmer begin",
+            "FARMER_XCUI_BOUNDARY farmWorkspace joinPending farmer true",
+            f"FARMER_XCUI_BOUNDARY farmWorkspace joinPending {secret} true",
+        ]), "admin", "farmWorkspace")
+        self.assertEqual(receipt["boundaries"][-2:], [
+            dict(checkpoint="farmWorkspace", operation="joinPending", owner="farmer", event="begin"),
+            dict(checkpoint="farmWorkspace", operation="joinPending", owner="farmer", event="true")])
         self.assertNotIn(secret, json.dumps(receipt))
 
     def test_pre_input_hit_query_facts_identify_the_exact_control_without_private_text(self):

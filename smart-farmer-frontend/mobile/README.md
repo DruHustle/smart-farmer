@@ -349,7 +349,7 @@ Run 46811171609 retained an XCTest status-bar accessibility snapshot failure imm
 
 ### iPhone acceptance recovery boundaries
 
-Hosted iOS runs boot a freshly erased simulator for each Onesa role. Failed runs from 4–11 December 2026 traced back to transient faults, not product faults. XCTest failed some compositor screenshots and accessibility snapshots, and some taps on Apple's own sign-in consent prompt. Host OCR passes took more than 20 seconds. Portal briefly failed to load its public account configuration. Fast typing put part of a word at an earlier caret in the unsent forum search. A tap that opens a Choice sheet was cancelled right after the native moderation handoff.
+Hosted iOS runs boot a freshly erased simulator for each Onesa role. Failed runs from 4–11 December 2026 traced back to transient faults, not product faults. XCTest failed some compositor screenshots and accessibility snapshots, and some taps on Apple's own sign-in consent prompt. Host OCR passes took more than 20 seconds. Portal briefly failed to load its public account configuration. The local fixture stopped answering for over a minute after a fresh boot, so Farmer's startup configuration request got no answer, and the app recorded no result for one join the server had accepted within 90 seconds. XCTest also rejected a key event while typing an email. Fast typing put part of a word at an earlier caret in the unsent forum search. A tap that opens a Choice sheet was cancelled right after the native moderation handoff.
 
 The drivers now recover from these, within limits:
 
@@ -357,7 +357,11 @@ The drivers now recover from these, within limits:
 - Portal's "temporarily unavailable" page is reloaded at most twice, and only through its own read-only Try again button.
 - The cancel scroll is repeated once, only when a fresh frame shows the same unscrolled form.
 - The invitation keyboard's Done control is pressed once more if needed.
+- Before each role, the runner waits up to two minutes for two consecutive fast passes of the fixture readiness probes. Only the existing readiness check can fail a role.
+- Farmer's Retry, which repeats only the public configuration request, is pressed at most three times, and the Sign in control is still required.
+- A key event XCTest rejects is typed again, at most twice per field. The exact field readback still decides before anything is submitted.
+- The joined farm is awaited for up to three minutes, read-only. If it never appears, only whether the Join control is still shown is recorded.
 - A Choice sheet is opened again only when its option never appeared.
 - The search draft is cleared and retyped once before its exact value is asserted.
 
-Credentials, invitation entry, issuer submissions, joins and forum moderation writes still run exactly once. Every assertion, receipt and server readback is unchanged. Passing and failing attempts also publish `FARMER_OCR_TIMING` counts and Portal account-load error statuses.
+Credential and invitation submissions, issuer submissions, joins and forum moderation writes still run exactly once. Every assertion, receipt and server readback is unchanged. Passing and failing attempts also publish `FARMER_OCR_TIMING` counts, `ONESA_DEVICE_SETTLED` rounds and Portal account-load error statuses.

@@ -67,7 +67,7 @@ final class PortalColdTests: XCTestCase {
         case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup, configRetryTap
         case keyboardDoneOwners, keyboardDoneLookup, keyboardDoneTap, keyboardPresent, keyboardAbsentOwners, keyboardAbsent
         case invitationVisible, unjoinedWorkspace, unjoinedForum, membershipSyncReady, membershipSync
-        case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
+        case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, joinPending, forumReady, englishWorkspace
     }
     private enum BoundaryOwner: String { case none, farmer, safari, authSheet, springboard }
     private enum BoundaryEvent: String { case begin, returned, yes = "true", no = "false" }
@@ -205,17 +205,24 @@ final class PortalColdTests: XCTestCase {
             self.app.state == .runningForeground && (signInReady() || retryReady())
         }, seconds: 60)
         XCTAssertTrue(firstResult, "Farmer resolves public sign-in configuration or offers Retry")
-        if firstResult && !signInReady() && retryReady() {
-            checkpoint(.configRetry)
+        // Retry repeats only Farmer's public, read-only configuration discovery.
+        // A freshly booted hosted simulator can stall the local fixture for more
+        // than one discovery window, so allow at most three Retry taps. Each one
+        // starts a new request with its own bounded wait, and the actual sign-in
+        // control is still required before authorization.
+        var ready = firstResult && signInReady()
+        var configRetries = 0
+        while firstResult && !ready && configRetries < 3 && retryReady() {
+            if configRetries == 0 { checkpoint(.configRetry) } else { renderObserved(.configRetried) }
+            configRetries += 1
             boundary(.configRetryTap, .begin, owner: .farmer)
             retry.tap()
             boundary(.configRetryTap, .returned, owner: .farmer)
+            ready = waitFor({ self.app.state == .runningForeground && signInReady() }, seconds: 60)
         }
-        // A user-triggered retry starts a new discovery request. Give it its
-        // own bounded wait and require the actual sign-in control before authorization.
-        let ready = firstResult && waitFor({
-            self.app.state == .runningForeground && signInReady()
-        }, seconds: 60)
+        if firstResult && !ready && configRetries == 0 {
+            ready = waitFor({ self.app.state == .runningForeground && signInReady() }, seconds: 60)
+        }
         if !ready { _ = controlReady(retry, phase: .retry, owner: .farmer, control: .configRetry) }
         let button = try XCTUnwrap(ready ? start : nil, "Installed release Farmer offers Onesa sign-in")
         XCTAssertEqual(button.label, "Sign in", "English UI survives startup and reauthentication")
@@ -423,15 +430,30 @@ final class PortalColdTests: XCTestCase {
         // A bulk XCTest key stream dropped characters in the live WebKit email
         // field. Dispatch each key separately so the remote keyboard completes
         // one event before the next. Never submit or retry a mismatched value.
-        for character in value { keyboardTarget.typeText(String(character)) }
+        // A failed XCTest snapshot can reject one key event. Type only that key
+        // again, at most twice per field. The exact readback below still decides
+        // before any submit, so a duplicated or missing key is never submitted.
+        var keyRetries = 0
+        for character in value {
+            var typed = transient(.keyTypingFailed) { keyboardTarget.typeText(String(character)) } != nil
+            while !typed && keyRetries < 2 {
+                keyRetries += 1
+                typed = transient(.keyTypingFailed) { keyboardTarget.typeText(String(character)) } != nil
+            }
+            _ = try XCTUnwrap(typed ? true : nil, "Browser key event was delivered")
+        }
         var lastFactorReadback: String?
         let received = waitFor({
-            let current = self.field(label, in: web)
-            let snapshot = current.value as? String
+            // A failed read-only snapshot is not a value; poll again.
+            guard let (elementType, snapshot) = self.transient(.fieldReadbackFailed, {
+                () -> (XCUIElement.ElementType, String?) in
+                let current = self.field(label, in: web)
+                return (current.elementType, current.value as? String)
+            }) else { return false }
             if label == "Authenticator or recovery code" { lastFactorReadback = snapshot }
             guard let actual = snapshot else { return false }
             if label == "Password" {
-                return current.elementType == .secureTextField && actual.count == value.count &&
+                return elementType == .secureTextField && actual.count == value.count &&
                     actual.allSatisfy { $0 == "•" || $0 == "●" }
             }
             return actual == value
@@ -575,7 +597,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, cancelRevealRetried, keyboardDismissRetried }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -1167,7 +1189,12 @@ final class PortalColdTests: XCTestCase {
         // farm and actionable Forum control; do not replay invitation or grant.
         // Keep individual assertions so an absent farm is distinguishable from
         // a still-mounting tab on the slowest clean macOS simulator.
-        XCTAssertTrue(waitFor({ self.observe(.namedFarm, owner: .farmer) { farm.exists } }, seconds: 90), "Joined farm becomes visible")
+        // On a stalled hosted simulator the accepted join can take minutes to
+        // reach the app. Wait longer, read-only; if the farm never appears,
+        // record only whether the Join control is still shown.
+        let farmVisible = waitFor({ self.observe(.namedFarm, owner: .farmer) { farm.exists } }, seconds: 180)
+        if !farmVisible { _ = observe(.joinPending, owner: .farmer) { join.exists } }
+        XCTAssertTrue(farmVisible, "Joined farm becomes visible")
         XCTAssertTrue(waitFor({ self.observe(.forumReady, owner: .farmer) { forum.exists && forum.isHittable } }, seconds: 45), "Forum becomes actionable")
         boundary(.englishWorkspace, .begin, owner: .farmer)
         assertEnglishWorkspace()

@@ -39,7 +39,7 @@ BOUNDARY_MARKER = re.compile(
     r"(consentLookup|consentTap|browserReadiness|issuerLookup|cancelLookup|renderedCancelLookup|configRetryTap|"
     r"keyboardDoneOwners|keyboardDoneLookup|keyboardDoneTap|keyboardPresent|keyboardAbsentOwners|keyboardAbsent|"
     r"invitationVisible|unjoinedWorkspace|unjoinedForum|membershipSyncReady|membershipSync|"
-    r"invitationEntry|invitationReadback|joinHittable|joinReady|joinTap|namedFarm|forumReady|englishWorkspace) "
+    r"invitationEntry|invitationReadback|joinHittable|joinReady|joinTap|namedFarm|joinPending|forumReady|englishWorkspace) "
     r"(none|farmer|safari|authSheet|springboard) (begin|returned|true|false)"
 )
 
@@ -101,7 +101,7 @@ def classify(log, role, checkpoint):
         "checkpoint": checkpoint,
         "signals": [name for name, pattern in PATTERNS.items() if re.search(pattern, log, re.IGNORECASE)],
         "renderObservations": sorted(set(re.findall(
-            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady|frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|cancelRevealRetried|keyboardDismissRetried)$",
+            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady|frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|cancelRevealRetried|keyboardDismissRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$",
             log, re.MULTILINE))),
         "sourceLines": sorted({int(line) for line in re.findall(r"PortalColdTests\.swift:(\d{1,5})(?::\d+)?:", log) if 0 < int(line) < 10000})[:20],
         "controls": [dict(zip(("phase", "owner", "control", "fact"), fact))
