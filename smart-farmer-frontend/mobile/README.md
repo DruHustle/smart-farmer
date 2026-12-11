@@ -346,3 +346,18 @@ Official references used: [Expo SDK 58](https://expo.dev/changelog/sdk-58), [SDK
 ### iPhone forum moderation qualification
 
 Run 46811171609 retained an XCTest status-bar accessibility snapshot failure immediately after the moderation submit tap (`kAXErrorInvalidUIElement`, then driver transport refused). The installed Farmer app and preceding journeys passed their observed checkpoints; the moderation result remained unqualified. The iPhone workspace suite now separates read/report, prepared hide, prepared restore and author flows. Each hide/restore is submitted once by the existing simulator-only XCTest runner using Farmer-owned controls, exact prepared reason, explicit consent and an enabled/hittable submit. The UI must close the form, and the isolated fixture API must report the exact record, status, reason and version 2 then 3; final complete product verification remains mandatory. Android uses the same original flow commands through the shared fragments. No ambiguous mutation is replayed, no production behaviour is changed, and a fresh actual iPhone run is required.
+
+### iPhone acceptance recovery boundaries
+
+Hosted iOS runs boot a freshly erased simulator for each Onesa role. Failed runs from 4–11 December 2026 traced back to transient faults, not product faults. XCTest failed some compositor screenshots and accessibility snapshots, and some taps on Apple's own sign-in consent prompt. Host OCR passes took more than 20 seconds. Portal briefly failed to load its public account configuration. Fast typing put part of a word at an earlier caret in the unsent forum search. A tap that opens a Choice sheet was cancelled right after the native moderation handoff.
+
+The drivers now recover from these, within limits:
+
+- Each XCTest fault in a frame capture, owner snapshot, consent lookup, consent tap or issuer reload is reported as a fixed `FARMER_XCUI_RECOVERY` name, and the bounded caller observes again. Consent is still acknowledged at most twice.
+- Portal's "temporarily unavailable" page is reloaded at most twice, and only through its own read-only Try again button.
+- The cancel scroll is repeated once, only when a fresh frame shows the same unscrolled form.
+- The invitation keyboard's Done control is pressed once more if needed.
+- A Choice sheet is opened again only when its option never appeared.
+- The search draft is cleared and retyped once before its exact value is asserted.
+
+Credentials, invitation entry, issuer submissions, joins and forum moderation writes still run exactly once. Every assertion, receipt and server readback is unchanged. Passing and failing attempts also publish `FARMER_OCR_TIMING` counts and Portal account-load error statuses.

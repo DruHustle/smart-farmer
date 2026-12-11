@@ -29,7 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
-import { createDeviceNetworkEvidence, deviceNetworkStage } from "./device-fixture/network-evidence.mjs";
+import { createDeviceNetworkEvidence, deviceNetworkStage, portalAccountReceipt, portalAccountStage } from "./device-fixture/network-evidence.mjs";
 
 const scripts = dirname(fileURLToPath(import.meta.url)),
   farmer = resolve(scripts, "..");
@@ -243,6 +243,11 @@ async function listen(origin, isPortal) {
         headers["x-portal-proxy-key"] = proxyKey;
         headers["x-portal-client-ip"] = "127.0.0.1";
       }
+      const accountStage = portalAccountStage(request.method, path, isPortal);
+      const accountReceipt = (status) => {
+        const receipt = portalAccountReceipt(accountStage, status);
+        if (receipt) console.log(receipt);
+      };
       const upstream = http.request(
         {
           hostname: "127.0.0.1",
@@ -260,11 +265,13 @@ async function listen(origin, isPortal) {
             : undefined;
           if (action && Number.isInteger(reply.statusCode))
             console.log(`ONESA_DEVICE_PORTAL ${action} ${reply.statusCode}`);
+          accountReceipt(reply.statusCode);
           response.writeHead(reply.statusCode, reply.headers);
           reply.pipe(response);
         },
       );
       upstream.on("error", () => {
+        accountReceipt("upstream-error");
         response.writeHead(502);
         response.end();
       });
@@ -388,11 +395,14 @@ try {
        import {authorizeErrorCategory} from ${JSON.stringify(new URL('./device-fixture/authorize-error.mjs', import.meta.url).href)};
        const app = await buildApp({logging:false});
        app.addHook('onError', async (request, reply, error) => {
-         if (request.method !== 'GET' || request.url.split('?')[0] !== '/api/v1/identity/auth') return;
+         const path = request.url.split('?')[0];
+         const surface = path === '/api/v1/identity/auth' ? 'AUTHORIZE' :
+           path === '/api/v1/account/config' || path.startsWith('/api/v1/account/interaction/') ? 'ACCOUNT' : null;
+         if (request.method !== 'GET' || !surface) return;
          const status = error.statusCode ?? error.status;
          if (status >= 400 && status < 500) return;
          const category = authorizeErrorCategory(error);
-         console.log('ONESA_DEVICE_AUTHORIZE_ERROR ' + category);
+         console.log('ONESA_DEVICE_' + surface + '_ERROR ' + category);
        });
        await app.listen({host:'127.0.0.1',port:46506});`,
     ],

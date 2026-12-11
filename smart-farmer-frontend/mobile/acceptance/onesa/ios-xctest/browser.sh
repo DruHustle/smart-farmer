@@ -86,6 +86,14 @@ print(root)' "$device") || report_failure simulator-data
     # before XCTest reports an execution timeout. Still require a passing
     # XCTest result and the complete issuer receipt sequence.
     if [[ "$role-$phase" == admin-cold ]]; then allowance=540; fi
+    # Publish only fixed recovery names and OCR timing counts, never frames,
+    # labels, inputs or XCTest messages, for passing and failing attempts.
+    publish_recovery() {
+      awk '/^FARMER_OCR_TIMING frames [0-9]+ max-ms [0-9]+ timeouts [0-9]+$/ {line=$0} END {if (line) print line}' \
+        "$run/observer-$1.log" | tee -a "$evidence/ios-results.txt"
+      awk '/^FARMER_RENDER (frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|cancelRevealRetried|keyboardDismissRetried)$/ && !seen[$2]++ {print "FARMER_XCUI_RECOVERY " $2}' \
+        "$run/xcode-$1.log" | tee -a "$evidence/ios-results.txt"
+    }
     for attempt in 1 2; do
       result="$run/identity-$attempt.xcresult"
       log="$run/xcode-$attempt.log"
@@ -104,12 +112,14 @@ print(root)' "$device") || report_failure simulator-data
         -resultBundlePath "$result" \
         -only-testing:FarmerBrowserTests/PortalColdTests/"$test_name" > "$log" 2>&1; then
         stop_observer
+        publish_recovery "$attempt"
         break
       fi
       stop_observer
       # Only these fixed stage names may leave the private observer log.
       awk '/^FARMER_OCR_STAGE (observer-started|runner-directory|received-request|recognized-frame|answered-request|recognizer-timeout|frame-unavailable)$/ && !seen[$0]++ {print}' \
         "$run/observer-$attempt.log" | tee -a "$evidence/ios-results.txt"
+      publish_recovery "$attempt"
       last=$(awk '/^FARMER_XCUI_CHECKPOINT (fixture|reauthenticate|rememberedSession|signedOut|configRetry|localLauncher|introduction|developerMenu|signInControl|consent|email|password|remember|firstSubmit|mfa|secondSubmit|returnLink|nativeInvitation|joinFarm|farmWorkspace|forumTab|forumScreen|forumFeed|completed)$/ { phase=$2 } END { print phase }' "$log")
       # XCTest can abort during a snapshot before the Swift capture hook runs.
       # Capture from the host only before credentials, and emit fixed categories

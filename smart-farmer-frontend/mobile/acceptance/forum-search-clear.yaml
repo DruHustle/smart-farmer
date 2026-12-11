@@ -1,0 +1,21 @@
+appId: eu.onesa.smartfarmer
+---
+# Clear only the local, unsent forum search draft.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - longPressOn:
+          id: forum-search
+      - tapOn: '^Select All$'
+      - eraseText: 1
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # Keep the caret after this short fixture query without depending
+      # on the iOS selection menu appearing after a long press.
+      - tapOn:
+          id: forum-search
+          point: '95%,50%'
+      - eraseText: 100

@@ -250,6 +250,19 @@ class FailureEvidence(unittest.TestCase):
             self.assertEqual(evidence.capture("ignored", Path("/tmp"), "member", "rememberedSession"), "not-requested")
             run.assert_not_called()
 
+    def test_recovered_transient_automation_names_are_retained_without_messages(self):
+        secret = "synthetic-private-element-description"
+        names = ["frameCaptureFailed", "consentLookupFailed", "consentTapFailed", "ownerSnapshotFailed",
+                 "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "cancelRevealRetried",
+                 "keyboardDismissRetried"]
+        log = "\n".join([f"FARMER_RENDER {name}" for name in names] +
+                        [f"FARMER_RENDER consentTapFailed {secret}", f"FARMER_RENDER {secret}",
+                         f"Failed to take screenshot of {secret}"])
+        receipt = evidence.classify(log, "member", "consent")
+        self.assertEqual(receipt["renderObservations"], sorted(names))
+        self.assertEqual(receipt["signals"], ["snapshot-failure"])
+        self.assertNotIn(secret, json.dumps(receipt))
+
     def test_pre_input_hit_query_facts_identify_the_exact_control_without_private_text(self):
         secret = "synthetic-private-element-value"
         log = "\n".join([

@@ -7,6 +7,22 @@ export function deviceNetworkStage(method, path, isPortal) {
   return null;
 }
 
+// Portal's sign-in page loads these two read-only resources before it shows
+// the form. A failed load renders Portal's "temporarily unavailable" page.
+export function portalAccountStage(method, path, isPortal) {
+  if (!isPortal || method !== 'GET') return null;
+  if (path === '/api/v1/account/config') return 'config';
+  if (/^\/api\/v1\/account\/interaction\/[A-Za-z0-9_-]{1,128}$/.test(path)) return 'interaction';
+  return null;
+}
+
+// Only a finite stage and an HTTP error status or fixed category leave the fixture.
+export function portalAccountReceipt(stage, status) {
+  if (!['config', 'interaction'].includes(stage)) return null;
+  if (status === 'upstream-error') return `ONESA_DEVICE_ACCOUNT ${stage} upstream-error`;
+  return Number.isInteger(status) && status >= 400 && status <= 599 ? `ONESA_DEVICE_ACCOUNT ${stage} ${status}` : null;
+}
+
 export function createDeviceNetworkEvidence(owner, write = console.log, clock = () => performance.now()) {
   if (!['farmer', 'portal'].includes(owner)) throw new Error('Invalid fixture owner');
   let emitted = 0;

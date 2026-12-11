@@ -18,8 +18,16 @@ from pathlib import Path
 LABELS = ("Sign in to Onesa", "Email address", "Password", "Remember this browser", "Email and password",
           "Authenticator or recovery code", "Continue", "Cancel", "Cancel sign-in",
           "Onesa Farmer", "Dzokera muOnesa Farmer", "Buyela ku-Onesa Farmer", "Return to Onesa Farmer",
-          "Save Password?", "Save", "Not Now")
+          "Save Password?", "Save", "Not Now",
+          # Portal's own page when its public account configuration did not
+          # load. OCR splits its heading into two blocks. Try again only
+          # repeats those read-only requests for the same authorization.
+          "Onesa Account is", "temporarily unavailable", "Try again")
 LOCAL_BROWSER_TITLES = {"localhost", "localhost:46501", "127.0.0.1", "127.0.0.1:46502"}
+# One pass normally takes well under a second. On a freshly booted, shared CI
+# runner a frame has needed more than 20s. Two passes still finish inside the
+# XCTest driver's 75s wait for each response.
+OCR_PASS_SECONDS = 30
 REQUEST_ID = r"[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}"
 
 
@@ -93,11 +101,14 @@ def recognize_controls(tsv, width, height, email):
     # denotes a whole allowlisted control. Its first word supplies a tap point
     # inside the label even if the link wraps across two lines.
     labels = {normalize(label): label for label in LABELS}
-    for host in ("localhost", "127.0.0.1"):
-        for quotes in (("“", "”"), ('"', '"')):
-            opening, closing = quotes
-            title = f"{opening}SmartFarmer{closing} Wants to Use {opening}{host}{closing} to Sign In"
-            labels[normalize(title)] = "systemConsentTitle"
+    # The installed display name stays SmartFarmer until a signed build carries
+    # the Onesa Farmer name. Accept exactly these two names, nothing broader.
+    for name in ("SmartFarmer", "OnesaFarmer"):
+        for host in ("localhost", "127.0.0.1"):
+            for quotes in (("“", "”"), ('"', '"')):
+                opening, closing = quotes
+                title = f"{opening}{name}{closing} Wants to Use {opening}{host}{closing} to Sign In"
+                labels[normalize(title)] = "systemConsentTitle"
     if email:
         labels[normalize("Continue as " + email)] = "rememberedAccount"
     boxes = []
@@ -181,7 +192,7 @@ def recognize_frame(frame, email, purpose="controls"):
     def read(mode):
         result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", mode, "tsv"],
                                 input=image, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                check=True, timeout=20,
+                                check=True, timeout=OCR_PASS_SECONDS,
                                 # OCR shares the runner with CoreSimulator,
                                 # XCTest and both real API fixtures. Tesseract's
                                 # default OpenMP workers can oversubscribe that
@@ -246,6 +257,18 @@ def request_directory(data_root, session, private_log):
 
 
 def observe(data_path, session, log_name):
+    # Only frame count, slowest recognition and timeout count leave the host.
+    timing = {"frames": 0, "slowest": 0.0, "timeouts": 0}
+    try:
+        _observe(data_path, session, log_name, timing)
+    finally:
+        if timing["frames"]:
+            print("FARMER_OCR_TIMING frames %d max-ms %d timeouts %d" % (
+                min(timing["frames"], 9999), min(int(timing["slowest"] * 1000), 999999),
+                min(timing["timeouts"], 9999)), flush=True)
+
+
+def _observe(data_path, session, log_name, timing):
     if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", session):
         raise ValueError("Invalid observation session")
     root = Path(data_path).resolve(strict=True)
@@ -286,15 +309,19 @@ def observe(data_path, session, log_name):
             request_id, purpose = parsed
             last = request_id
             stage("received-request")
+            started = time.perf_counter()
             try:
                 screen = recognize_frame(directory / (request_id + ".png"), os.environ.get("TEST_RUNNER_FARMER_EMAIL", ""), purpose)
                 stage("recognized-frame")
             except subprocess.TimeoutExpired:
                 stage("recognizer-timeout")
+                timing["timeouts"] += 1
                 screen = None
             except (OSError, ValueError, subprocess.SubprocessError):
                 stage("frame-unavailable")
                 screen = None
+            timing["frames"] += 1
+            timing["slowest"] = max(timing["slowest"], time.perf_counter() - started)
             temp = directory / "response.tmp"
             temp.write_text(json.dumps({"id": request_id, "purpose": purpose, "screen": screen}))
             temp.replace(directory / "response.json")

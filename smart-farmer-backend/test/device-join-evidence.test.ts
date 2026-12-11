@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {EventEmitter} from 'node:events';
 import Fastify from 'fastify';
 import {installJoinEvidence} from '../../scripts/device-fixture/join-evidence.mjs';
-import {createDeviceNetworkEvidence, deviceNetworkStage} from '../../scripts/device-fixture/network-evidence.mjs';
+import {createDeviceNetworkEvidence, deviceNetworkStage, portalAccountReceipt, portalAccountStage} from '../../scripts/device-fixture/network-evidence.mjs';
 
 test('device network diagnostics preserve responses and reveal only finite phases, statuses and durations', () => {
   const secret = 'private-credential-or-request-body';
@@ -53,6 +53,22 @@ test('device network observations have a fixed output budget and bounded numeric
   for (let count = 0; count < 1000; count++) probe.tls({code:'ECONNRESET'});
   assert.equal(receipts.length, 128);
   assert.throws(() => createDeviceNetworkEvidence('private-owner'), /Invalid fixture owner/);
+});
+
+test('Portal account-load receipts expose only the stage and an error status or fixed category', () => {
+  const secret = 'private-interaction-or-credential';
+  assert.equal(portalAccountStage('GET', '/api/v1/account/config', true), 'config');
+  assert.equal(portalAccountStage('GET', '/api/v1/account/interaction/abc_DEF-123', true), 'interaction');
+  for (const [method, path, portal] of [
+    ['POST', '/api/v1/account/config', true], ['GET', '/api/v1/account/config', false],
+    ['GET', '/api/v1/account/interaction/abc/login', true], ['GET', '/api/v1/account/me', true],
+    ['GET', '/api/v1/account/interaction/' + secret + '?x=1', true],
+  ] as const) assert.equal(portalAccountStage(method, path, portal), null);
+  assert.equal(portalAccountReceipt('config', 503), 'ONESA_DEVICE_ACCOUNT config 503');
+  assert.equal(portalAccountReceipt('interaction', 404), 'ONESA_DEVICE_ACCOUNT interaction 404');
+  assert.equal(portalAccountReceipt('config', 'upstream-error'), 'ONESA_DEVICE_ACCOUNT config upstream-error');
+  for (const [stage, status] of [['config', 200], ['config', 302], ['config', 999], [null, 503], [secret, 503],
+    ['config', secret], ['config', '503']] as const) assert.equal(portalAccountReceipt(stage as never, status as never), null);
 });
 
 test('isolated invitation observer preserves requests and emits only exact role matches and status', async () => {
