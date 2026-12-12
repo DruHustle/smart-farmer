@@ -15,6 +15,8 @@ final class PortalColdTests: XCTestCase {
     private var cancelRevealAttempted = false
     private var cancelRevealRetried = false
     private var cancelRevealTitle: CGRect?
+    private var cancelRevealFrame: CGRect?
+    private var cancelRevealAt: Date?
 
     // Only these fixed names leave the runner. Never print a field, URL or assertion payload.
     private func checkpoint(_ value: Checkpoint) {
@@ -631,7 +633,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -944,22 +946,47 @@ final class PortalColdTests: XCTestCase {
     // genuine Cancel sign-in button at the bottom of the scrollable page.
     // One verified gesture may expose it, but never submits credentials,
     // fabricates a callback, or relaxes the denied-session assertions.
+    // Run 48962011995 published the obscured control for two minutes with no
+    // movement: the fixed start point at 73% of the display lay on the
+    // Password field of the current form, and nothing recorded whether the
+    // drag ran. Press the static page heading instead, record the drag, and
+    // repeat it once only while the obscured control has not moved at all.
     @MainActor private func revealObscuredCancel(_ element: XCUIElement, owner: XCUIApplication) {
         guard currentCheckpoint == .consent,
               ProcessInfo.processInfo.environment["FARMER_ROLE"] == "cancel",
-              !cancelRevealAttempted, element.exists, element.isEnabled,
+              element.exists, element.isEnabled,
               !element.isHittable else { return }
         let display = app.state == .runningForeground ? app : owner
         guard display.state == .runningForeground else { return }
         let frame = element.frame, bounds = display.frame
         guard !frame.isEmpty, !frame.isInfinite, bounds.contains(frame),
               frame.minY > bounds.minY + bounds.height * 0.75 else { return }
+        let firstReveal = !cancelRevealAttempted
+        let settled = cancelRevealAt.map { Date().timeIntervalSince($0) >= 5 } ?? false
+        guard firstReveal || (!cancelRevealRetried && settled && cancelRevealFrame == frame) else { return }
         let title = owner.descendants(matching: .any)["Sign in to Onesa"].firstMatch
         let remember = owner.descendants(matching: .any)["Remember this browser"].firstMatch
-        guard title.exists, remember.exists, owner.webViews.firstMatch.exists else { return }
-        cancelRevealAttempted = true
-        let start = display.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.73))
-        let finish = display.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.39))
+        let page = owner.webViews.firstMatch
+        guard title.exists, remember.exists, page.exists else { return }
+        // The heading is static text, never a field, button or link. Drag it
+        // to just under the browser's own title bar, by at least 8% of the
+        // display, so the page moves further than the toolbar is tall.
+        let heading = title.frame, web = page.frame
+        guard !heading.isEmpty, !heading.isInfinite, bounds.contains(heading),
+              !web.isEmpty, !web.isInfinite, web.minY >= bounds.minY,
+              heading.midY - web.minY >= bounds.height * 0.08 else { return }
+        cancelRevealAt = Date()
+        if firstReveal {
+            cancelRevealAttempted = true
+            cancelRevealFrame = frame
+            renderObserved(.cancelRevealed)
+        } else {
+            cancelRevealRetried = true
+            renderObserved(.cancelRevealRetried)
+        }
+        let corner = display.coordinate(withNormalizedOffset: .zero)
+        let start = corner.withOffset(CGVector(dx: heading.midX - bounds.minX, dy: heading.midY - bounds.minY))
+        let finish = corner.withOffset(CGVector(dx: heading.midX - bounds.minX, dy: web.minY + 24 - bounds.minY))
         start.press(forDuration: 0.15, thenDragTo: finish)
     }
 

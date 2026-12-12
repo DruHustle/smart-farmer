@@ -266,7 +266,7 @@ class FailureEvidence(unittest.TestCase):
     def test_recovered_transient_automation_names_are_retained_without_messages(self):
         secret = "synthetic-private-element-description"
         names = ["frameCaptureFailed", "consentLookupFailed", "consentTapFailed", "ownerSnapshotFailed",
-                 "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "browserLoadFailed", "cancelRevealRetried",
+                 "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "browserLoadFailed", "cancelRevealed", "cancelRevealRetried",
                  "keyboardDismissRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
         log = "\n".join([f"FARMER_RENDER {name}" for name in names] +
                         [f"FARMER_RENDER consentTapFailed {secret}", f"FARMER_RENDER {secret}",
