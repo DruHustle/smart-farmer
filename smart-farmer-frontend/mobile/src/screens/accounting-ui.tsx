@@ -37,8 +37,8 @@ export async function accountingMutation<T>(work: Workspace, suffix: string, bod
 export function Amount({ label, value, currency, scale, testID }: { label: string; value: string; currency: string; scale: CurrencyScale; testID?: string }) {
   return <View style={styles.between}><Text style={styles.label}>{label}</Text><Text testID={testID} selectable style={styles.text}>{money(value, currency, scale)}</Text></View>;
 }
-export function Totals({ totals, currency, scale, language }: { totals: InvoiceTotals; currency: string; scale: CurrencyScale; language: Language }) {
-  return <Card><Amount label={c(language, 'subtotal')} value={totals.subtotalMinor} currency={currency} scale={scale} /><Amount label={c(language, 'discountAmount')} value={totals.discountMinor} currency={currency} scale={scale} /><Amount label={c(language, 'taxTotal')} value={totals.taxMinor} currency={currency} scale={scale} /><Amount testID="invoice-total" label={c(language, 'invoiceTotal')} value={totals.totalMinor} currency={currency} scale={scale} /></Card>;
+export function Totals({ totals, currency, scale, language, totalTestID = 'invoice-total' }: { totals: InvoiceTotals; currency: string; scale: CurrencyScale; language: Language; totalTestID?: string }) {
+  return <Card><Amount label={c(language, 'subtotal')} value={totals.subtotalMinor} currency={currency} scale={scale} /><Amount label={c(language, 'discountAmount')} value={totals.discountMinor} currency={currency} scale={scale} /><Amount label={c(language, 'taxTotal')} value={totals.taxMinor} currency={currency} scale={scale} /><Amount testID={totalTestID} label={c(language, 'invoiceTotal')} value={totals.totalMinor} currency={currency} scale={scale} /></Card>;
 }
 export function InvoicePreview({ invoice, language, draft = false }: { invoice: InvoiceSnapshot; language: Language; draft?: boolean }) {
   return <>

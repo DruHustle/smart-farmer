@@ -54,5 +54,26 @@ class ForumHandoffTests(unittest.TestCase):
         self.assertIn("do not replay", helper)
         self.assertIn("s.passedTests !== 1", helper)
 
+    def test_android_offline_draft_keeps_exact_validation_and_single_input(self):
+        flow = self.read("forum-offline.yaml")
+        start = flow.index("# Android can report a partially visible")
+        end = flow.index("    when:\n      platform: iOS", start)
+        draft = flow[start:end]
+        for required in ("platform: Android", "visibilityPercentage: 80",
+                         "centerElement: true", "timeout: 20000",
+                         "android-offline-forum-draft-before-assert",
+                         "extendedWaitUntil:", "timeout: 15000"):
+            self.assertIn(required, draft)
+        exact = "text: '^Synthetic unshared offline forum text[.]$'"
+        self.assertEqual(draft.count(exact), 2)
+        self.assertEqual(draft.count("- inputText:"), 1)
+        self.assertLess(draft.index("centerElement: true"), draft.index("- inputText:"))
+        self.assertLess(draft.index("- inputText:"), draft.index("dismiss-keyboard.yaml"))
+        self.assertLess(draft.index("takeScreenshot:"), draft.index("extendedWaitUntil:"))
+        self.assertLess(draft.index("extendedWaitUntil:"), draft.index("- assertVisible:"))
+        self.assertNotIn("optional:", draft)
+        self.assertIn("id: forum-compose-error", flow[end:])
+        self.assertIn("native-forum-offline-not-queued", flow[end:])
+
 if __name__ == "__main__":
     unittest.main()

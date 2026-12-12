@@ -22,6 +22,23 @@ class NativeInvoiceEntryVisibility(unittest.TestCase):
         self.assertIn("direction: DOWN", flow.split(key, 1)[1])
         self.assertNotIn("visibilityPercentage: 0", scroll)
 
+    def test_editor_and_review_totals_have_distinct_native_selectors(self):
+        # Both nested sheets can remain mounted. The draft's live total must
+        # never be mistaken for the explicit review's confirmation total.
+        screens = HERE.parent / "src" / "screens"
+        editor = (screens / "InvoiceEditor.tsx").read_text(encoding="utf8")
+        totals = (screens / "accounting-ui.tsx").read_text(encoding="utf8")
+        self.assertIn("totalTestID = 'invoice-total'", totals)
+        self.assertIn("testID={totalTestID}", totals)
+        self.assertEqual(editor.count('totalTestID="invoice-editor-total"'), 1)
+        self.assertIn('totals={totals} /> : null}', editor)
+        review = editor.split('<Sheet key={reviewToken}', 1)[1]
+        self.assertIn('<Totals language={language} totals={invoiceTotals(review.lines,', review)
+        self.assertNotIn('totalTestID="invoice-editor-total"', review)
+        flow = (HERE / "product-accounting.yaml").read_text(encoding="utf8")
+        self.assertIn('id: "invoice-total"\n    text: "USD 30.50"', flow)
+        self.assertIn('id: "invoice-confirm-draft"', flow)
+
     def test_payment_and_posting_acceptance_still_require_real_results(self):
         flow = (HERE / "product-accounting.yaml").read_text(encoding="utf8")
         self.assertIn("file: accounting-finalize.yaml", flow)

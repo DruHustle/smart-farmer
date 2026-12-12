@@ -21,16 +21,23 @@ appId: eu.onesa.smartfarmer
     element:
       id: workspace-language
     direction: UP
-- runFlow:
-    when:
-      notVisible:
-        id: project-open-${PROJECT_ID}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: project-open-${PROJECT_ID}
-          direction: DOWN
+# After returning to the top, require the same enabled selector and actual
+# viewport visibility as the subsequent tap. A visibility-only guard can
+# skip scrolling an accessibility node that XCTest cannot actually tap.
+- scrollUntilVisible:
+    element:
+      id: project-open-${PROJECT_ID}
+      enabled: true
+    direction: DOWN
+    visibilityPercentage: 80
+    centerElement: false
+    timeout: 30000
 - takeScreenshot: ipad-large-font-farm-overview
+- extendedWaitUntil:
+    visible:
+      id: project-open-${PROJECT_ID}
+      enabled: true
+    timeout: 15000
 - tapOn:
     id: project-open-${PROJECT_ID}
     enabled: true
