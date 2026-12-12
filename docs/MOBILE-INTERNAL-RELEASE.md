@@ -1,5 +1,20 @@
 # Internal mobile store pipeline
 
+## Validate without signing
+
+Choose **Run workflow** on **Internal mobile store release** and leave
+`platform` at `validate`. Leave the SHA, build number and Play review blank or
+unchecked. This tests the selected revision, checks its release contract, runs
+the native test suite and exports the iOS and Android JavaScript bundles.
+Validation has no signing or store credentials and publishes nothing.
+
+Run **Native acceptance** with the invoice replay enabled and diagnostics-only disabled
+on current main if a non-mobile change omitted the installed checks. Both
+installed platforms and every other required job must pass on the same SHA
+before signing. A JavaScript export alone cannot qualify a native release.
+
+## Sign and distribute
+
 The repository owns `.github/workflows/mobile-internal-release.yml` and its local
 `scripts/mobile_release/` implementation. Pull requests run credential-free native
 source and release-contract checks. Publication is an explicit `workflow_dispatch`

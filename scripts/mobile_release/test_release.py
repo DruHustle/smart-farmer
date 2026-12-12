@@ -20,6 +20,17 @@ class ReleaseContractTests(unittest.TestCase):
         self.config = {"appId": "eu.onesa.fixture", "framework": "expo", "mobilePath": "mobile", "scheme": "Fixture"}
         self.record = {"appId": "eu.onesa.fixture", "version": "1.2.3", "buildNumber": "17"}
 
+    def test_unsigned_bundle_is_configured_before_gradle_locks_the_dsl(self):
+        script = (release.ROOT / "scripts/mobile_release/build.sh").read_text()
+        hook = script.split("<<'GRADLE'\n", 1)[1].split("\nGRADLE", 1)[0]
+        configure, verify = hook.split("gradle.projectsEvaluated", 1)
+        self.assertIn("if (gradle.parent == null)", configure)
+        self.assertIn("withPlugin('com.android.application')", configure)
+        self.assertIn("getByName('androidComponents').finalizeDsl", configure)
+        self.assertIn("dsl.buildTypes.getByName('release').signingConfig = null", configure)
+        self.assertNotIn("signingConfig", verify)
+        self.assertIn("throw new GradleException", verify)
+
     def test_missing_inputs_report_names_without_values(self):
         with self.assertRaises(ValueError) as caught:
             release.preflight("android", {"ANDROID_PLAY_UPLOAD_STORE_PASSWORD": "synthetic-secret-value"})

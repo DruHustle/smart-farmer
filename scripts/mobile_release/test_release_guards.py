@@ -214,8 +214,8 @@ class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
 
     def test_console_dispatch_keeps_main_gates_and_cannot_select_google_oauth_or_upload(self):
         header, jobs = self.workflow_jobs()
-        self.assertIn("options: [both, android, ios, android-console]", header)
-        self.assertIn("default: both", header)
+        self.assertIn("options: [validate, both, android, ios, android-console]", header)
+        self.assertIn("default: validate", header)
         android = jobs["android"]
         self.assertIn("environment: mobile-internal", android)
         job_condition = self.step_condition(android.split("    steps:\n", 1)[0])
@@ -225,7 +225,7 @@ class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
         full_preflight = next(step for step in steps if step.rstrip().endswith("release.py preflight --platform android"))
         console_preflight = next(step for step in steps if "release.py preflight --platform android --signing-only" in step)
         self.assertNotIn("GOOGLE_", console_preflight)
-        for platform in ("both", "android", "ios", "android-console", "unknown"):
+        for platform in ("validate", "both", "android", "ios", "android-console", "unknown"):
             selected = {"inputs.platform": platform}
             with self.subTest(platform=platform):
                 self.assertEqual(self.condition(job_condition, **selected), platform in {"both", "android", "android-console"})
@@ -236,6 +236,16 @@ class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
                         {"github.repository": "DruHustle/another-app"}):
             with self.subTest(invalid=invalid):
                 self.assertFalse(self.condition(job_condition, **invalid))
+
+    def test_validation_never_enters_either_signing_environment(self):
+        _, jobs = self.workflow_jobs()
+        for name in ("android", "ios"):
+            condition = self.step_condition(jobs[name].split("    steps:\n", 1)[0])
+            self.assertFalse(self.condition(condition, **{"inputs.platform": "validate"}))
+        self.assertNotIn("secrets.", jobs["qualify"])
+        self.assertNotIn("environment:", jobs["qualify"])
+        self.assertIn("for platform in ios android; do", jobs["qualify"])
+        self.assertIn("inputs.platform != 'validate'", jobs["qualify"])
 
     def test_console_preparation_requires_fresh_review_and_exports_only_after_success(self):
         _, jobs = self.workflow_jobs()
