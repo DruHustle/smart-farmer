@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Onesa Farmer",
+    "name": "Smart Farmer",
     "slug": "smart-farmer",
     "version": "0.2.0",
     "scheme": "smartfarmer",
@@ -14,6 +14,7 @@
       "bundleIdentifier": "eu.onesa.smartfarmer",
       "supportsTablet": true,
       "infoPlist": {
+        "CFBundleDisplayName": "Onesa Farmer",
         "CFBundleLocalizations": [
           "sn",
           "nd"
@@ -227,6 +228,7 @@
       ],
       "expo-notifications",
       "./plugins/with-private-storage.js",
+      "./plugins/with-store-display-name.js",
       "expo-video",
       "expo-sharing",
       "expo-document-picker",
