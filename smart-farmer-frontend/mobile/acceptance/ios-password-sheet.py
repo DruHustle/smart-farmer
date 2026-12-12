@@ -53,7 +53,9 @@ RECORD_CHECKPOINTS = {
     "Assertion is false: id: tab-record is visible",
     "Assertion is false: id: tab-record, selected is visible",
 }
-SHEET_BODY = r"^Securely store your password so it’s filled automatically the next time you need it\.$"
+# The selector Maestro 2.12 records for the first tap in dismiss-password-save.yaml.
+# Keep it identical to that flow: a mismatch makes every real driver loss unrecognized.
+DECLINE = {"textRegex": "^Not Now$", "optional": True}
 DEVICE_LOSS = "maestro.DeviceUnreachableException: Device became unreachable during deviceInfo"
 STATIC_LOSS = "maestro.DeviceUnreachableException: Device became unreachable during isScreenStatic"
 
@@ -81,10 +83,7 @@ def lost_after_submit(trace):
             and hidden["condition"] == {"notVisible": control} and hidden["optional"] is False
             and sheet["sourceDescription"] == "dismiss-password-save.yaml"
             and config["config"] == {"appId": "eu.onesa.smartfarmer"}
-            and decline["optional"] is True and decline["selector"] == {
-                "textRegex": "^Not Now$", "optional": True,
-                "below": {"textRegex": SHEET_BODY, "optional": False},
-            })
+            and decline["optional"] is True and decline["selector"] == DECLINE)
 
 
 def submitted_session_response(trace, proxy):

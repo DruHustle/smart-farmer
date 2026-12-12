@@ -15,10 +15,11 @@ appId: eu.onesa.smartfarmer
     id: forum-edit-discussion-.*
 - tapOn:
     id: forum-report-.*
-- tapOn:
-    id: forum-report-reason
-- tapOn:
-    id: forum-report-reason-option-privacy
+- runFlow:
+    file: open-choice.yaml
+    env:
+      CHOICE_ID: forum-report-reason
+      CHOICE_OPTION: privacy
 - tapOn:
     id: forum-report-details
 - inputText: Native synthetic privacy review.

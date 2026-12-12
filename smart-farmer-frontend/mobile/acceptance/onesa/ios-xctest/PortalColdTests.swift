@@ -13,6 +13,10 @@ final class PortalColdTests: XCTestCase {
     private var checkpointClock: TimeInterval?
     private var retainedCancelFrame = false
     private var cancelRevealAttempted = false
+    private var cancelRevealRetried = false
+    private var cancelRevealTitle: CGRect?
+    private var cancelRevealFrame: CGRect?
+    private var cancelRevealAt: Date?
 
     // Only these fixed names leave the runner. Never print a field, URL or assertion payload.
     private func checkpoint(_ value: Checkpoint) {
@@ -27,10 +31,10 @@ final class PortalColdTests: XCTestCase {
         print("FARMER_XCUI_TIMING \(value.rawValue) \(elapsedMilliseconds)")
     }
 
-    private enum ControlPhase: String { case startup, retry, cancel, forum }
+    private enum ControlPhase: String { case startup, retry, cancel, forum, issuer }
     private enum ControlOwner: String { case farmer, safari, authSheet }
     private enum FixtureControl: String {
-        case signIn, configRetry, cancelButton, cancelLink, discussion, forumComposer, forumScroll
+        case signIn, configRetry, cancelButton, cancelLink, discussion, forumComposer, forumScroll, browserReload
     }
     private enum ControlFact: String {
         case absent, present, enabled, disabled, hittable
@@ -65,7 +69,7 @@ final class PortalColdTests: XCTestCase {
         case consentLookup, consentTap, browserReadiness, issuerLookup, cancelLookup, renderedCancelLookup, configRetryTap
         case keyboardDoneOwners, keyboardDoneLookup, keyboardDoneTap, keyboardPresent, keyboardAbsentOwners, keyboardAbsent
         case invitationVisible, unjoinedWorkspace, unjoinedForum, membershipSyncReady, membershipSync
-        case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, forumReady, englishWorkspace
+        case invitationEntry, invitationReadback, joinHittable, joinReady, joinTap, namedFarm, joinPending, forumReady, englishWorkspace
     }
     private enum BoundaryOwner: String { case none, farmer, safari, authSheet, springboard }
     private enum BoundaryEvent: String { case begin, returned, yes = "true", no = "false" }
@@ -137,6 +141,40 @@ final class PortalColdTests: XCTestCase {
         return false
     }
 
+    // A freshly erased, still-migrating simulator can make XCTest fail one
+    // read-only automation call (a compositor frame or an accessibility
+    // snapshot/hit point of Apple's own consent prompt) or the tap on that
+    // operating-system prompt. Only those calls use this guard. Each issue is
+    // reported as a fixed observation, the bounded caller simply observes
+    // again, and nothing here can enter input, submit the issuer form or
+    // replace a server check. Every other issue, including any assertion, is
+    // recorded unchanged and still stops the test.
+    private var absorbingTransientIssue = false
+    private var absorbedTransientIssue = false
+
+    override func record(_ issue: XCTIssue) {
+        if absorbingTransientIssue {
+            absorbedTransientIssue = true
+            return
+        }
+        super.record(issue)
+    }
+
+    @MainActor private func transient<T>(_ failure: RenderObservation, _ body: () -> T) -> T? {
+        let stopOnFailure = continueAfterFailure
+        continueAfterFailure = true
+        absorbedTransientIssue = false
+        absorbingTransientIssue = true
+        let result = body()
+        absorbingTransientIssue = false
+        continueAfterFailure = stopOnFailure
+        guard !absorbedTransientIssue else {
+            renderObserved(failure)
+            return nil
+        }
+        return result
+    }
+
     // iOS embeds the Safari view service in Farmer. Its accessibility tree can
     // remain live while XCTest reports that service in the background.
     @MainActor private var browserOwners: [XCUIApplication] {
@@ -169,17 +207,24 @@ final class PortalColdTests: XCTestCase {
             self.app.state == .runningForeground && (signInReady() || retryReady())
         }, seconds: 60)
         XCTAssertTrue(firstResult, "Farmer resolves public sign-in configuration or offers Retry")
-        if firstResult && !signInReady() && retryReady() {
-            checkpoint(.configRetry)
+        // Retry repeats only Farmer's public, read-only configuration discovery.
+        // A freshly booted hosted simulator can stall the local fixture for more
+        // than one discovery window, so allow at most three Retry taps. Each one
+        // starts a new request with its own bounded wait, and the actual sign-in
+        // control is still required before authorization.
+        var ready = firstResult && signInReady()
+        var configRetries = 0
+        while firstResult && !ready && configRetries < 3 && retryReady() {
+            if configRetries == 0 { checkpoint(.configRetry) } else { renderObserved(.configRetried) }
+            configRetries += 1
             boundary(.configRetryTap, .begin, owner: .farmer)
             retry.tap()
             boundary(.configRetryTap, .returned, owner: .farmer)
+            ready = waitFor({ self.app.state == .runningForeground && signInReady() }, seconds: 60)
         }
-        // A user-triggered retry starts a new discovery request. Give it its
-        // own bounded wait and require the actual sign-in control before authorization.
-        let ready = firstResult && waitFor({
-            self.app.state == .runningForeground && signInReady()
-        }, seconds: 60)
+        if firstResult && !ready && configRetries == 0 {
+            ready = waitFor({ self.app.state == .runningForeground && signInReady() }, seconds: 60)
+        }
         if !ready { _ = controlReady(retry, phase: .retry, owner: .farmer, control: .configRetry) }
         let button = try XCTUnwrap(ready ? start : nil, "Installed release Farmer offers Onesa sign-in")
         XCTAssertEqual(button.label, "Sign in", "English UI survives startup and reauthentication")
@@ -192,21 +237,29 @@ final class PortalColdTests: XCTestCase {
         defer { boundary(.consentLookup, .returned) }
         // Only query the exact system prompt. Enumerating every alert on a stale
         // background SafariViewService can abort XCTest before authorization.
+        // The installed display name is SmartFarmer until a signed build
+        // carries the Onesa Farmer name; accept only these two exact names.
         let prompt = NSPredicate(format: "label MATCHES[c] %@",
-            #"^[“"]Smart\s?Farmer[”"]\s+Wants\s+to\s+Use\s+[“"](localhost|127[.]0[.]0[.]1)[”"]\s+to\s+Sign\s+In$"#)
-        for owner in [springboard, app] {
-            let title = owner.staticTexts.matching(prompt).firstMatch
-            guard title.exists else { continue }
-            let cancel = owner.buttons["Cancel"].firstMatch
-            let accept = owner.buttons["Continue"].firstMatch
-            if cancel.exists && accept.exists && accept.isEnabled && accept.isHittable { return accept }
+            #"^[“"](Smart|Onesa)\s?Farmer[”"]\s+Wants\s+to\s+Use\s+[“"](localhost|127[.]0[.]0[.]1)[”"]\s+to\s+Sign\s+In$"#)
+        // A failed snapshot or hit-point query of this prompt is not consent:
+        // report no control for this poll and let the bounded caller look again.
+        let accept: XCUIElement?? = transient(.consentLookupFailed) {
+            for owner in [springboard, app] {
+                let title = owner.staticTexts.matching(prompt).firstMatch
+                guard title.exists else { continue }
+                let cancel = owner.buttons["Cancel"].firstMatch
+                let accept = owner.buttons["Continue"].firstMatch
+                if cancel.exists && accept.exists && accept.isEnabled && accept.isHittable { return accept }
+            }
+            return nil
         }
-        return nil
+        return accept ?? nil
     }
 
     @MainActor private func captureConsentFailure() {
         guard let directory = ProcessInfo.processInfo.environment["FARMER_XCUI_EVIDENCE_DIR"] else { return }
-        guard let data = XCUIScreen.main.screenshot().image.pngData() else { return }
+        guard let data = transient(.frameCaptureFailed, { XCUIScreen.main.screenshot().image.pngData() }) ?? nil
+        else { return }
         let destination = URL(fileURLWithPath: directory).appendingPathComponent("ios-consent-unresolved.png")
         try? data.write(to: destination, options: .atomic)
     }
@@ -214,23 +267,32 @@ final class PortalColdTests: XCTestCase {
     @MainActor private func awaitBrowser(captureFailure: Bool = true, purpose: RenderPurpose = .controls,
                                          _ ready: @escaping () -> Bool) -> Bool {
         var lastConsentTap: Date?
-        var retriedConsent = false
+        var deliveredConsentTaps = 0
+        var failedConsentTaps = 0
+        // Apple's consent prompt is acknowledged at most twice, at least five
+        // seconds apart. A tap that XCTest itself failed to deliver does not
+        // count as an acknowledgement; it may be retried a bounded few times.
+        let acknowledgeConsent: (BrowserAction) -> Void = { consent in
+            self.renderObserved(.systemConsent)
+            if let previous = lastConsentTap, Date().timeIntervalSince(previous) < 5 { return }
+            guard deliveredConsentTaps < 2, failedConsentTaps < 3 else { return }
+            lastConsentTap = Date()
+            self.boundary(.consentTap, .begin)
+            if self.transient(.consentTapFailed, { consent.tap() }) == nil {
+                failedConsentTaps += 1
+            } else {
+                deliveredConsentTaps += 1
+            }
+            self.boundary(.consentTap, .returned)
+            self.renderObserved(.consentTapped)
+        }
         boundary(.browserReadiness, .begin)
         let visible = waitFor({
             // A SpringBoard consent alert can abort a full-screen XCTest
             // snapshot on a cold simulator. Prefer its exact verified native
             // accessibility controls before asking the compositor for pixels.
             if let accept = self.browserConsent() {
-                self.renderObserved(.systemConsent)
-                if let previous = lastConsentTap, retriedConsent || Date().timeIntervalSince(previous) < 5 {
-                    return false
-                }
-                retriedConsent = lastConsentTap != nil
-                lastConsentTap = Date()
-                self.boundary(.consentTap, .begin)
-                accept.tap()
-                self.boundary(.consentTap, .returned)
-                self.renderObserved(.consentTapped)
+                acknowledgeConsent(.element(accept))
                 return false
             }
             // When SpringBoard cannot publish the control, use the observed
@@ -253,16 +315,7 @@ final class PortalColdTests: XCTestCase {
                 consent = .element(button)
             }
             if let consent {
-                self.renderObserved(.systemConsent)
-                if let previous = lastConsentTap, retriedConsent || Date().timeIntervalSince(previous) < 5 {
-                    return false
-                }
-                retriedConsent = lastConsentTap != nil
-                lastConsentTap = Date()
-                self.boundary(.consentTap, .begin)
-                consent.tap()
-                self.boundary(.consentTap, .returned)
-                self.renderObserved(.consentTapped)
+                acknowledgeConsent(consent)
                 return false
             }
             // Fall back to a visible live browser surface if OCR is unavailable.
@@ -276,7 +329,73 @@ final class PortalColdTests: XCTestCase {
             if captureFailure { captureConsentFailure() }
             return false
         }
-        return observe(.issuerLookup) { waitFor(ready) || ready() }
+        // Host OCR shares a freshly booted runner with the simulator and both
+        // fixture APIs; one frame can take tens of seconds. This window only
+        // waits for the real issuer before any input, so allow two minutes.
+        return observe(.issuerLookup) {
+            let reloadsBefore = self.issuerReloads
+            let lookup: () -> Bool = {
+                if ready() { return true }
+                if !self.reloadFailedBrowserLoad() { self.reloadUnavailableIssuer() }
+                return false
+            }
+            // A reload starts the page load again. Give that load up to one
+            // more minute, inside the role's XCTest time allowance.
+            return waitFor(lookup, seconds: 120)
+                || (self.issuerReloads > reloadsBefore && waitFor(lookup, seconds: 60))
+                || ready()
+        }
+    }
+
+    private var issuerReloads = 0
+    private var lastIssuerCheck: Date?
+    private var lastBrowserLoadCheck: Date?
+
+    // Safari draws its own page when the sheet's request for the issuer gets
+    // no answer. In run 48924875842 the authorization page showed "Safari
+    // couldn't open the page because the server stopped responding." The
+    // fixture saw three TLS resets on Portal's port and no authorization
+    // request, so that request never reached Portal. Safari's own Reload
+    // repeats that page load; nothing is typed or submitted. It shares the
+    // issuer reload limits: twice, at least ten seconds apart. Returns true
+    // when Safari's error page was seen.
+    @MainActor private func reloadFailedBrowserLoad() -> Bool {
+        guard currentCheckpoint == .consent, issuerReloads < 2 else { return false }
+        if let previous = lastBrowserLoadCheck, Date().timeIntervalSince(previous) < 10 { return false }
+        lastBrowserLoadCheck = Date()
+        let failure = NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Safari ", "open the page")
+        let reloadControl = NSPredicate(format: "identifier == %@ OR label == %@", "ReloadButton", "Reload")
+        for owner in browserOwners {
+            guard owner.staticTexts.matching(failure).firstMatch.exists else { continue }
+            renderObserved(.browserLoadFailed)
+            let controlOwner: ControlOwner = owner === authSheet ? .authSheet : owner === safari ? .safari : .farmer
+            let reload = owner.buttons.matching(reloadControl).firstMatch
+            guard controlReady(reload, phase: .issuer, owner: controlOwner, control: .browserReload) else { return true }
+            issuerReloads += 1
+            if transient(.issuerReloadFailed, { reload.tap() }) != nil { renderObserved(.issuerReloaded) }
+            return true
+        }
+        return false
+    }
+
+    // Portal shows this page when its public account configuration could not
+    // be loaded. Its Try again button only repeats those read-only requests
+    // for the same pending authorization and never submits credentials.
+    // Reload at most twice, at most every ten seconds, from the verified page.
+    @MainActor private func reloadUnavailableIssuer() {
+        guard currentCheckpoint == .consent, issuerReloads < 2 else { return }
+        if let previous = lastIssuerCheck, Date().timeIntervalSince(previous) < 10 { return }
+        lastIssuerCheck = Date()
+        guard let screen = renderedScreen(), let titleBottom = screen.titleBottom,
+              let heading = screen.unique("Onesa Account is"),
+              let reason = screen.unique("temporarily unavailable"),
+              let retry = screen.unique("Try again"),
+              heading.maxY < titleBottom, reason.maxY < heading.minY, retry.maxY < reason.minY,
+              screen.unique("Email address") == nil, screen.unique("Password") == nil,
+              let point = screen.point(at: CGPoint(x: retry.midX, y: retry.midY)) else { return }
+        renderObserved(.issuerUnavailable)
+        issuerReloads += 1
+        if transient(.issuerReloadFailed, { point.tap() }) != nil { renderObserved(.issuerReloaded) }
     }
 
     @MainActor private func field(_ label: String, in web: XCUIElement) -> XCUIElement {
@@ -347,15 +466,30 @@ final class PortalColdTests: XCTestCase {
         // A bulk XCTest key stream dropped characters in the live WebKit email
         // field. Dispatch each key separately so the remote keyboard completes
         // one event before the next. Never submit or retry a mismatched value.
-        for character in value { keyboardTarget.typeText(String(character)) }
+        // A failed XCTest snapshot can reject one key event. Type only that key
+        // again, at most twice per field. The exact readback below still decides
+        // before any submit, so a duplicated or missing key is never submitted.
+        var keyRetries = 0
+        for character in value {
+            var typed = transient(.keyTypingFailed) { keyboardTarget.typeText(String(character)) } != nil
+            while !typed && keyRetries < 2 {
+                keyRetries += 1
+                typed = transient(.keyTypingFailed) { keyboardTarget.typeText(String(character)) } != nil
+            }
+            _ = try XCTUnwrap(typed ? true : nil, "Browser key event was delivered")
+        }
         var lastFactorReadback: String?
         let received = waitFor({
-            let current = self.field(label, in: web)
-            let snapshot = current.value as? String
+            // A failed read-only snapshot is not a value; poll again.
+            guard let (elementType, snapshot) = self.transient(.fieldReadbackFailed, {
+                () -> (XCUIElement.ElementType, String?) in
+                let current = self.field(label, in: web)
+                return (current.elementType, current.value as? String)
+            }) else { return false }
             if label == "Authenticator or recovery code" { lastFactorReadback = snapshot }
             guard let actual = snapshot else { return false }
             if label == "Password" {
-                return current.elementType == .secureTextField && actual.count == value.count &&
+                return elementType == .secureTextField && actual.count == value.count &&
                     actual.allSatisfy { $0 == "•" || $0 == "●" }
             }
             return actual == value
@@ -499,7 +633,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -542,8 +676,8 @@ final class PortalColdTests: XCTestCase {
         // Capture through the XCTest session that owns the foreground browser.
         // The host recognizes this exact image and never starts a second display reader.
         renderObserved(.frameRequested)
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        guard !png.isEmpty else { renderObserved(.screenshotUnavailable); return nil }
+        guard let png = transient(.frameCaptureFailed, { XCUIScreen.main.screenshot().pngRepresentation }),
+              !png.isEmpty else { renderObserved(.screenshotUnavailable); return nil }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                      attributes: [.posixPermissions: 0o700])
@@ -562,7 +696,7 @@ final class PortalColdTests: XCTestCase {
                   response.id == request, response.purpose == purpose else { return false }
             screen = response.screen
             return true
-        }, seconds: 45)
+        }, seconds: 75)
         guard received else { renderObserved(.responseTimedOut); return nil }
         guard let screen else { renderObserved(.recognitionUnavailable); return nil }
         // Cancellation does not receive credentials. Retain one verified
@@ -587,15 +721,22 @@ final class PortalColdTests: XCTestCase {
         }
         let browserCandidates = [app, authSheet, safari]
         let candidates = hasSystemPrompt ? [springboard] + browserCandidates : browserCandidates
-        let owners = candidates.filter { $0.state == .runningForeground }
-        guard !owners.isEmpty else { renderObserved(.noForegroundOwner); return nil }
         let pixels = CGSize(width: screen.width, height: screen.height)
-        guard let display = owners.lazy.map({ $0.frame }).first(where: { frame in
-            guard frame.origin == .zero, !frame.isEmpty, !frame.isInfinite else { return false }
-            let scale = (pixels.width / frame.width).rounded()
-            return scale >= 1 && abs(pixels.width - scale * frame.width) <= 1 &&
-                abs(pixels.height - scale * frame.height) <= 1
-        }) else { renderObserved(.displayMismatch); return nil }
+        // A failed owner state or frame snapshot leaves this frame unmatched.
+        let located: (owners: [XCUIApplication], display: CGRect?)? = transient(.ownerSnapshotFailed) {
+            let owners = candidates.filter { $0.state == .runningForeground }
+            let display = owners.lazy.map({ $0.frame }).first(where: { frame in
+                guard frame.origin == .zero, !frame.isEmpty, !frame.isInfinite else { return false }
+                let scale = (pixels.width / frame.width).rounded()
+                return scale >= 1 && abs(pixels.width - scale * frame.width) <= 1 &&
+                    abs(pixels.height - scale * frame.height) <= 1
+            })
+            return (owners, display)
+        }
+        guard let located else { return nil }
+        let owners = located.owners
+        guard !owners.isEmpty else { renderObserved(.noForegroundOwner); return nil }
+        guard let display = located.display else { renderObserved(.displayMismatch); return nil }
         let rows = screen.rows.compactMap { row -> (String, CGRect)? in
             let box = row.box
             guard box.count == 4, box.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }),
@@ -805,22 +946,47 @@ final class PortalColdTests: XCTestCase {
     // genuine Cancel sign-in button at the bottom of the scrollable page.
     // One verified gesture may expose it, but never submits credentials,
     // fabricates a callback, or relaxes the denied-session assertions.
+    // Run 48962011995 published the obscured control for two minutes with no
+    // movement: the fixed start point at 73% of the display lay on the
+    // Password field of the current form, and nothing recorded whether the
+    // drag ran. Press the static page heading instead, record the drag, and
+    // repeat it once only while the obscured control has not moved at all.
     @MainActor private func revealObscuredCancel(_ element: XCUIElement, owner: XCUIApplication) {
         guard currentCheckpoint == .consent,
               ProcessInfo.processInfo.environment["FARMER_ROLE"] == "cancel",
-              !cancelRevealAttempted, element.exists, element.isEnabled,
+              element.exists, element.isEnabled,
               !element.isHittable else { return }
         let display = app.state == .runningForeground ? app : owner
         guard display.state == .runningForeground else { return }
         let frame = element.frame, bounds = display.frame
         guard !frame.isEmpty, !frame.isInfinite, bounds.contains(frame),
               frame.minY > bounds.minY + bounds.height * 0.75 else { return }
+        let firstReveal = !cancelRevealAttempted
+        let settled = cancelRevealAt.map { Date().timeIntervalSince($0) >= 5 } ?? false
+        guard firstReveal || (!cancelRevealRetried && settled && cancelRevealFrame == frame) else { return }
         let title = owner.descendants(matching: .any)["Sign in to Onesa"].firstMatch
         let remember = owner.descendants(matching: .any)["Remember this browser"].firstMatch
-        guard title.exists, remember.exists, owner.webViews.firstMatch.exists else { return }
-        cancelRevealAttempted = true
-        let start = display.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.73))
-        let finish = display.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.39))
+        let page = owner.webViews.firstMatch
+        guard title.exists, remember.exists, page.exists else { return }
+        // The heading is static text, never a field, button or link. Drag it
+        // to just under the browser's own title bar, by at least 8% of the
+        // display, so the page moves further than the toolbar is tall.
+        let heading = title.frame, web = page.frame
+        guard !heading.isEmpty, !heading.isInfinite, bounds.contains(heading),
+              !web.isEmpty, !web.isInfinite, web.minY >= bounds.minY,
+              heading.midY - web.minY >= bounds.height * 0.08 else { return }
+        cancelRevealAt = Date()
+        if firstReveal {
+            cancelRevealAttempted = true
+            cancelRevealFrame = frame
+            renderObserved(.cancelRevealed)
+        } else {
+            cancelRevealRetried = true
+            renderObserved(.cancelRevealRetried)
+        }
+        let corner = display.coordinate(withNormalizedOffset: .zero)
+        let start = corner.withOffset(CGVector(dx: heading.midX - bounds.minX, dy: heading.midY - bounds.minY))
+        let finish = corner.withOffset(CGVector(dx: heading.midX - bounds.minX, dy: web.minY + 24 - bounds.minY))
         start.press(forDuration: 0.15, thenDragTo: finish)
     }
 
@@ -876,6 +1042,26 @@ final class PortalColdTests: XCTestCase {
                                        landmarks: ["Sign in to Onesa", "Remember this browser"]) {
             return action
         }
+        // WebKit can ignore that drag on a busy simulator. Repeat it once only
+        // when a fresh frame shows the same unscrolled pre-input form, with the
+        // title exactly where it was and still no Cancel; it never cancels.
+        if cancelRevealAttempted, !cancelRevealRetried, let origin = cancelRevealTitle,
+           currentCheckpoint == .consent, ProcessInfo.processInfo.environment["FARMER_ROLE"] == "cancel",
+           screen.hasLoopbackChrome, screen.coldFormReady, !screen.words.contains("Cancel sign-in"),
+           let title = screen.unique("Sign in to Onesa"), abs(title.minY - origin.minY) < 0.004,
+           abs(title.minX - origin.minX) < 0.004,
+           let password = screen.unique("Password"), let remember = screen.unique("Remember this browser"),
+           password.minY > remember.maxY {
+            let startY = (password.minY + remember.maxY) / 2
+            let finishY = min(startY + 0.34, title.minY - 0.04)
+            guard finishY - startY >= 0.2,
+                  let start = screen.point(at: CGPoint(x: 0.52, y: startY)),
+                  let finish = screen.point(at: CGPoint(x: 0.52, y: finishY)) else { return nil }
+            cancelRevealRetried = true
+            renderObserved(.cancelRevealRetried)
+            start.press(forDuration: 0.15, thenDragTo: finish)
+            return nil
+        }
         // The retained public cold form puts Remember near the lower edge and
         // Cancel below the viewport. WebKit can render that exact form without
         // exposing any Cancel AX node, so the AX-only reveal cannot run. Scroll
@@ -899,6 +1085,7 @@ final class PortalColdTests: XCTestCase {
               let start = screen.point(at: CGPoint(x: 0.52, y: startY)),
               let finish = screen.point(at: CGPoint(x: 0.52, y: finishY)) else { return nil }
         cancelRevealAttempted = true
+        cancelRevealTitle = title
         start.press(forDuration: 0.15, thenDragTo: finish)
         return nil
     }
@@ -980,14 +1167,23 @@ final class PortalColdTests: XCTestCase {
         try returnToFarmer(issuerOwner: surface as? XCUIApplication)
         checkpoint(.nativeInvitation)
         let invitation = app.descendants(matching: .any)["first-farm-invitation"].firstMatch
+        let workspace = app.descendants(matching: .any)["workspace-language"].firstMatch
         let invitationVisible = {
             self.observe(.invitationVisible, owner: .farmer) { self.app.state == .runningForeground && invitation.exists }
         }
+        // After the return-link tap the auth sheet hands the callback to the app,
+        // which then exchanges the code once in a request its client bounds at
+        // 20 s (src/api.ts). The handoff itself has no app bound: a hosted Mac
+        // finished the exchange 36 s after the tap (run 48796433651), after a
+        // 25 s wait had already failed the journey. Wait up to 75 s for the
+        // signed-in result. This only observes; nothing is replayed.
+        _ = waitFor({
+            invitationVisible() || self.observe(.unjoinedWorkspace, owner: .farmer) { workspace.exists }
+        }, seconds: 75)
         if !waitFor(invitationVisible, seconds: 25) {
             // Only retry membership discovery in the signed-in, unjoined workspace.
             // Never replay sign-in, token exchange, or farm invitation acceptance.
             XCTAssertEqual(app.state, .runningForeground, "Callback did not return to Farmer")
-            let workspace = app.descendants(matching: .any)["workspace-language"].firstMatch
             XCTAssertTrue(observe(.unjoinedWorkspace, owner: .farmer) { workspace.exists }, "The signed-in workspace did not open")
             XCTAssertFalse(observe(.unjoinedForum, owner: .farmer) { app.descendants(matching: .any)["tab-forum"].firstMatch.exists },
                            "The fixture already belongs to a farm")
@@ -1025,9 +1221,16 @@ final class PortalColdTests: XCTestCase {
             boundary(.keyboardDoneTap, .begin, owner: .farmer)
             control.tap()
             boundary(.keyboardDoneTap, .returned, owner: .farmer)
-            XCTAssertTrue(waitFor({
+            let keyboardAbsent = {
                 self.observe(.keyboardAbsent, owner: .farmer) { !self.app.keyboards.firstMatch.exists }
-            }, seconds: 10),
+            }
+            // Dismissing the keyboard changes no input. If the system cancelled
+            // that touch, press Farmer's same visible Done control once more.
+            if !waitFor(keyboardAbsent, seconds: 10), dismiss.exists, dismiss.isHittable {
+                renderObserved(.keyboardDismissRetried)
+                dismiss.tap()
+            }
+            XCTAssertTrue(waitFor(keyboardAbsent, seconds: 10),
                           "Native invitation keyboard dismissed before joining")
         }
         // Secure fields normally expose bullets. This verifies masked length,
@@ -1056,7 +1259,12 @@ final class PortalColdTests: XCTestCase {
         // farm and actionable Forum control; do not replay invitation or grant.
         // Keep individual assertions so an absent farm is distinguishable from
         // a still-mounting tab on the slowest clean macOS simulator.
-        XCTAssertTrue(waitFor({ self.observe(.namedFarm, owner: .farmer) { farm.exists } }, seconds: 90), "Joined farm becomes visible")
+        // On a stalled hosted simulator the accepted join can take minutes to
+        // reach the app. Wait longer, read-only; if the farm never appears,
+        // record only whether the Join control is still shown.
+        let farmVisible = waitFor({ self.observe(.namedFarm, owner: .farmer) { farm.exists } }, seconds: 180)
+        if !farmVisible { _ = observe(.joinPending, owner: .farmer) { join.exists } }
+        XCTAssertTrue(farmVisible, "Joined farm becomes visible")
         XCTAssertTrue(waitFor({ self.observe(.forumReady, owner: .farmer) { forum.exists && forum.isHittable } }, seconds: 45), "Forum becomes actionable")
         boundary(.englishWorkspace, .begin, owner: .farmer)
         assertEnglishWorkspace()

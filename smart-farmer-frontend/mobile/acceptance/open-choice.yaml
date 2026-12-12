@@ -1,0 +1,27 @@
+appId: eu.onesa.smartfarmer
+---
+# Opening a Choice sheet only shows local options and changes no data. Right
+# after a native XCTest handoff iOS can cancel that touch (a system gesture
+# state change), leaving the sheet closed. On a busy runner an opened sheet can
+# also take more than 5 s to show its options. Wait for the requested option,
+# and open the same control once more only when the sheet is closed: its close
+# button is absent and the control itself is on screen again.
+- tapOn:
+    id: ${CHOICE_ID}
+- extendedWaitUntil:
+    visible:
+      id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: ${CHOICE_ID}
+      notVisible:
+        id: sheet-close
+    commands:
+      - tapOn:
+          id: ${CHOICE_ID}
+          enabled: true
+- tapOn:
+    id: ${CHOICE_ID}-option-${CHOICE_OPTION}

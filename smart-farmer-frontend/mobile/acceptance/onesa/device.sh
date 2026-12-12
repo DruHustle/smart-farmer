@@ -58,13 +58,13 @@ esac
 # Each role starts with a freshly cleared browser and Farmer data. Keep every
 # resulting credential, cookie and raw Maestro diagnostic on the runner only.
 read_fixture() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1]))[process.argv[2]])' "$fixture" "$1"; }
-ios_services_ready() {
+ios_probe_services() {
   local endpoint family
   local families
   # A clean boot or runner handoff can temporarily starve either local API.
   # Check each database-backed readiness route as well as the public config.
   # That establishes real SQL readiness after simulator boot before the
-  # first issuer request writes to the database.
+  # first issuer request writes to the database. Arguments are curl options.
   local portal="${PORTAL_TEST_ORIGIN:-https://localhost:46501}"
   local farmer="${FARMER_TEST_ORIGIN:-https://127.0.0.1:46502}"
   for endpoint in "$portal/api/v1/ready" "$portal/api/v1/account/config" \
@@ -73,10 +73,28 @@ ios_services_ready() {
     if [[ "$endpoint" == https://localhost:* ]]; then families+=(--ipv6); fi
     for family in "${families[@]}"; do
       curl "$family" --cacert "$RUNNER_TEMP/onesa-device/ca.crt" --noproxy '*' \
-        --fail --silent --show-error --max-time 5 --retry 8 --retry-all-errors --retry-max-time 60 \
-        "$endpoint" --output /dev/null || return 1
+        --fail --silent --max-time 5 "$@" "$endpoint" --output /dev/null || return 1
     done
   done
+}
+ios_services_ready() {
+  ios_probe_services --show-error --retry 8 --retry-all-errors --retry-max-time 60
+}
+# Hosted Macs can stall the local fixture for over a minute after a fresh
+# simulator boot, even once one probe has passed. Before launching a role, wait
+# up to two minutes for two consecutive passes where every read-only probe
+# answers within 5 seconds without a retry. Only the readiness check fails a role.
+ios_services_settled() {
+  local round clean=0
+  for round in $(seq 1 24); do
+    if ios_probe_services 2>/dev/null; then clean=$((clean + 1)); else clean=0; fi
+    if (( clean >= 2 )); then
+      printf 'ONESA_DEVICE_SETTLED round %s\n' "$round"
+      return 0
+    fi
+    sleep 5
+  done
+  printf 'ONESA_DEVICE_SETTLED unsettled\n'
 }
 ios_maestro() {
   local seconds=$1
@@ -170,6 +188,7 @@ for role in cancel member admin; do
         status=1
         break
       fi
+      ios_services_settled | tee -a "$evidence/ios-results.txt"
       printf 'START %s %s %s\n' "$role" "$state" "$(date -u +%FT%TZ)" | tee -a "$evidence/ios-results.txt"
       portal_log_start=$(wc -l < "$RUNNER_TEMP/onesa-device/fixture.log")
     fi
@@ -208,10 +227,13 @@ for role in cancel member admin; do
     if [[ "$platform" == ios ]]; then
       # Raw logs, data, credentials and callbacks stay private to the runner.
       awk -v from="$portal_log_start" 'NR>from && NF==4 && $1=="ONESA_DEVICE_HTTP" && $2~/^(config|authorize|callback-page|session)$/ && $3~/^[1-5][0-9][0-9]$/ && $4~/^[0-9]+$/ && length($4)==13 { print }' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
-      # Fixed phase/status/duration and TLS categories only. No path, query,
+      # Fixed phase/status/duration, TLS categories with handshake duration and
+      # time only. No path, query,
       # record, response body, socket address or arbitrary error leaves the runner.
-      awk -v from="$portal_log_start" 'NR>from && count<128 && ((NF==5 && $1=="ONESA_DEVICE_NETWORK" && $2~/^(config|forum-feed)$/ && $3~/^(start|finish|close)$/ && $4~/^(0|[1-5][0-9][0-9])$/ && $5~/^(0|[1-9][0-9]*)$/ && length($5)<=7 && $5<=3600000) || (NF==3 && $1=="ONESA_DEVICE_TLS" && $2~/^(farmer|portal)$/ && $3~/^(certificate|reset|timeout|handshake)$/)) { print; count++ }' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      awk -v from="$portal_log_start" 'NR>from && count<128 && ((NF==5 && $1=="ONESA_DEVICE_NETWORK" && $2~/^(config|forum-feed|session|token|identity-session)$/ && $3~/^(start|finish|close)$/ && $4~/^(0|[1-5][0-9][0-9])$/ && $5~/^(0|[1-9][0-9]*)$/ && length($5)<=7 && $5<=3600000) || (NF==5 && $1=="ONESA_DEVICE_TLS" && $2~/^(farmer|portal)$/ && $3~/^(certificate|reset|timeout|handshake)$/ && $4~/^(0|[1-9][0-9]*)$/ && length($4)<=7 && $4<=3600000 && $5~/^[0-9]+$/ && length($5)==13)) { print; count++ }' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      awk -v from="$portal_log_start" 'NR>from && count<32 && /^ONESA_DEVICE_ACCOUNT (config|interaction) ([45][0-9][0-9]|upstream-error)$/ {print; count++}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
       awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_AUTHORIZE_ERROR (connection-reset|connection-refused|connection-timeout|database-capacity|database-statement-cancelled|database-shutdown|database-connect-timeout|database-connection-terminated|unexpected)$/ {print}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
+      awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_ACCOUNT_ERROR (connection-reset|connection-refused|connection-timeout|database-capacity|database-statement-cancelled|database-shutdown|database-connect-timeout|database-connection-terminated|unexpected)$/ {print}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
       awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_PORTAL (login|continue|cancel) [1-5][0-9][0-9]$/ {print; seen=1} END {if (!seen) print "No Portal interaction submission response observed for this attempt."}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/$platform-results.txt"
       if [[ "$state" == cold ]]; then
         awk -v from="$portal_log_start" 'NR>from && /^ONESA_DEVICE_JOIN (request|input (member|admin) (true|false)|input-unavailable|response [1-5][0-9][0-9])$/ {if ($2=="request") seen=1; if (count++<64) print; else if (count==65) print "ONESA_DEVICE_JOIN receipt-limit-reached"} END {print "ONESA_DEVICE_JOIN request-observed " (seen ? "true" : "false")}' "$RUNNER_TEMP/onesa-device/fixture.log" | tee -a "$evidence/ios-results.txt"

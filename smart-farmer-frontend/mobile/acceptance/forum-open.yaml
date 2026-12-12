@@ -30,10 +30,17 @@ appId: eu.onesa.smartfarmer
       id: workspace-language
     direction: UP
     timeout: 30000
+# forum-new stays disabled while the feed loads. Scrolling for an enabled
+# button swiped it off screen on a slow iPad (run 48796402863). Bring the
+# button into view first, then wait for it to enable without scrolling.
 - scrollUntilVisible:
     element:
       id: forum-new
-      enabled: true
     centerElement: true
     direction: DOWN
     timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: forum-new
+      enabled: true
+    timeout: 60000

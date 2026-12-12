@@ -21,19 +21,30 @@ class FailureEvidence(unittest.TestCase):
         valid = ["ONESA_DEVICE_NETWORK config start 0 0",
                  "ONESA_DEVICE_NETWORK forum-feed finish 200 20000",
                  "ONESA_DEVICE_NETWORK config close 0 3600000",
-                 "ONESA_DEVICE_TLS farmer certificate"]
+                 "ONESA_DEVICE_NETWORK session finish 503 48210",
+                 "ONESA_DEVICE_NETWORK token close 0 5000",
+                 "ONESA_DEVICE_NETWORK identity-session finish 200 312",
+                 "ONESA_DEVICE_TLS farmer certificate 4 1797047704523",
+                 "ONESA_DEVICE_TLS portal reset 60012 1797047765000"]
         invalid = [valid[0] + " " + secret, "prefix " + valid[1],
                    "ONESA_DEVICE_NETWORK " + secret + " finish 200 1",
+                   "ONESA_DEVICE_NETWORK sessions finish 200 1",
+                   "ONESA_DEVICE_NETWORK token-" + secret + " finish 200 1",
                    "ONESA_DEVICE_NETWORK config finish 200 3600001",
                    "ONESA_DEVICE_NETWORK config finish 200 -1",
                    "ONESA_DEVICE_NETWORK config finish 200 01",
                    "ONESA_DEVICE_TLS farmer " + secret,
-                   "ONESA_DEVICE_TLS " + secret + " reset"]
+                   "ONESA_DEVICE_TLS " + secret + " reset",
+                   "ONESA_DEVICE_TLS portal reset",
+                   "ONESA_DEVICE_TLS portal reset 3600001 1797047765000",
+                   "ONESA_DEVICE_TLS portal reset 012 1797047765000",
+                   "ONESA_DEVICE_TLS portal reset 12 179704776500",
+                   "ONESA_DEVICE_TLS portal reset 12 " + secret]
         result = subprocess.run(["awk", "-v", "from=1", program],
             input="\n".join([valid[0]] + invalid + valid + [valid[0]] * 200) + "\n",
             text=True, capture_output=True, check=True)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[:4], valid)
+        self.assertEqual(lines[:len(valid)], valid)
         self.assertEqual(len(lines), 128)
         self.assertNotIn(secret, result.stdout)
 
@@ -42,7 +53,9 @@ class FailureEvidence(unittest.TestCase):
                  "FARMER_XCUI_CONTROL retry farmer configRetry present",
                  "FARMER_XCUI_CONTROL forum farmer discussion not-hittable",
                  "FARMER_XCUI_CONTROL forum farmer forumComposer disabled",
-                 "FARMER_XCUI_CONTROL forum farmer forumScroll present"]
+                 "FARMER_XCUI_CONTROL forum farmer forumScroll present",
+                 "FARMER_XCUI_CONTROL issuer authSheet browserReload present",
+                 "FARMER_XCUI_CONTROL issuer authSheet browserReload hittable"]
         secret = "private-farm-title-or-token"
         log = "\n".join(lines + [lines[0] + " " + secret,
             "FARMER_XCUI_CONTROL forum farmer " + secret + " present",
@@ -249,6 +262,32 @@ class FailureEvidence(unittest.TestCase):
         with patch.object(evidence.subprocess, "run") as run:
             self.assertEqual(evidence.capture("ignored", Path("/tmp"), "member", "rememberedSession"), "not-requested")
             run.assert_not_called()
+
+    def test_recovered_transient_automation_names_are_retained_without_messages(self):
+        secret = "synthetic-private-element-description"
+        names = ["frameCaptureFailed", "consentLookupFailed", "consentTapFailed", "ownerSnapshotFailed",
+                 "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "browserLoadFailed", "cancelRevealed", "cancelRevealRetried",
+                 "keyboardDismissRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
+        log = "\n".join([f"FARMER_RENDER {name}" for name in names] +
+                        [f"FARMER_RENDER consentTapFailed {secret}", f"FARMER_RENDER {secret}",
+                         f"Failed to take screenshot of {secret}"])
+        receipt = evidence.classify(log, "member", "consent")
+        self.assertEqual(receipt["renderObservations"], sorted(names))
+        self.assertEqual(receipt["signals"], ["snapshot-failure"])
+        self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_a_pending_join_after_the_farm_wait_is_a_fixed_boundary_fact(self):
+        secret = "synthetic-private-farm-name"
+        receipt = evidence.classify("\n".join([
+            "FARMER_XCUI_BOUNDARY farmWorkspace namedFarm farmer false",
+            "FARMER_XCUI_BOUNDARY farmWorkspace joinPending farmer begin",
+            "FARMER_XCUI_BOUNDARY farmWorkspace joinPending farmer true",
+            f"FARMER_XCUI_BOUNDARY farmWorkspace joinPending {secret} true",
+        ]), "admin", "farmWorkspace")
+        self.assertEqual(receipt["boundaries"][-2:], [
+            dict(checkpoint="farmWorkspace", operation="joinPending", owner="farmer", event="begin"),
+            dict(checkpoint="farmWorkspace", operation="joinPending", owner="farmer", event="true")])
+        self.assertNotIn(secret, json.dumps(receipt))
 
     def test_pre_input_hit_query_facts_identify_the_exact_control_without_private_text(self):
         secret = "synthetic-private-element-value"

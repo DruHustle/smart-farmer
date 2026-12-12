@@ -85,6 +85,32 @@ test('retained issuer diagnostics admit fixed categories only from the current p
   assert.equal(output.includes(secret), false);
 });
 
+test('retained Portal account-load diagnostics admit only fixed stages, statuses and categories', () => {
+  const source = readFileSync('acceptance/onesa/device.sh', 'utf8');
+  const statusFilter = source.match(/awk -v from="\$portal_log_start" '([^']*ONESA_DEVICE_ACCOUNT \(config[^']*)'/)?.[1];
+  const errorFilter = source.match(/awk -v from="\$portal_log_start" '([^']*ONESA_DEVICE_ACCOUNT_ERROR[^']*)'/)?.[1];
+  assert.ok(statusFilter, 'the device runner must retain its anchored account status filter');
+  assert.ok(errorFilter, 'the device runner must retain its anchored account error filter');
+  const secret = 'private-interaction-credential-or-database-detail';
+  const run = (filter: string, lines: string[]) => execFileSync('awk', ['-v', 'from=1', filter], {
+    input: ['ONESA_DEVICE_ACCOUNT config 503', ...lines].join('\n') + '\n', encoding: 'utf8',
+  });
+  const status = run(statusFilter, [
+    'ONESA_DEVICE_ACCOUNT config 503', 'ONESA_DEVICE_ACCOUNT interaction 404',
+    'ONESA_DEVICE_ACCOUNT interaction upstream-error', 'ONESA_DEVICE_ACCOUNT config 200',
+    'ONESA_DEVICE_ACCOUNT config 503 ' + secret, 'ONESA_DEVICE_ACCOUNT ' + secret + ' 503',
+    secret + ' ONESA_DEVICE_ACCOUNT config 503',
+  ]);
+  assert.equal(status, 'ONESA_DEVICE_ACCOUNT config 503\nONESA_DEVICE_ACCOUNT interaction 404\nONESA_DEVICE_ACCOUNT interaction upstream-error\n');
+  const errors = run(errorFilter, [
+    'ONESA_DEVICE_ACCOUNT_ERROR database-capacity', 'ONESA_DEVICE_ACCOUNT_ERROR unexpected',
+    'ONESA_DEVICE_ACCOUNT_ERROR database-capacity ' + secret, 'ONESA_DEVICE_ACCOUNT_ERROR ' + secret,
+    'ONESA_DEVICE_AUTHORIZE_ERROR connection-reset',
+  ]);
+  assert.equal(errors, 'ONESA_DEVICE_ACCOUNT_ERROR database-capacity\nONESA_DEVICE_ACCOUNT_ERROR unexpected\n');
+  assert.equal(status.includes(secret) || errors.includes(secret), false);
+});
+
 test('split native acceptance diagnostics reveal only fixed phase and landmark labels', () => {
   const directory=mkdtempSync(join(tmpdir(),'farmer-redaction-'));
   try {

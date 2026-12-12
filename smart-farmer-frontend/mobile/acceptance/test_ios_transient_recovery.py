@@ -1,0 +1,249 @@
+"""Static contracts for bounded recovery from transient iOS automation faults.
+
+These guards keep the native journeys reliable on freshly booted hosted
+simulators without weakening what they prove: only read-only observations,
+Apple's own consent prompt, local UI sheets and unsent local drafts may be
+retried, and every assertion, credential entry and server write runs once.
+"""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parent
+SOURCE = (ROOT / "onesa" / "ios-xctest" / "PortalColdTests.swift").read_text()
+
+
+def body(start, end):
+    return SOURCE.split(start, 1)[1].split(end, 1)[0]
+
+
+class TransientAutomationGuard(unittest.TestCase):
+    def test_only_the_guarded_body_is_absorbed_and_every_other_issue_is_recorded(self):
+        record = body("override func record(_ issue: XCTIssue)", "@MainActor private func transient")
+        self.assertIn("if absorbingTransientIssue {", record)
+        self.assertIn("super.record(issue)", record)
+        guard = body("@MainActor private func transient<T>", "@MainActor private var browserOwners")
+        self.assertLess(guard.index("absorbingTransientIssue = true"), guard.index("let result = body()"))
+        self.assertLess(guard.index("let result = body()"), guard.index("absorbingTransientIssue = false"))
+        self.assertIn("continueAfterFailure = stopOnFailure", guard)
+        self.assertIn("renderObserved(failure)", guard)
+        # XCTExpectFailure would change the xcresult status the harness requires.
+        self.assertNotIn("XCTExpectFailure", SOURCE)
+
+    def test_guard_wraps_only_frames_snapshots_consent_reads_reloads_and_single_keys(self):
+        calls = re.findall(r"transient\(\.(\w+)", SOURCE)
+        self.assertCountEqual(set(calls), {"consentLookupFailed", "frameCaptureFailed", "consentTapFailed",
+                                           "ownerSnapshotFailed", "issuerReloadFailed", "keyTypingFailed",
+                                           "fieldReadbackFailed"})
+        guarded = re.findall(r"transient\(\.(\w+)(?:, \{|\) \{)([^}]*)\}", SOURCE)
+        self.assertTrue(guarded)
+        for name, call in guarded:
+            for unsafe in ("submit(", "invitation.tap()", "join", "sync.tap()", "typeText(value", "typeText(invitation"):
+                self.assertNotIn(unsafe, call)
+            # Only one key event may be sent again, and only by the typing guard.
+            if "typeText(" in call:
+                self.assertEqual(name, "keyTypingFailed")
+                self.assertEqual(call.strip(), "keyboardTarget.typeText(String(character))")
+
+    def test_a_rejected_key_is_retyped_at_most_twice_and_the_exact_readback_still_decides(self):
+        enter = body("@MainActor private func enter(", "@MainActor private func dismissNativeKeyboard")
+        typing = enter.split("var keyRetries = 0", 1)[1].split("var lastFactorReadback", 1)[0]
+        self.assertIn("while !typed && keyRetries < 2 {", typing)
+        self.assertIn('_ = try XCTUnwrap(typed ? true : nil, "Browser key event was delivered")', typing)
+        self.assertEqual(typing.count("typeText("), 2)
+        readback = enter.split("var lastFactorReadback", 1)[1]
+        self.assertIn("transient(.fieldReadbackFailed", readback)
+        self.assertIn("}) else { return false }", readback)
+        self.assertIn("return actual == value", readback)
+        self.assertIn("return elementType == .secureTextField && actual.count == value.count", readback)
+        self.assertIn('_ = try XCTUnwrap(received ? true : nil, "Named browser input received the fixture value")', readback)
+        # No submit or other control is touched before the exact readback.
+        self.assertNotIn(".tap()", typing)
+
+    def test_configuration_retry_is_read_only_bounded_and_still_requires_sign_in(self):
+        start = body("@MainActor private func startOnesaSignIn(", "@MainActor private func browserConsent")
+        loop = start.split("var configRetries = 0", 1)[1].split("if !ready {", 1)[0]
+        self.assertIn("while firstResult && !ready && configRetries < 3 && retryReady() {", loop)
+        self.assertEqual(loop.count("retry.tap()"), 1)
+        self.assertIn("renderObserved(.configRetried)", loop)
+        self.assertIn("signInReady()", loop)
+        self.assertIn('let button = try XCTUnwrap(ready ? start : nil, "Installed release Farmer offers Onesa sign-in")', start)
+        self.assertIn('XCTAssertEqual(button.label, "Sign in"', start)
+        app = (ROOT.parent / "src" / "screens" / "AuthScreen.tsx").read_text()
+        # The Retry control only bumps the public discovery attempt.
+        self.assertIn('testID="auth-onesa-retry" secondary title={t.retry} onPress={() => setConfigAttempt(value => value + 1)}', app)
+
+    def test_joined_farm_wait_is_read_only_and_never_replays_the_join(self):
+        workspace = body("checkpoint(.farmWorkspace)", "boundary(.englishWorkspace, .begin")
+        self.assertIn("seconds: 180)", workspace)
+        self.assertIn("if !farmVisible { _ = observe(.joinPending, owner: .farmer) { join.exists } }", workspace)
+        self.assertIn('XCTAssertTrue(farmVisible, "Joined farm becomes visible")', workspace)
+        self.assertNotIn(".tap()", workspace)
+        self.assertEqual(SOURCE.count("join.tap()"), 1)
+
+    def test_consent_is_acknowledged_at_most_twice_and_failed_taps_are_bounded(self):
+        browser = body("@MainActor private func awaitBrowser(", "private var issuerReloads")
+        self.assertIn("guard deliveredConsentTaps < 2, failedConsentTaps < 3 else { return }", browser)
+        self.assertIn("Date().timeIntervalSince(previous) < 5", browser)
+        self.assertEqual(browser.count("consent.tap()"), 1)
+        self.assertNotIn("accept.tap()", browser)
+
+    def test_issuer_reload_needs_the_exact_unavailable_page_and_is_bounded(self):
+        reload = body("@MainActor private func reloadUnavailableIssuer()", "@MainActor private func field(")
+        for required in ("currentCheckpoint == .consent", "issuerReloads < 2", "< 10",
+                         'screen.unique("Onesa Account is")', 'screen.unique("temporarily unavailable")',
+                         'screen.unique("Try again")', 'screen.unique("Email address") == nil',
+                         'screen.unique("Password") == nil', "heading.maxY < titleBottom",
+                         "reason.maxY < heading.minY", "retry.maxY < reason.minY"):
+            self.assertIn(required, reload)
+        self.assertEqual(reload.count(".tap()"), 1)
+        lookup = body("return observe(.issuerLookup) {", "private var issuerReloads")
+        self.assertIn("seconds: 120", lookup)
+        self.assertIn("if ready() { return true }", lookup)
+
+    def test_second_cancel_reveal_requires_an_unmoved_preinput_form(self):
+        rendered = body("private func renderedCancel()", "func testCancelPortal()")
+        retry = rendered.split("if cancelRevealAttempted, !cancelRevealRetried", 1)[1].split("guard currentCheckpoint", 1)[0]
+        for required in ("let origin = cancelRevealTitle", 'FARMER_ROLE"] == "cancel"', "screen.coldFormReady",
+                         '!screen.words.contains("Cancel sign-in")', "abs(title.minY - origin.minY) < 0.004",
+                         "abs(title.minX - origin.minX) < 0.004", "cancelRevealRetried = true", "return nil"):
+            self.assertIn(required, retry)
+        self.assertIn("cancelRevealTitle = title", rendered)
+        self.assertNotIn(".tap()", retry)
+
+    def test_invitation_keyboard_dismissal_retries_only_the_done_control(self):
+        cold = body("@MainActor func testColdPortal()", "@MainActor func testActivePortal()")
+        keyboard = cold.split("let keyboardAbsent = {", 1)[1].split("boundary(.invitationReadback, .begin", 1)[0]
+        self.assertEqual(keyboard.count("dismiss.tap()"), 1)
+        self.assertIn("renderObserved(.keyboardDismissRetried)", keyboard)
+        self.assertIn('"Native invitation keyboard dismissed before joining"', keyboard)
+        self.assertEqual(cold.count("invitation.typeText(expectedInvitation)"), 1)
+
+
+class LocalFlowRecovery(unittest.TestCase):
+    def read(self, name):
+        return (ROOT / name).read_text()
+
+    def test_choice_sheets_reopen_once_only_when_the_sheet_is_closed(self):
+        flow = self.read("open-choice.yaml")
+        self.assertEqual(flow.count("\n- tapOn:\n    id: ${CHOICE_ID}\n"), 1)
+        self.assertEqual(flow.count("- tapOn:\n          id: ${CHOICE_ID}\n          enabled: true"), 1)
+        self.assertIn("visible:\n      id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n    timeout: 15000\n    optional: true", flow)
+        # Run 48758094102: the first tap opened the sheet, but its options took
+        # longer than the wait, and the retry then looked for the covered control.
+        # The retry is gated on the sheet being closed, never on the option alone.
+        retry = flow.split("- runFlow:\n", 1)[1]
+        self.assertIn("when:\n      visible:\n        id: ${CHOICE_ID}\n      notVisible:\n        id: sheet-close\n", retry)
+        self.assertNotIn("notVisible:\n        id: ${CHOICE_ID}-option-", flow)
+        self.assertTrue(flow.rstrip().endswith("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}"))
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        choice = ui.split("export function Choice", 1)[1].split("export function", 1)[0]
+        self.assertIn("<Sheet title={label} visible={open}", choice)
+        self.assertNotIn("closeTestID", choice)
+        self.assertIn("closeTestID = 'sheet-close'", ui)
+        for name, choice, option in (("forum-restore-verify.yaml", "forum-mode", "all"),
+                                     ("forum-hide-prepare.yaml", "forum-mode", "reports"),
+                                     ("forum-hide-verify-restore-prepare.yaml", "forum-mode", "hidden"),
+                                     ("forum-report.yaml", "forum-report-reason", "privacy"),
+                                     ("forum-read.yaml", "forum-filter-topic", "crops")):
+            text = self.read(name)
+            self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
+            self.assertNotIn(f"id: {choice}-option-", text)
+
+    def test_forum_new_is_brought_into_view_then_awaited_without_scrolling(self):
+        flow = self.read("forum-open.yaml")
+        tail = flow.split("id: workspace-language", 1)[1]
+        scroll = "- scrollUntilVisible:\n    element:\n      id: forum-new\n    centerElement: true\n    direction: DOWN\n"
+        wait = "- extendedWaitUntil:\n    visible:\n      id: forum-new\n      enabled: true\n    timeout: 60000\n"
+        self.assertIn(scroll, tail)
+        self.assertLess(tail.index(scroll), tail.index(wait))
+        self.assertTrue(flow.rstrip().endswith(wait.rstrip()))
+        self.assertNotIn("tapOn:\n    id: forum-new", flow)
+
+    def test_composer_is_awaited_after_one_new_discussion_tap(self):
+        # Publish, edit and reply in the author journey; one refused offline publish.
+        for name, submits in (("forum-author.yaml", 3), ("forum-offline.yaml", 1)):
+            flow = self.read(name)
+            self.assertEqual(flow.count("id: forum-new"), 1, name)
+            opened = flow.split("- tapOn:\n    id: forum-new\n", 1)[1]
+            wait = "- extendedWaitUntil:\n    visible:\n      id: forum-compose-name\n    timeout: 90000\n"
+            self.assertIn(wait, opened, name)
+            self.assertLess(opened.index(wait), opened.index("- tapOn:\n    id: forum-compose-name"), name)
+            # Each publication is still submitted exactly once.
+            self.assertEqual(flow.count("- tapOn:\n    id: forum-compose-submit"), submits, name)
+
+    def test_fixture_servers_outlast_ios_connection_reuse(self):
+        portal = (ROOT.parent.parent.parent / "scripts" / "portal-device-fixture.mjs").read_text()
+        self.assertIn("const DEVICE_KEEP_ALIVE_MS = 600_000;", portal)
+        listener = portal.split("const server = https.createServer(tls, handleRequest);", 1)[1].split("servers.push(server);", 1)[0]
+        self.assertIn("server.keepAliveTimeout = DEVICE_KEEP_ALIVE_MS;", listener)
+        farm = self.read("fixture.mjs")
+        proxy = farm.split("const proxy = createServer(", 1)[1]
+        self.assertLess(proxy.index("proxy.keepAliveTimeout = 600_000;"), proxy.index("proxy.listen(3001, '127.0.0.1'"))
+
+    def test_search_draft_is_retyped_once_and_still_asserted_exactly(self):
+        flow = self.read("forum-read.yaml")
+        retry = flow.split("- inputText: Native community discussion\n", 1)[1]
+        self.assertIn("true: ${maestro.copiedText !== 'Native community discussion'}", retry)
+        self.assertEqual(flow.count("\n- inputText: Native community discussion\n"), 1)
+        self.assertEqual(flow.count("      - inputText: Native community discussion"), 1)
+        self.assertLess(retry.index("forum-search-clear.yaml"), retry.index("text: '(?-i)^Native community discussion$'"))
+        self.assertLess(retry.index("text: '(?-i)^Native community discussion$'"), retry.index("forum-search-submit"))
+
+
+
+class FixtureSettleWait(unittest.TestCase):
+    DEVICE = ROOT / "onesa" / "device.sh"
+
+    def functions(self):
+        source = self.DEVICE.read_text()
+        start = source.index("ios_probe_services() {")
+        end = source.index("ios_maestro() {")
+        return source[start:end]
+
+    def run_settle(self, outcomes):
+        import os
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            stub = Path(temp) / "curl"
+            state = Path(temp) / "calls"
+            # Every pass starts with the IPv4 issuer readiness probe; all of
+            # that pass's probes then share one scripted outcome.
+            stub.write_text("#!/bin/bash\n"
+                            "if [[ \"$*\" == *--ipv4*46501/api/v1/ready* ]]; then\n"
+                            "  echo $(($(cat \"$STATE\" 2>/dev/null || echo 0) + 1)) > \"$STATE\"\n"
+                            "fi\n"
+                            "outcome=$(printf '%s' \"$OUTCOMES\" | cut -c$(cat \"$STATE\"))\n"
+                            "[[ \"$outcome\" == 1 ]]\n")
+            stub.chmod(0o755)
+            sleep = Path(temp) / "sleep"
+            sleep.write_text("#!/bin/bash\nexit 0\n")
+            sleep.chmod(0o755)
+            script = "set -euo pipefail\n" + self.functions() + "ios_services_settled\n"
+            env = dict(os.environ, PATH=temp + ":" + os.environ["PATH"], STATE=str(state),
+                       OUTCOMES=outcomes, RUNNER_TEMP=temp)
+            result = subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout
+
+    def test_two_consecutive_clean_passes_settle_the_fixture(self):
+        self.assertEqual(self.run_settle("011011"), "ONESA_DEVICE_SETTLED round 3\n")
+
+    def test_a_stalled_pass_restarts_the_count(self):
+        self.assertEqual(self.run_settle("1011"), "ONESA_DEVICE_SETTLED round 4\n")
+
+    def test_the_wait_is_bounded_and_never_fails_the_role(self):
+        self.assertEqual(self.run_settle("0" * 30), "ONESA_DEVICE_SETTLED unsettled\n")
+
+    def test_settle_runs_after_the_hard_readiness_check_and_before_start(self):
+        source = self.DEVICE.read_text()
+        loop = source.split("if ! ios_services_ready; then", 1)[1].split("portal_log_start=", 1)[0]
+        self.assertLess(loop.index("FAIL iOS fixture readiness"), loop.index("ios_services_settled |"))
+        self.assertLess(loop.index("ios_services_settled |"), loop.index("printf 'START"))
+        self.assertIn("for round in $(seq 1 24); do", source)
+        self.assertIn("--retry 8 --retry-all-errors --retry-max-time 60", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

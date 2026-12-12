@@ -116,7 +116,8 @@ class SimulatorControls(unittest.TestCase):
                 for call in tool.call_args_list:
                     self.assertEqual(call.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
                     self.assertEqual(call.kwargs["env"]["TESSDATA_PREFIX"], private)
-                    self.assertEqual(call.kwargs["timeout"], 20)
+                    self.assertEqual(call.kwargs["timeout"], controls.OCR_PASS_SECONDS)
+                    self.assertEqual(controls.OCR_PASS_SECONDS, 30)
 
     def test_rejects_partial_and_symlink_frames_without_reading_the_target(self):
         with tempfile.TemporaryDirectory() as private:
@@ -172,6 +173,28 @@ class SimulatorControls(unittest.TestCase):
 
         self.assertEqual(names(title), {"systemConsentTitle", "Cancel", "Continue"})
         self.assertNotIn("Cancel", names(title.replace("localhost", "example.com")))
+
+    def test_system_consent_accepts_only_the_two_exact_farmer_display_names(self):
+        buttons = [(2, 1, 450, 95, "Cancel"), (2, 1, 450, 235, "Continue")]
+        for name, expected in (("SmartFarmer", True), ("OnesaFarmer", True), ("OtherFarmer", False),
+                               ("Onesa", False)):
+            result = screen([(1, 1, 350, 30, f'“{name}” Wants to Use “localhost” to Sign In'), *buttons])
+            self.assertEqual("systemConsentTitle" in {row["text"] for row in result["rows"]}, expected, name)
+
+    def test_portal_unavailable_page_is_recognized_without_its_free_text(self):
+        # OCR places the two heading lines in separate blocks, as on the real frame.
+        result = screen([(1, 1, 80, 160, "localhost"), (2, 1, 230, 35, "Onesa Account is"),
+                         (3, 1, 260, 35, "temporarily unavailable"),
+                         (4, 1, 300, 35, "Onesa sign-in is temporarily unavailable. Please retry."),
+                         (5, 1, 420, 60, "Try again")])
+        self.assertTrue(result["chrome"])
+        self.assertFalse(result["coldFormReady"])
+        rows = {row["text"]: row["box"] for row in result["rows"]}
+        self.assertEqual(set(rows), {"Onesa Account is", "temporarily unavailable", "Try again"})
+        # The heading's second line, not the body sentence, supplies the reason.
+        self.assertAlmostEqual(rows["temporarily unavailable"][1], 1 - (260 + 14) / 850)
+        self.assertGreater(rows["Onesa Account is"][1], rows["temporarily unavailable"][1])
+        self.assertGreater(rows["temporarily unavailable"][1], rows["Try again"][1])
 
     def test_callback_below_compact_browser_title_can_occupy_top_twelfth(self):
         result = screen([(1, 1, 12, 160, "127.0.0.1"), (2, 1, 36, 35, "Onesa Farmer"),
@@ -393,7 +416,9 @@ class SimulatorControls(unittest.TestCase):
             folder = root / "Library/Caches/farmer-ocr-session"
             folder.mkdir(parents=True)
             (folder / "request").write_text("unknown 11111111-2222-3333-4444-555555555555")
+            # Without a valid request no window opens; the observer ends with its owner.
             with patch.object(controls.time, "monotonic", side_effect=[0, 1, 601]), \
+                    patch.object(controls.os, "getppid", side_effect=[100, 100, 100, 1]), \
                     patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
                     redirect_stdout(io.StringIO()):
                 controls.observe(str(root), "session", str(root / "private.log"))
@@ -408,14 +433,14 @@ class SimulatorControls(unittest.TestCase):
             root = Path(private).resolve()
             folder = root / "Library/Caches/farmer-ocr-session"
             folder.mkdir(parents=True)
-            (folder / "request").write_text(first)
-            requests = iter((second, late))
+            requests = iter((first, second, late))
             def after_response(_seconds):
                 (folder / "request").write_text(next(requests))
-            # First real frame follows 590s of runner installation/launch.
-            # Its next frame must still work after host time 600s, while a
-            # third request cannot renew the single 600s active window.
-            with patch.object(controls.time, "monotonic", side_effect=[0, 590, 601, 1190]), \
+            # Run 48810091208 launched its runner 11 minutes after the observer
+            # started. The first real frame request here arrives at host time
+            # 700s; its next frame must still work, while a third request
+            # cannot renew the single 600s window that the first one opened.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 700, 1299, 1300]), \
                     patch.object(controls.time, "sleep", side_effect=after_response), \
                     patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
                     redirect_stdout(io.StringIO()):
@@ -424,14 +449,63 @@ class SimulatorControls(unittest.TestCase):
             self.assertEqual([call.args[0].stem for call in recognize.call_args_list], [first, second])
             self.assertEqual(json.loads((folder / "response.json").read_text())["id"], second)
 
-    def test_no_request_before_bootstrap_deadline_never_starts_observation(self):
+    def test_observer_reports_only_frame_count_slowest_time_and_timeouts(self):
+        first = "11111111-2222-3333-4444-555555555555"
+        second = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
         with tempfile.TemporaryDirectory() as private:
             root = Path(private).resolve()
-            with patch.object(controls.time, "monotonic", side_effect=[0, 599, 600]), \
-                    patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
-                    redirect_stdout(io.StringIO()):
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text(first)
+            def after_response(_seconds):
+                (folder / "request").write_text(second)
+            outcomes = iter([safe_cold_form(), subprocess.TimeoutExpired(["tesseract"], 30)])
+            def recognize(*_args):
+                outcome = next(outcomes)
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            output = io.StringIO()
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 2, 601]), \
+                    patch.object(controls.time, "perf_counter", side_effect=[10.0, 10.25, 20.0, 51.5]), \
+                    patch.object(controls.time, "sleep", side_effect=after_response), \
+                    patch.object(controls, "recognize_frame", side_effect=recognize), \
+                    redirect_stdout(output):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            lines = output.getvalue().splitlines()
+            self.assertEqual(lines[-1], "FARMER_OCR_TIMING frames 2 max-ms 31500 timeouts 1")
+            self.assertEqual(json.loads((folder / "response.json").read_text())["screen"], None)
+
+    def test_observer_waits_for_a_late_runner_only_while_its_owner_runs(self):
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            output = io.StringIO()
+            # No runner directory yet at host times 0s and 900s: keep looking.
+            # Once browser.sh is gone (reparented), stop without observing.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 900, 1800]), \
+                    patch.object(controls.os, "getppid", side_effect=[100, 100, 100, 1]), \
+                    patch.object(controls.time, "sleep") as sleep, \
+                    patch.object(controls, "recognize_frame") as recognize, \
+                    redirect_stdout(output):
                 controls.observe(str(root), "session", str(root / "private.log"))
             recognize.assert_not_called()
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(output.getvalue().splitlines(), ["FARMER_OCR_STAGE observer-started"])
+
+    def test_observer_stops_with_its_owner_even_inside_an_observation_window(self):
+        request = "11111111-2222-3333-4444-555555555555"
+        with tempfile.TemporaryDirectory() as private:
+            root = Path(private).resolve()
+            folder = root / "Library/Caches/farmer-ocr-session"
+            folder.mkdir(parents=True)
+            (folder / "request").write_text(request)
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1]), \
+                    patch.object(controls.os, "getppid", side_effect=[100, 100, 1]), \
+                    patch.object(controls.time, "sleep"), \
+                    patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
+                    redirect_stdout(io.StringIO()):
+                controls.observe(str(root), "session", str(root / "private.log"))
+            recognize.assert_called_once()
 
 
 if __name__ == "__main__":
