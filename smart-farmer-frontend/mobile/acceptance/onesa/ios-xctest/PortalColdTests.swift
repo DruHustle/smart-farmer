@@ -29,10 +29,10 @@ final class PortalColdTests: XCTestCase {
         print("FARMER_XCUI_TIMING \(value.rawValue) \(elapsedMilliseconds)")
     }
 
-    private enum ControlPhase: String { case startup, retry, cancel, forum }
+    private enum ControlPhase: String { case startup, retry, cancel, forum, issuer }
     private enum ControlOwner: String { case farmer, safari, authSheet }
     private enum FixtureControl: String {
-        case signIn, configRetry, cancelButton, cancelLink, discussion, forumComposer, forumScroll
+        case signIn, configRetry, cancelButton, cancelLink, discussion, forumComposer, forumScroll, browserReload
     }
     private enum ControlFact: String {
         case absent, present, enabled, disabled, hittable
@@ -331,16 +331,50 @@ final class PortalColdTests: XCTestCase {
         // fixture APIs; one frame can take tens of seconds. This window only
         // waits for the real issuer before any input, so allow two minutes.
         return observe(.issuerLookup) {
-            waitFor({
+            let reloadsBefore = self.issuerReloads
+            let lookup: () -> Bool = {
                 if ready() { return true }
-                self.reloadUnavailableIssuer()
+                if !self.reloadFailedBrowserLoad() { self.reloadUnavailableIssuer() }
                 return false
-            }, seconds: 120) || ready()
+            }
+            // A reload starts the page load again. Give that load up to one
+            // more minute, inside the role's XCTest time allowance.
+            return waitFor(lookup, seconds: 120)
+                || (self.issuerReloads > reloadsBefore && waitFor(lookup, seconds: 60))
+                || ready()
         }
     }
 
     private var issuerReloads = 0
     private var lastIssuerCheck: Date?
+    private var lastBrowserLoadCheck: Date?
+
+    // Safari draws its own page when the sheet's request for the issuer gets
+    // no answer. In run 48924875842 the authorization page showed "Safari
+    // couldn't open the page because the server stopped responding." The
+    // fixture saw three TLS resets on Portal's port and no authorization
+    // request, so that request never reached Portal. Safari's own Reload
+    // repeats that page load; nothing is typed or submitted. It shares the
+    // issuer reload limits: twice, at least ten seconds apart. Returns true
+    // when Safari's error page was seen.
+    @MainActor private func reloadFailedBrowserLoad() -> Bool {
+        guard currentCheckpoint == .consent, issuerReloads < 2 else { return false }
+        if let previous = lastBrowserLoadCheck, Date().timeIntervalSince(previous) < 10 { return false }
+        lastBrowserLoadCheck = Date()
+        let failure = NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Safari ", "open the page")
+        let reloadControl = NSPredicate(format: "identifier == %@ OR label == %@", "ReloadButton", "Reload")
+        for owner in browserOwners {
+            guard owner.staticTexts.matching(failure).firstMatch.exists else { continue }
+            renderObserved(.browserLoadFailed)
+            let controlOwner: ControlOwner = owner === authSheet ? .authSheet : owner === safari ? .safari : .farmer
+            let reload = owner.buttons.matching(reloadControl).firstMatch
+            guard controlReady(reload, phase: .issuer, owner: controlOwner, control: .browserReload) else { return true }
+            issuerReloads += 1
+            if transient(.issuerReloadFailed, { reload.tap() }) != nil { renderObserved(.issuerReloaded) }
+            return true
+        }
+        return false
+    }
 
     // Portal shows this page when its public account configuration could not
     // be loaded. Its Try again button only repeats those read-only requests
@@ -597,7 +631,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }

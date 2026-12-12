@@ -18,8 +18,8 @@ PATTERNS = {
     "runner-exit": r"early unexpected exit|test runner exited|test runner.{0,80}crashed",
 }
 CONTROL_FACT = re.compile(
-    r"^FARMER_XCUI_CONTROL (startup|retry|cancel|forum) (farmer|safari|authSheet) "
-    r"(signIn|configRetry|introduction|developerMenu|localChooser|savedBundle|cancelButton|cancelLink|discussion|forumComposer|forumScroll) "
+    r"^FARMER_XCUI_CONTROL (startup|retry|cancel|forum|issuer) (farmer|safari|authSheet) "
+    r"(signIn|configRetry|introduction|developerMenu|localChooser|savedBundle|cancelButton|cancelLink|discussion|forumComposer|forumScroll|browserReload) "
     r"(absent|present|enabled|disabled|visible-frame|not-visible-frame|hittable-query|hittable|not-hittable)$",
     re.MULTILINE,
 )
@@ -101,7 +101,7 @@ def classify(log, role, checkpoint):
         "checkpoint": checkpoint,
         "signals": [name for name, pattern in PATTERNS.items() if re.search(pattern, log, re.IGNORECASE)],
         "renderObservations": sorted(set(re.findall(
-            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady|frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|cancelRevealRetried|keyboardDismissRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$",
+            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady|frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|browserLoadFailed|cancelRevealRetried|keyboardDismissRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$",
             log, re.MULTILINE))),
         "sourceLines": sorted({int(line) for line in re.findall(r"PortalColdTests\.swift:(\d{1,5})(?::\d+)?:", log) if 0 < int(line) < 10000})[:20],
         "controls": [dict(zip(("phase", "owner", "control", "fact"), fact))

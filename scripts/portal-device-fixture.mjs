@@ -329,7 +329,12 @@ async function listen(origin, isPortal) {
     // later and does not resend a POST lost on that closed connection. Run
     // 48796402863's join failed in 95 ms and never reached Farmer this way.
     server.keepAliveTimeout = DEVICE_KEEP_ALIVE_MS;
-    server.on('tlsClientError', error => networkEvidence.tls(error));
+    // Time each failed handshake from TCP accept. Node 24 links the failed
+    // TLS socket to its accepted TCP socket as `_parent`; nothing about the
+    // socket itself is logged.
+    const accepted = new WeakMap();
+    server.on('connection', socket => accepted.set(socket, performance.now()));
+    server.on('tlsClientError', (error, socket) => networkEvidence.tls(error, accepted.get(socket?._parent)));
     servers.push(server);
     server.listen({ port: Number(origin.port), host });
     await once(server, "listening");

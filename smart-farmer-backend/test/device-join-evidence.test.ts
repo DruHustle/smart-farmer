@@ -58,9 +58,15 @@ test('device network diagnostics preserve responses and reveal only finite phase
   const unrelated = new EventEmitter();
   probe.request(secret, unrelated);
   assert.equal(unrelated.eventNames().length, 0);
-  for (const code of ['ERR_SSL_TLSV1_ALERT_UNKNOWN_CA', 'ECONNRESET', 'ETIMEDOUT', secret]) probe.tls({code, message:secret});
-  assert.deepEqual(receipts.slice(-4), ['ONESA_DEVICE_TLS farmer certificate', 'ONESA_DEVICE_TLS farmer reset',
-    'ONESA_DEVICE_TLS farmer timeout', 'ONESA_DEVICE_TLS farmer handshake']);
+  // Each TLS failure carries its handshake duration from TCP accept and the
+  // wall-clock time; an unknown accept time reads as 0.
+  const tlsProbe = createDeviceNetworkEvidence('portal', (line: string) => receipts.push(line), () => time, () => 1797047765000.7);
+  const acceptedAt = time; time += 60012.9;
+  for (const code of ['ERR_SSL_TLSV1_ALERT_UNKNOWN_CA', 'ECONNRESET', 'ETIMEDOUT', secret]) tlsProbe.tls({code, message:secret}, acceptedAt);
+  tlsProbe.tls({code:'ECONNRESET', message:secret}, undefined);
+  assert.deepEqual(receipts.slice(-5), ['ONESA_DEVICE_TLS portal certificate 60012 1797047765000',
+    'ONESA_DEVICE_TLS portal reset 60012 1797047765000', 'ONESA_DEVICE_TLS portal timeout 60012 1797047765000',
+    'ONESA_DEVICE_TLS portal handshake 60012 1797047765000', 'ONESA_DEVICE_TLS portal reset 0 1797047765000']);
   assert.equal(receipts.join('\n').includes(secret), false);
   assert.equal(receipts.join('\n').includes(farm), false);
 });

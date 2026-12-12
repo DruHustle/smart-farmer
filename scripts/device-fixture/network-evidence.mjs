@@ -34,7 +34,7 @@ export function portalAccountReceipt(stage, status) {
   return Number.isInteger(status) && status >= 400 && status <= 599 ? `ONESA_DEVICE_ACCOUNT ${stage} ${status}` : null;
 }
 
-export function createDeviceNetworkEvidence(owner, write = console.log, clock = () => performance.now()) {
+export function createDeviceNetworkEvidence(owner, write = console.log, clock = () => performance.now(), wall = () => Date.now()) {
   if (!['farmer', 'portal'].includes(owner)) throw new Error('Invalid fixture owner');
   let emitted = 0;
   const emit = value => { if (emitted++ < 128) write(value); };
@@ -56,12 +56,20 @@ export function createDeviceNetworkEvidence(owner, write = console.log, clock = 
       response.once('finish', () => end('finish'));
       response.once('close', () => end('close'));
     },
-    tls(error) {
+    // `acceptedAt` is this clock's reading when the TCP connection was
+    // accepted. The duration tells a client that rejected the handshake at
+    // once from one that gave up waiting for it, and the wall-clock time
+    // places the failure beside the device's own checkpoints. Run 48924875842
+    // recorded three Portal resets without either.
+    tls(error, acceptedAt) {
       const certificate = new Set(['ERR_SSL_TLSV1_ALERT_UNKNOWN_CA', 'ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE',
         'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
       const category = certificate.has(error?.code) ? 'certificate' :
         error?.code === 'ECONNRESET' ? 'reset' : error?.code === 'ETIMEDOUT' ? 'timeout' : 'handshake';
-      emit(`ONESA_DEVICE_TLS ${owner} ${category}`);
+      const duration = clock() - acceptedAt;
+      const elapsed = Number.isFinite(duration) ? Math.min(3_600_000, Math.max(0, Math.floor(duration))) : 0;
+      const epoch = Math.floor(wall());
+      emit(`ONESA_DEVICE_TLS ${owner} ${category} ${elapsed} ${Number.isSafeInteger(epoch) && epoch > 0 ? epoch : 0}`);
     },
   };
 }
