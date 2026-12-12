@@ -30,6 +30,14 @@ appId: eu.onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "finance-tabs-option-expenses"
+# A Choice keeps its options in a sliding sheet above this one. Run 48831989345
+# looked for the project control while that sheet was still closing, found
+# nothing, swiped a full screen, and left the control above the sheet header,
+# where the tap landed outside it. Look for the form after the options close.
+- extendedWaitUntil:
+    notVisible:
+      id: "finance-tabs-option-expenses"
+    timeout: 15000
 - scrollUntilVisible:
     centerElement: true
     element:
@@ -45,6 +53,10 @@ appId: eu.onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-projectId-option-${PROJECT_ID}"
+- extendedWaitUntil:
+    notVisible:
+      id: "form-projectId-option-${PROJECT_ID}"
+    timeout: 15000
 - scrollUntilVisible:
     centerElement: true
     element:

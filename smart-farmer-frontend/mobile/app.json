@@ -222,7 +222,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Unlock your Smart Farmer workspace on this device."
+          "faceIDPermission": "Unlock your Onesa Farmer workspace on this device."
         }
       ],
       "expo-notifications",

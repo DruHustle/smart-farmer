@@ -153,7 +153,7 @@ export function registerCore(app:FastifyInstance,ctx:Context) {
   });
   app.get('/v1/farms/:farmId/stock',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor))throw new ApiError('not_found',404);const financial=await member(farmId,actor,manageRoles);
-    const q=pageQuery.parse(req.query);const r=await db.query(`SELECT id,project_id,name,unit,quantity,reserved_quantity,version,grade,location_id,pack_size,pack_unit${financial?',unit_cost,currency':''} FROM stock_items WHERE farm_id=$1 AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT $3`,[farmId,q.cursor??null,q.limit+1]);return page(r.rows,q.limit);
+    const q=pageQuery.parse(req.query);const r=await db.query(`SELECT s.id,s.project_id,s.name,s.unit,s.quantity,s.reserved_quantity,s.version,s.grade,s.location_id,s.pack_size,s.pack_unit,r.reorder_level${financial?',s.unit_cost,s.currency':''} FROM stock_items s LEFT JOIN stock_reorder_levels r ON r.farm_id=s.farm_id AND r.stock_item_id=s.id WHERE s.farm_id=$1 AND ($2::uuid IS NULL OR s.id<$2) ORDER BY s.id DESC LIMIT $3`,[farmId,q.cursor??null,q.limit+1]);return page(r.rows,q.limit);
   });
   app.post('/v1/farms/:farmId/stock',async(req,reply)=>{
     const actor=await user(req,reply);if(!actor)return;const {farmId}=params.parse(req.params);if(!await member(farmId,actor,manageRoles))throw new ApiError('not_found',404);

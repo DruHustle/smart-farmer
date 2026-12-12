@@ -10,7 +10,7 @@ export const previewFeatures: PreviewFeature[] = [
   {page: 'today', icon: 'tasks', title: 'previewTodayTitle', text: 'previewToday'},
   {page: 'farm', icon: 'farm', title: 'previewFarmTitle', text: 'previewFarm'},
   {page: 'advisor', icon: 'leaf', title: 'previewAdviceTitle', text: 'previewAdvice', pending: 'previewAdvicePending'},
-  {page: 'weather', icon: 'weather', title: 'previewWeatherTitle', text: 'previewWeather', pending: 'previewWeatherPending'},
+  {page: 'weather', icon: 'weather', title: 'previewWeatherTitle', text: 'previewWeather'},
   {page: 'market', icon: 'market', title: 'market', text: 'previewMarket', guest: true},
   {page: 'services', icon: 'equipment', title: 'services', text: 'previewServices', guest: true},
   {page: 'accounting', icon: 'accounting', title: 'previewAccountingTitle', text: 'previewAccounting'},

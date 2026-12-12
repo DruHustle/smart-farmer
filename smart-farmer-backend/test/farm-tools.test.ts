@@ -229,3 +229,21 @@ test('shared basic phones switch farms only after LINK; private/future alerts st
   assert.equal((await f.db.query('SELECT sms FROM notification_preferences WHERE farm_id=$1 AND user_id=$2',[other.farmId,other.userId])).rows[0].sms,false);
   await send('RAIN 99');assert.equal((await f.db.query('SELECT count(*)::int AS n FROM weather_observations')).rows[0].n,2);
 });
+
+test('advisor stays inside its daily model allowance and accepts JSON in a code fence',async t=>{
+  let calls=0;
+  const server=createServer(async(req,res)=>{for await(const _ of req){}calls++;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({choices:[{message:{content:'```json\n'+JSON.stringify({answer:'Check the recorded rainfall first.',referenceIds:[],limitations:[]})+'\n```'}}]}));});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
+  env(t,{NODE_ENV:'test',AI_BASE_URL:'http://127.0.0.1:'+(server.address()as any).port,AI_API_KEY:'synthetic',AI_MODEL:'synthetic-free-model',AI_DAILY_REQUEST_LIMIT:'1'});
+  const f=await fixture(t);await f.db.query('UPDATE farms SET operations_settings=$2 WHERE id=$1',[f.owner.farmId,{aiEnabled:true}]);
+  const path='/projects/'+f.crop.id+'/companion/chat',question={question:'What should I check?',language:'en',referenceIds:[]};
+  const first=await f.post(path,question,f.owner,200);
+  assert.equal(first.mode,'model');assert.equal(first.answer,'Check the recorded rainfall first.');
+  const second=await f.post(path,question,f.owner,200);
+  assert.equal(second.mode,'record_based');assert.equal(second.provider,'daily_limit');
+  assert.ok(second.limitations.includes('daily_ai_limit_reached'));assert.match(second.answer,/free AI allowance is used up/);
+  assert.equal(calls,1,'the provider is not called past the limit');
+  env(t,{AI_DAILY_REQUEST_LIMIT:'0'});
+  assert.equal((await f.post(path,question,f.owner,200)).provider,'daily_limit','0 turns model calls off');
+  assert.equal(calls,1);
+});

@@ -13,7 +13,7 @@ import {drainOutbox, queueRecords} from './lib/sync';
 import {Context, type Page} from './context';
 import {emptyFarmData, type Farm, type FarmData, type Lang, type OutboxItem} from './types';
 import type {Vault} from './lib/vault';
-import {Field, Icon} from './components/ui';
+import {BrandLockup, Field, Icon} from './components/ui';
 import {Today, Tasks, Incidents, SyncPage, More} from './pages/Work';
 import {RecordActivity} from './pages/Record';
 import {Equipment} from './pages/Equipment';
@@ -125,9 +125,14 @@ export function App() {
   async function run(action: () => Promise<void>, success = ''): Promise<boolean> {setBusy(true); setNotice(''); try {await action(); if (success) setNotice(success); return true;} catch (error) {setNotice(errorLabel(t, error)); return false;} finally {setBusy(false);}}
   async function enqueue(entry: Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'> | Array<Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'>>) {
     if (!vault) throw new Error('unauthorized');
-    await queueRecords(vault, Array.isArray(entry) ? entry : [entry]);
+    const entries = Array.isArray(entry) ? entry : [entry];
+    await queueRecords(vault, entries);
     setNotice(t.queued);
-    if (navigator.onLine) void sync(vault.snapshot().preferences?.automaticMedia ?? false);
+    // Online, the record usually leaves the outbox at once; say so instead of promising a later sync.
+    if (navigator.onLine) void sync(vault.snapshot().preferences?.automaticMedia ?? false).then(() => {
+      const ids = new Set(entries.map(item => item.id));
+      if (!vault.snapshot().outbox.some(item => ids.has(item.id))) setNotice(current => current === t.queued ? t.saved : current);
+    });
   }
   async function changeLanguage(value: Lang) {
     setNotice(current => translatedNotice(current, lang, value));
@@ -167,9 +172,9 @@ export function App() {
   </form>;
   const navigation = viewer ? [] : ['today', 'farm', 'market', 'services', 'forum', 'more'] as const;
   const navPage = ['stock', 'tasks', 'equipment', 'people', 'reports', 'accounting', 'incidents', 'sync', 'security', 'notifications', 'weather', 'maintenance', 'locations', 'settings', 'sensors', 'market-prices', 'support', 'trials', 'growing-systems', 'advisor', 'basic-phone'].includes(page) ? 'more' : page;
-  return <div className="app-shell"><header className="app-header"><div className="brand"><span className="brand-mark"><Icon name="leaf" size={23}/></span><strong>Smart Farmer</strong></div><div className="header-actions"><span className="current-user" title={snapshot.identity.username}><span className="account-avatar" aria-hidden="true">{accountInitials(snapshot.identity.username)}</span><span className="account-display-name">{snapshot.identity.username}</span></span><select className="language-select" aria-label={t.language} value={lang} onChange={e => void changeLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select><button className="icon-button" title={t.lock} aria-label={t.lock} onClick={lock}><Icon name="lock" size={18}/></button></div></header>
-    <aside className="desktop-nav"><div className="farm-identity"><span className="eyebrow">{t.farm}</span><strong>{farm?.name ?? (snapshot.membershipsChecked ? t.join : t.loading)}</strong><small>{farm ? label(t, farm.role) : ''}</small></div><nav aria-label={t.more}>{navigation.map(item => <button key={item} className={navPage === item ? 'selected' : ''} aria-current={navPage === item ? 'page' : undefined} onClick={() => setPage(item)}><Icon name={item}/>{t[item]}<Icon name="chevron" size={15}/></button>)}</nav><div className="sidebar-bottom"><Icon name="lock" size={16}/><small>{t.privacy}</small></div></aside>
-    <main className="workspace"><div className="workspace-toolbar"><div className="farm-switch"><Icon name="farm" size={18}/><select aria-label={t.farm} value={farmId} disabled={busy || !snapshot.farms.length} onChange={e => {const id = e.target.value; void run(async () => {await vault.mutate(next => {next.currentFarmId = id;}); await refresh();});}}>{snapshot.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div>{!viewer && <button className={`sync-pill ${online ? '' : 'offline'}`} onClick={() => setPage('sync')}><span className={`status-dot ${online ? 'on' : ''}`}/>{online ? t.connected : t.offline}{snapshot.outbox.length > 0 && <strong>{snapshot.outbox.length}</strong>}</button>}</div>
+  return <div className="app-shell"><header className="app-header"><BrandLockup/><div className="header-actions"><span className="current-user" title={snapshot.identity.username}><span className="account-avatar" aria-hidden="true">{accountInitials(snapshot.identity.username)}</span><span className="account-display-name">{snapshot.identity.username}</span></span><select className="language-select" aria-label={t.language} value={lang} onChange={e => void changeLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select><button className="icon-button" title={t.lock} aria-label={t.lock} onClick={lock}><Icon name="lock" size={18}/></button></div></header>
+    <aside className="desktop-nav"><div className="farm-identity"><span className="eyebrow">{t.farm}</span><strong>{farm?.name ?? (snapshot.membershipsChecked ? t.join : t.loading)}</strong><small>{farm ? label(t, farm.role) : ''}</small></div><nav aria-label={t.mainNavigation}>{navigation.map(item => <button key={item} className={navPage === item ? 'selected' : ''} aria-current={navPage === item ? 'page' : undefined} onClick={() => setPage(item)}><Icon name={item}/>{t[item]}<Icon name="chevron" size={15}/></button>)}</nav><div className="sidebar-bottom"><Icon name="lock" size={16}/><small>{t.privacy}</small></div></aside>
+    <main className="workspace"><div className="workspace-toolbar"><div className="farm-switch"><Icon name="farm" size={18}/><select aria-label={t.farm} value={farmId} disabled={busy || !snapshot.farms.length} onChange={e => {const id = e.target.value; void run(async () => {await vault.mutate(next => {next.currentFarmId = id;}); await refresh();});}}>{snapshot.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div><div className="toolbar-actions">{!viewer && !!farm && page !== 'account-deletion' && farmData.projects.length > 0 && recordProject === null && page !== 'market' && page !== 'services' && page !== 'accounting' && page !== 'forum' && <button className="record-fab" onClick={() => setRecordProject('')}><Icon name="plus" size={21}/><span>{t.record}</span></button>}{!viewer && <button className={`sync-pill ${online ? '' : 'offline'}`} onClick={() => setPage('sync')}><span className={`status-dot ${online ? 'on' : ''}`}/>{online ? t.connected : t.offline}{snapshot.outbox.length > 0 && <strong>{snapshot.outbox.length}</strong>}</button>}</div></div>
       {!viewer && <div className="sync-caption"><span>{farmData.syncedAt ? `${t.synced}: ${displayTime(farmData.syncedAt, lang, farm?.timezone ?? 'Africa/Harare')}` : t.neverSynced}</span><button className="text-button" disabled={!online || busy} onClick={() => void run(refresh)}><Icon name="sync" size={14}/>{t.refresh}</button></div>}
       {!viewer && (!online || !!farmData.partial?.length) && <p className="notice subtle" role="status">{!online ? t.offlineOnlyRecords : t.limitedSync}</p>}
       {snapshot.requiresAuth && <div className="notice warning"><span>{t.sessionExpired}</span><button className="text-button" onClick={lock}>{t.signIn}</button></div>}
@@ -186,10 +191,8 @@ export function App() {
         {page === 'forum' && <Forum/>}
         {['sensors','market-prices','support','trials','growing-systems','advisor','basic-phone'].includes(page) && <Suspense fallback={<p role="status">{t.loading}</p>}><FarmTools page={page}/></Suspense>}
         {recordProject !== null && <RecordActivity key={farm.id + ":" + farm.role + ":" + recordProject} initialProject={recordProject} onClose={() => setRecordProject(null)}/>}
-        {farmData.projects.length > 0 && recordProject === null && page !== 'market' && page !== 'services' && page !== 'accounting' && page !== 'forum' && <button className="record-fab" onClick={() => setRecordProject('')}><Icon name="plus" size={21}/><span>{t.record}</span></button>}
       </Context.Provider> : snapshot.membershipsChecked && !snapshot.requiresAuth ? <section className="panel">
-        <h1>{t.join}</h1><p>{t.noFarmMembership}</p>
-        {joinFarmForm}
+        <h1>{t.firstFarmTitle}</h1><p>{t.firstFarmIntro}</p>
         <form className="form-grid first-farm" aria-label={t.createFirstFarm} noValidate onSubmit={e => {
           e.preventDefault();
           if (!online || busy) return;
@@ -205,10 +208,11 @@ export function App() {
         }}>
           <h2>{t.createFirstFarm}</h2>
           <Field label={t.farmName}><input name="farmName" defaultValue={snapshot.newFarmRequest?.name} readOnly={!!snapshot.newFarmRequest} required maxLength={100}/></Field>
-          <button className="secondary" disabled={!online || busy}>{snapshot.newFarmRequest ? t.retry : t.createFirstFarm}</button>
+          <button className="primary" disabled={!online || busy}>{snapshot.newFarmRequest ? t.retry : t.createFirstFarm}</button>
         </form>
+        <div className="first-farm join-farm"><h2>{t.join}</h2><p>{t.noFarmMembership}</p>{joinFarmForm}</div>
         <button className="text-button" onClick={() => setPage('account-deletion')}>{t.deletionTitle}</button>
         <button className="text-button" onClick={() => void logout()}>{t.logout}</button>
       </section> : <div className="loading-card"><Icon name="leaf" size={30}/><p>{online ? t.loading : t.no_saved_data}</p><button onClick={lock}>{t.signIn}</button></div>}
-    </main>{!viewer && <nav className="mobile-nav" aria-label={t.more}>{navigation.map(item => <button key={item} className={navPage === item ? 'selected' : ''} aria-current={navPage === item ? 'page' : undefined} onClick={() => setPage(item)}><Icon name={item}/><span>{t[item]}</span></button>)}</nav>}</div>;
+    </main>{!viewer && <nav className="mobile-nav" aria-label={t.mainNavigation}>{navigation.map(item => <button key={item} className={navPage === item ? 'selected' : ''} aria-current={navPage === item ? 'page' : undefined} onClick={() => setPage(item)}><Icon name={item}/><span>{item === 'services' ? t.navServices : t[item]}</span></button>)}</nav>}</div>;
 }

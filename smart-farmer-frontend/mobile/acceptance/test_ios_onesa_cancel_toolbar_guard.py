@@ -25,12 +25,28 @@ class NativeIssuerCancelToolbar(unittest.TestCase):
             "frame.minY > bounds.minY + bounds.height * 0.75",
             '["Sign in to Onesa"]',
             '["Remember this browser"]',
-            "owner.webViews.firstMatch.exists",
             "cancelRevealAttempted = true",
             "press(forDuration: 0.15, thenDragTo: finish)",
+            # Run 48962011995: the fixed start point lay on the Password field
+            # and the drag never moved the page. Start on the static heading,
+            # record the drag, and repeat it once only for an unmoved control.
+            "let firstReveal = !cancelRevealAttempted",
+            "Date().timeIntervalSince($0) >= 5",
+            "guard firstReveal || (!cancelRevealRetried && settled && cancelRevealFrame == frame)",
+            "cancelRevealAt = Date()",
+            "let heading = title.frame, web = page.frame",
+            "heading.midY - web.minY >= bounds.height * 0.08",
+            "cancelRevealFrame = frame",
+            "renderObserved(.cancelRevealed)",
+            "cancelRevealRetried = true",
+            "renderObserved(.cancelRevealRetried)",
+            "dy: heading.midY - bounds.minY",
+            "dy: web.minY + 24 - bounds.minY",
         ):
             self.assertIn(required, body)
-        for unsafe in ("typeText(", "auth-submit", "redeemOnesa(", "smartfarmer://"):
+        self.assertEqual(body.count("press(forDuration:"), 1)
+        for unsafe in ("typeText(", "auth-submit", "redeemOnesa(", "smartfarmer://",
+                       "withNormalizedOffset: CGVector(dx: 0.52", "dy: 0.73", "dy: 0.39"):
             self.assertNotIn(unsafe, body)
 
     def test_failed_hittability_only_scrolls_once_then_rechecks_real_control(self):

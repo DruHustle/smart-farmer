@@ -26,5 +26,5 @@ appId: eu.onesa.smartfarmer
           timeout: 30000
       - runFlow: open.yaml
       - extendedWaitUntil:
-          visible: '^(Continue as .*|Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'
+          visible: '^(Continue as .*|Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'
           timeout: 45000

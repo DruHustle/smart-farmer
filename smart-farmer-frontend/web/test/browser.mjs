@@ -14,6 +14,7 @@ import {accountingJourneys} from './browser-accounting.mjs';
 import {forumJourneys} from './browser-forum.mjs';
 import {trackingJourneys} from './browser-tracking.mjs';
 import {viewerJourney} from './browser-viewer.mjs';
+import {taskUxJourney} from './browser-task-ux.mjs';
 import {nodeRedJourneys} from './browser-node-red.mjs';
 import {catalog} from '../src/locales.ts';
 import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
@@ -143,7 +144,7 @@ try {
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
   pass('Signed-out visitors navigate the nine-feature tour and mobile apps section without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px, en 390px)');
-  const context = await browser.newContext({viewport: {width: 390, height: 844}, timezoneId: 'America/Los_Angeles'});
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, timezoneId: 'America/Los_Angeles'}); await context.addInitScript(() => {try {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');} catch {/* storage is blocked in sandboxed and opaque-origin documents */}});
   watchContext(context); page = await context.newPage(); page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(15000);
   checkpoint('Register owner and acknowledge recovery code');
   await page.goto(ui);
@@ -292,6 +293,9 @@ try {
   checkpoint('Viewer invitation and read-only farm overview');
   await viewerJourney({browser, ui, apiCall, farm, token, sn, unique});
   pass('A separately invited viewer can open the farm summary without operational controls at 320px');
+  checkpoint('Overdue work leads and completes in one step; one-row phone navigation and setup steps');
+  await taskUxJourney({browser, ui, apiCall, catalog, unique});
+  pass('Overdue work is labelled and listed first; the assignee completes it with a note in one step that syncs to the API (en 320px, axe clean); the phone navigation is one row, setup steps hide per farm, More is grouped and Record work sits in the desktop toolbar');
 
   checkpoint('Phone and desktop notifications evidence');
   await more('notifications');

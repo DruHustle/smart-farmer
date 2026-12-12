@@ -6,7 +6,7 @@ import { textFor } from './i18n';
 import { createApi } from './api';
 
 export async function enableReminders(): Promise<void> {
-  if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('farm-tasks', { name: 'Smart Farmer', importance: Notifications.AndroidImportance.DEFAULT, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE });
+  if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('farm-tasks', { name: 'Onesa Farmer', importance: Notifications.AndroidImportance.DEFAULT, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE });
   const permission = await Notifications.requestPermissionsAsync();
   if (!permission.granted) throw new Error('permissionDenied');
 }
@@ -20,7 +20,7 @@ export async function scheduleTaskReminders(tasks: Task[], language: Language): 
     if (due.valueOf() <= Date.now() || due.valueOf() > Date.now() + 14 * 86_400_000) continue;
     await Notifications.scheduleNotificationAsync({
       identifier: `task-${task.id}-${task.version}`,
-      content: { title: 'Smart Farmer', body: textFor(language).taskReminder, data: { taskId: task.id } },
+      content: { title: 'Onesa Farmer', body: textFor(language).taskReminder, data: { taskId: task.id } },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: due, channelId: 'farm-tasks' },
     });
   }

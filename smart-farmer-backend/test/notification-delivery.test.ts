@@ -21,7 +21,7 @@ async function fixture(t: TestContext, lastMigration = "999") {
   const saved = Object.fromEntries(environmentKeys.map((k) => [k, process.env[k]]));
   Object.assign(process.env, {
     NODE_ENV: "test", NOTIFICATION_MODE: "live", PROVIDER_SECRET_KEY: randomBytes(32).toString("hex"),
-    RESEND_API_KEY: "fixture-only-resend-key", NOTIFICATION_FROM: "Smart Farmer <notifications-farmer@onesa.eu>",
+    RESEND_API_KEY: "fixture-only-resend-key", NOTIFICATION_FROM: "Onesa Farmer <notifications-farmer@onesa.eu>",
     RESEND_API_URL: "https://resend.fixture.invalid/emails", EXPO_PUSH_URL: "https://expo.fixture.invalid/send",
     EXPO_ACCESS_TOKEN: "fixture-only-expo-key", SMS_WEBHOOK_URL: "https://sms.fixture.invalid/send", SMS_WEBHOOK_TOKEN: "fixture-only-sms-key",
   });
@@ -84,15 +84,15 @@ async function fixture(t: TestContext, lastMigration = "999") {
 
 test("sender validation accepts one explicit mailbox and refuses header injection without enabling delivery", async (t) => {
   const f = await fixture(t);
-  for (const value of ["notifications-farmer@onesa.eu", "Smart Farmer <notifications-farmer@onesa.eu>", "Custom Operator <custom@example.org>"])
+  for (const value of ["notifications-farmer@onesa.eu", "Onesa Farmer <notifications-farmer@onesa.eu>", "Custom Operator <custom@example.org>"])
     assert.equal(validNotificationFrom(value), true, value);
-  for (const value of ["", "bad", "a@example.org,b@example.org", "Smart Farmer <a@example.org> <b@example.org>", "Smart Farmer\r\nBcc: other@example.org <a@example.org>", "Bad\0Name <a@example.org>"])
+  for (const value of ["", "bad", "a@example.org,b@example.org", "Onesa Farmer <a@example.org> <b@example.org>", "Onesa Farmer\r\nBcc: other@example.org <a@example.org>", "Bad\0Name <a@example.org>"])
     assert.equal(validNotificationFrom(value), false, value);
   process.env.NOTIFICATION_FROM = "Bad\nSender <a@example.org>";
   assert.equal(providerStatus().email.configured, false);
   assert.equal((await dispatchNotification("email", "test@example.org", { title: "test", body: "test" }, "fixture-id")).state, "unconfigured");
   process.env.NOTIFICATION_MODE = "disabled";
-  process.env.NOTIFICATION_FROM = "Smart Farmer <notifications-farmer@onesa.eu>";
+  process.env.NOTIFICATION_FROM = "Onesa Farmer <notifications-farmer@onesa.eu>";
   await deliverNotifications(f.db);
   assert.equal(f.calls.length, 0);
 });
@@ -145,7 +145,7 @@ test("encrypted request and synchronous commit precede POST; resumed retries kee
   assert.equal(f.calls.length, 2);
   assert.equal(f.calls[1].body, f.calls[0].body);
   assert.equal(f.calls[1].headers.get("Idempotency-Key"), item.id);
-  assert.equal(JSON.parse(f.calls[1].body).from, "Smart Farmer <notifications-farmer@onesa.eu>");
+  assert.equal(JSON.parse(f.calls[1].body).from, "Onesa Farmer <notifications-farmer@onesa.eu>");
   assert.deepEqual(final.request_cipher, frozen.request_cipher);
   assert.equal(final.request_prepared_at.toISOString(), frozen.request_prepared_at.toISOString());
   assert.equal(final.state, "accepted");
@@ -403,7 +403,7 @@ test("SMS uses the frozen body and push ambiguity is never automatically resent"
   await deliverNotifications(f.db, 1);
   assert.equal((await f.row(push.id)).state, "unknown");
   assert.equal(f.calls.length, 3);
-  assert.equal(JSON.parse(f.calls[2].body).title, "Smart Farmer");
+  assert.equal(JSON.parse(f.calls[2].body).title, "Onesa Farmer");
   assert.ok(!f.calls[2].body.includes("Original private note"));
 });
 

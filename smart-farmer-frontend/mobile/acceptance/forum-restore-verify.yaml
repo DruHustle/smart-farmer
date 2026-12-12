@@ -10,7 +10,8 @@ appId: eu.onesa.smartfarmer
     centerElement: true
     direction: UP
     timeout: 30000
-- tapOn:
-    id: forum-mode
-- tapOn:
-    id: forum-mode-option-all
+- runFlow:
+    file: open-choice.yaml
+    env:
+      CHOICE_ID: forum-mode
+      CHOICE_OPTION: all

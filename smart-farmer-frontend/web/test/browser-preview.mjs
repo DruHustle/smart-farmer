@@ -71,8 +71,9 @@ export async function previewJourney(browser, ui, api, catalog) {
       await syntheticOnesa(page, ui, api, language === 'en' ? 'sn' : language);
       await page.goto(ui);
       if (language === 'en') {
-        await page.getByRole('combobox', {name: catalog.sn.language}).selectOption('en');
-        await page.getByRole('heading', {name: t.welcome, exact: true}).waitFor();
+        // A first visit with no saved choice opens in English, and the choice persists.
+        await page.getByRole('combobox', {name: t.language, exact: true}).waitFor();
+        assert.equal(await page.locator('html').getAttribute('lang'), 'en');
         await page.reload();
         await page.getByRole('combobox', {name: t.language, exact: true}).waitFor();
       }
@@ -95,6 +96,15 @@ export async function previewJourney(browser, ui, api, catalog) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll at ${width}px`);
       await accessible(page, '.public-preview');
       await accessible(page, '.app-availability');
+      // The account-deletion explanation reads title first, then text, at every width.
+      await page.goto(ui + '/account-deletion');
+      const deletion = page.locator('.deletion-notice');
+      await deletion.getByText(t.deletionTitle, {exact: true}).waitFor();
+      const [deletionTitle, deletionText] = await Promise.all([deletion.locator('strong').boundingBox(), deletion.locator('p').boundingBox()]);
+      assert.ok(deletionTitle && deletionText && deletionText.y >= deletionTitle.y + deletionTitle.height - 1, `deletion title sits above its explanation at ${width}px`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll on account deletion at ${width}px`);
+      await page.goto(ui);
+      await preview.waitFor();
       signedOut.stop();
 
       const exchange = page.waitForResponse(api + '/v1/onesa/sessions');
@@ -137,11 +147,16 @@ export async function guestJourney(browser, ui, api, catalog) {
       await guest.getByRole('searchbox').fill(listing.title);
       await guest.getByRole('button', {name: t.search, exact: true}).click();
       await guest.getByRole('article', {name: listing.title}).first().waitFor();
+      // A search without results says so, even while the shared listing stays in view.
+      await guest.getByRole('searchbox').fill('no-such-synthetic-offer');
+      await guest.getByRole('button', {name: t.search, exact: true}).click();
+      await guest.getByText(t.guestNoMatches, {exact: true}).waitFor();
+      await shared.waitFor();
       // Service offers are also open to guests.
       await guest.getByRole('button', {name: t.services, exact: true}).click();
       assert.equal(new URL(page.url()).search, '?page=services');
       if (services.items.length) await guest.getByRole('article', {name: services.items[0].name}).first().waitFor();
-      else await guest.getByText(t.noData, {exact: true}).waitFor();
+      else await guest.getByText(t.guestEmptyServices, {exact: true}).waitFor();
       assert.equal(await guest.getByRole('button', {name: t.guestBook}).count() > 0, services.items.length > 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll at ${width}px`);
       await accessible(page, '.guest-market');

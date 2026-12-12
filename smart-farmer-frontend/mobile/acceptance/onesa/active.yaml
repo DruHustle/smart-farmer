@@ -2,7 +2,7 @@ appId: eu.onesa.smartfarmer
 ---
 # Some authorized Portal devices immediately return to the product bridge.
 - extendedWaitUntil:
-    visible: '^(Continue as .*|Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'
+    visible: '^(Continue as .*|Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'
     timeout: 45000
 - runFlow:
     when:

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Smart Farmer",
-  "short_name": "Smart Farmer",
-  "lang": "sn-ZW",
+  "name": "Onesa Farmer",
+  "short_name": "Onesa Farmer",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

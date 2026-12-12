@@ -20,12 +20,12 @@ test('Cancellation tests complete translated denial text and remains signed out'
     const str = line.trim().slice(line.trim().indexOf(':') + 1).trim();
     assert.ok(str.startsWith("'") && str.endsWith("'"), 'Quoted YAML regex must be complete');
     const re = new RegExp(str.slice(1, -1));
-    for (const message of ['Onesa did not grant access to Smart Farmer.',
+    for (const message of ['Onesa did not grant access to Onesa Farmer.',
       'Onesa sign-in was cancelled. You can try again.',
       'Kupinda neOnesa kwamiswa. Unogona kuedzazve.',
       'Ukungena nge-Onesa kumisiwe. Ungazama futhi.',
-      'Onesa haina kupa mvumo yekupinda muSmart Farmer.',
-      'I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer.']) {
+      'Onesa haina kupa mvumo yekupinda muOnesa Farmer.',
+      'I-Onesa kayinikanga imvumo yokungena ku-Onesa Farmer.']) {
       assert.ok(re.test(message), 'Both issuer-denial and OS-dismiss messages are accepted');
     }
     assert.ok(!re.test('Login successful'));

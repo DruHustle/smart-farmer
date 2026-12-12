@@ -16,12 +16,12 @@ appId: eu.onesa.smartfarmer
           timeout: 30000
       - assertNotVisible: {id: tab-forum}
       - scrollUntilVisible:
-          element: '^(Onesa did not grant access to Smart Farmer[.]|Onesa sign-in was cancelled[.] You can try again[.]|Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.]|Kupinda neOnesa kwamiswa[.] Unogona kuedzazve[.]|Ukungena nge-Onesa kumisiwe[.] Ungazama futhi[.])$'
+          element: '^(Onesa did not grant access to Onesa Farmer[.]|Onesa sign-in was cancelled[.] You can try again[.]|Onesa haina kupa mvumo yekupinda muOnesa Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Onesa Farmer[.]|Kupinda neOnesa kwamiswa[.] Unogona kuedzazve[.]|Ukungena nge-Onesa kumisiwe[.] Ungazama futhi[.])$'
           direction: DOWN
           timeout: 30000
           visibilityPercentage: 50
           centerElement: false
-      - assertVisible: '^(Onesa did not grant access to Smart Farmer[.]|Onesa sign-in was cancelled[.] You can try again[.]|Onesa haina kupa mvumo yekupinda muSmart Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Smart Farmer[.]|Kupinda neOnesa kwamiswa[.] Unogona kuedzazve[.]|Ukungena nge-Onesa kumisiwe[.] Ungazama futhi[.])$'
+      - assertVisible: '^(Onesa did not grant access to Onesa Farmer[.]|Onesa sign-in was cancelled[.] You can try again[.]|Onesa haina kupa mvumo yekupinda muOnesa Farmer[.]|I-Onesa kayinikanga imvumo yokungena ku-Onesa Farmer[.]|Kupinda neOnesa kwamiswa[.] Unogona kuedzazve[.]|Ukungena nge-Onesa kumisiwe[.] Ungazama futhi[.])$'
       - assertNotVisible: {id: tab-forum}
 - runFlow:
     when:

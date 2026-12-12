@@ -88,7 +88,7 @@ export function GuestMarket({t, lang, tab, shared, busy, onTab, onSignIn}: {
     {highlight && <div className="guest-shared"><span className="eyebrow">{t.guestShared}</span>{listing(highlight, true)}</div>}
     {list.loading && <p role="status">{t.loading}</p>}
     {list.failed && <p role="status" className="notice">{t.guestUnavailable} <button type="button" className="text-button" onClick={() => setAttempt(n => n + 1)}>{t.retry}</button></p>}
-    {!list.loading && !list.failed && !list.items.length && <p className="muted">{t.noData}</p>}
+    {!list.loading && !list.failed && !list.items.length && (search || !highlight) && <p className="muted guest-empty" role="status">{search ? t.guestNoMatches : tab === 'market' ? t.guestEmptyMarket : t.guestEmptyServices}</p>}
     <div className="guest-grid">{list.items.filter(row => row.id !== highlight?.id).map(row => tab === 'market' ? listing(row, false) : service(row))}</div>
     {list.nextCursor && <button type="button" className="secondary guest-more" disabled={moreBusy} onClick={() => void more()}>{t.loadMore}</button>}
   </section>;

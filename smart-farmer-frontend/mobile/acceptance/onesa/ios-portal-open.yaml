@@ -2,5 +2,5 @@ appId: eu.onesa.smartfarmer
 ---
 # Inspect the already-open external browser after native browser consent.
 - extendedWaitUntil:
-    visible: '^(Sign in to Onesa|Email address|Cancel sign-in|Continue as .*|Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$'
+    visible: '^(Sign in to Onesa|Email address|Cancel sign-in|Continue as .*|Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$'
     timeout: 45000

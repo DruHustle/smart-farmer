@@ -201,7 +201,7 @@ if (process.argv[2] === 'seed') {
   console.log('Verified native reviewed plan, expense, bag-priced stock reservation, unconfirmed service request, explicit simulator command, and private motion acknowledgement.');
   console.log('Verified native forum topic/search, cross-farm reading/report privacy, one explicitly shared discussion, author edit/reply/removal, owner hide/restore, and no offline publication replay after restart.');
 } else if (process.argv[2] === 'proxy') {
-  createServer((incoming, outgoing) => {
+  const proxy = createServer((incoming, outgoing) => {
     // Observe only finite route templates and response metadata, never private
     // request paths, query strings, headers, account IDs or record bodies.
     const path = (incoming.url || '').split('?')[0];
@@ -221,5 +221,9 @@ if (process.argv[2] === 'seed') {
     const upstream = request(origin + incoming.url, { method: incoming.method, headers: incoming.headers }, response => { outgoing.writeHead(response.statusCode, response.headers); response.pipe(outgoing); });
     upstream.on('error', () => { outgoing.writeHead(503); outgoing.end(); });
     incoming.pipe(upstream);
-  }).listen(3001, '127.0.0.1', () => console.log('Native acceptance network proxy ready.'));
+  });
+  // Keep idle connections open longer than the simulator reuses them: Node's
+  // 5 s default can close one just as iOS sends a POST it will not resend.
+  proxy.keepAliveTimeout = 600_000;
+  proxy.listen(3001, '127.0.0.1', () => console.log('Native acceptance network proxy ready.'));
 }

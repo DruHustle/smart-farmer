@@ -40,6 +40,15 @@ const locationInput = z
   })
   .strict()
   .refine((v) => (v.latitude === null) === (v.longitude === null));
+/** Model calls allowed per UTC day (AI_DAILY_REQUEST_LIMIT, default 25); 0 turns model calls off. */
+export function aiDailyRequestLimit() {
+  const value = Number(process.env.AI_DAILY_REQUEST_LIMIT ?? 25);
+  return Number.isInteger(value) && value >= 0 ? value : 25;
+}
+/** Many free models wrap the requested JSON in a Markdown code fence; accept that, nothing else. */
+export function modelJson(content: unknown) {
+  return String(content ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+}
 export function providerStatus() {
   const live = process.env.NOTIFICATION_MODE === "live",
     sim =
@@ -562,22 +571,29 @@ export function registerFarmOperations(app: FastifyInstance, ctx: Context) {
       ];
       if(b.image&&!b.imageConsent)throw new ApiError('image_consent_required');
       const image=b.image?await advisorImage(b.image):null;
-      if (!s.aiEnabled || !providerStatus().ai.configured)
-        return {
+      const recordBased = (provider: string, extra: string[] = []) => ({
           mode: "record_based",
-          provider: "unconfigured",
+          provider,
           answer:
             b.language === "en"
-              ? `Project: ${p.name}. Open tasks: ${tasks.length}. Record measurements and observations, and ask an extension officer or veterinarian about urgent concerns. The AI provider is not connected; no photo has been analysed.`
+              ? `Project: ${p.name}. Open tasks: ${tasks.length}. Record measurements and observations, and ask an extension officer or veterinarian about urgent concerns. ${provider === "daily_limit" ? "Today's free AI allowance is used up, so this answer comes from your records; try again tomorrow" : "The AI provider is not connected"}; no photo has been analysed.`
               : b.language === "sn"
               ? `Chirongwa: ${p.name}. Mabasa asati apera: ${tasks.length}. Nyora zvakayerwa nezvakaonekwa; bvunza munhu ane ruzivo kana pane ngozi.`
               : `Uhlelo: ${p.name}. Imisebenzi engakapheli: ${tasks.length}. Bhala okulinganisiweyo lokubonileyo; buza ingcitshi nxa kulengozi.`,
-          limitations,
+          limitations: [...limitations, ...extra],
           referenceIds: refs.map((x) => x.id),
           proposals: [],
           imageAnalysed:false,
           languageReview:b.language==='en'?'not_required':'pending',
-        };
+        });
+      if (!s.aiEnabled || !providerStatus().ai.configured) return recordBased("unconfigured");
+      // Each model call takes one place in today's (UTC) allowance, so a free provider quota is never exceeded.
+      const dailyLimit = aiDailyRequestLimit();
+      const reserved = dailyLimit > 0 && (await ctx.db.query(
+        "INSERT INTO ai_daily_usage(day,requests) VALUES((now() AT TIME ZONE 'UTC')::date,1) ON CONFLICT(day) DO UPDATE SET requests=ai_daily_usage.requests+1 WHERE ai_daily_usage.requests<$1 RETURNING requests",
+        [dailyLimit],
+      )).rowCount === 1;
+      if (!reserved) return recordBased("daily_limit", ["daily_ai_limit_reached"]);
       const records = (
         await ctx.db.query(
           "SELECT type,observed_at,recorded_at,note,details FROM project_records WHERE farm_id=$1 AND project_id=$2 ORDER BY observed_at DESC LIMIT 12",
@@ -626,7 +642,7 @@ export function registerFarmOperations(app: FastifyInstance, ctx: Context) {
       );
       let parsed: any;
       try {
-        parsed = JSON.parse(response.choices?.[0]?.message?.content || "");
+        parsed = JSON.parse(modelJson(response.choices?.[0]?.message?.content));
       } catch {
         throw new ApiError("invalid_provider_response", 502);
       }

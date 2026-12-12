@@ -29,7 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
-import { createDeviceNetworkEvidence, deviceNetworkStage } from "./device-fixture/network-evidence.mjs";
+import { createDeviceNetworkEvidence, deviceNetworkStage, portalAccountReceipt, portalAccountStage } from "./device-fixture/network-evidence.mjs";
 
 const scripts = dirname(fileURLToPath(import.meta.url)),
   farmer = resolve(scripts, "..");
@@ -219,6 +219,7 @@ async function publicApi(path, data, bearer) {
 }
 const page =
   '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onesa account</title><link rel="stylesheet" href="/portal.css"><div id="root"></div><script src="/portal.js" defer></script></html>';
+const DEVICE_KEEP_ALIVE_MS = 600_000;
 async function listen(origin, isPortal) {
   const networkEvidence = createDeviceNetworkEvidence(isPortal ? 'portal' : 'farmer');
   const handleRequest = (request, response) => {
@@ -243,6 +244,11 @@ async function listen(origin, isPortal) {
         headers["x-portal-proxy-key"] = proxyKey;
         headers["x-portal-client-ip"] = "127.0.0.1";
       }
+      const accountStage = portalAccountStage(request.method, path, isPortal);
+      const accountReceipt = (status) => {
+        const receipt = portalAccountReceipt(accountStage, status);
+        if (receipt) console.log(receipt);
+      };
       const upstream = http.request(
         {
           hostname: "127.0.0.1",
@@ -260,11 +266,13 @@ async function listen(origin, isPortal) {
             : undefined;
           if (action && Number.isInteger(reply.statusCode))
             console.log(`ONESA_DEVICE_PORTAL ${action} ${reply.statusCode}`);
+          accountReceipt(reply.statusCode);
           response.writeHead(reply.statusCode, reply.headers);
           reply.pipe(response);
         },
       );
       upstream.on("error", () => {
+        accountReceipt("upstream-error");
         response.writeHead(502);
         response.end();
       });
@@ -317,7 +325,16 @@ async function listen(origin, isPortal) {
   const addresses = origin.hostname === "localhost" ? ["127.0.0.1", "::1"] : [origin.hostname];
   for (const host of addresses) {
     const server = https.createServer(tls, handleRequest);
-    server.on('tlsClientError', error => networkEvidence.tls(error));
+    // Node closes an idle keep-alive connection after 5 s, but iOS reuses it
+    // later and does not resend a POST lost on that closed connection. Run
+    // 48796402863's join failed in 95 ms and never reached Farmer this way.
+    server.keepAliveTimeout = DEVICE_KEEP_ALIVE_MS;
+    // Time each failed handshake from TCP accept. Node 24 links the failed
+    // TLS socket to its accepted TCP socket as `_parent`; nothing about the
+    // socket itself is logged.
+    const accepted = new WeakMap();
+    server.on('connection', socket => accepted.set(socket, performance.now()));
+    server.on('tlsClientError', (error, socket) => networkEvidence.tls(error, accepted.get(socket?._parent)));
     servers.push(server);
     server.listen({ port: Number(origin.port), host });
     await once(server, "listening");
@@ -388,11 +405,14 @@ try {
        import {authorizeErrorCategory} from ${JSON.stringify(new URL('./device-fixture/authorize-error.mjs', import.meta.url).href)};
        const app = await buildApp({logging:false});
        app.addHook('onError', async (request, reply, error) => {
-         if (request.method !== 'GET' || request.url.split('?')[0] !== '/api/v1/identity/auth') return;
+         const path = request.url.split('?')[0];
+         const surface = path === '/api/v1/identity/auth' ? 'AUTHORIZE' :
+           path === '/api/v1/account/config' || path.startsWith('/api/v1/account/interaction/') ? 'ACCOUNT' : null;
+         if (request.method !== 'GET' || !surface) return;
          const status = error.statusCode ?? error.status;
          if (status >= 400 && status < 500) return;
          const category = authorizeErrorCategory(error);
-         console.log('ONESA_DEVICE_AUTHORIZE_ERROR ' + category);
+         console.log('ONESA_DEVICE_' + surface + '_ERROR ' + category);
        });
        await app.listen({host:'127.0.0.1',port:46506});`,
     ],

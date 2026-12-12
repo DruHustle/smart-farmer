@@ -6,11 +6,12 @@ import {nodeRedPhrases} from './node-red-locales.ts';
 import {accountingPhrases} from './accounting-locales.ts';
 import {trackingMarketPhrases} from './tracking-market-locales.ts';
 import {previewPhrases} from './preview-locales.ts';
+import {uxPhrases} from './ux-locales.ts';
 /** Preliminary translations; agricultural terminology requires native-speaker review. */
 export const phrases = {
-  ...validationPhrases, ...completionPhrases, ...accountingPhrases, ...nodeRedPhrases, ...trackingMarketPhrases, ...previewPhrases,
+  ...validationPhrases, ...completionPhrases, ...accountingPhrases, ...nodeRedPhrases, ...trackingMarketPhrases, ...previewPhrases, ...uxPhrases,
   language: ['Mutauro', 'Ulimi'],
-  farmerApps: ['Maapp eSmart Farmer', 'Ama-app eSmart Farmer'],
+  farmerApps: ['Maapp eOnesa Farmer', 'Ama-app e-Onesa Farmer'],
   notPublished: ['Haisati yaburitswa', 'Ayikakhitshwa'],
   forum: ['Dare', 'Inkundla'],
   forum_already_reported: ['Watotumira chichemo chemashoko aya.', 'Usuthumele isikhalazo ngalo mbhalo.'],
@@ -28,15 +29,16 @@ export const phrases = {
 
   today: ['Nhasi', 'Lamuhla'], farm: ['Purazi rangu', 'Ipulazi lami'], market: ['Musika', 'Imakethe'], services: ['Mabasa nemichina', 'Imisebenzi lemishini'], more: ['Zvimwe', 'Okunye'],
   // Homepage positioning: English approved; these Shona/Ndebele drafts await fluent review.
-  welcome: ['Ziva zvinodiwa nepurazi rako nhasi.', 'Yazi okufunwa lipulazi lakho lamuhla.'],
-  intro: ['Chengeta purazi rako rakarongeka, kubva kumabasa ezuva nezuva kusvika pakutengesa.', 'Gcina ipulazi lakho lihlelekile, kusukela emisebenzini yansuku zonke kusiya ekuthengiseni.'],
+  footerLine: ['Onesa Farmer · Yakadyarwa nehanya', 'Onesa Farmer · Kuhlanyelwe ngokunakekela'],
+  welcome: ['Kubva pamvura yekutanga kusvika kumusika.', 'Kusukela ezulwini lokuqala kusiya emakethe.'],
+  intro: ['Mabasa, goho nemari panzvimbo imwe.', 'Imisebenzi, isivuno lemali endaweni eyodwa.'],
   heroAdvice: ['Mazano neAI', 'Izeluleko le-AI'],
   heroWeather: ['Mamiriro ekunze nezviziviso', 'Umkhathi lezaziso'],
   heroMarkets: ['Misika nevatengi', 'Izimakethe labathengi'],
   heroServices: ['Mabasa nerubatsiro', 'Imisebenzi loncedo'],
   heroMoney: ['Mari nemaakaundi', 'Imali lama-akhawunti'],
-  harvestExample: ['Muenzaniso wegoho rakanyorwa', 'Isibonelo sesivuno esibhaliweyo'],
-  harvestExampleDetail: ['Uyu muenzaniso. Nyora munda nemakirogiramu awakakohwa. Uchazviwana muzvinyorwa zvako zvichangobva kuitwa.', 'Lesi yisibonelo. Bhala insimu lamakhilogiramu owavunileyo. Uzawathola kumarekhodi akho asanda kubhalwa.'],
+  harvestExample: ['Kirogiramu imwe neimwe inokosha.', 'Ikhilogiramu ngayinye iyabaluleka.'],
+  harvestExampleDetail: ['Muenzaniso: munda nemakirogiramu awo, zvakachengetwa pamwe chete.', 'Isibonelo: insimu lamakhilogiramu ayo, kugcinwe ndawonye.'],
   sampleMaizeField: ['Munda wechibage wekuchamhembe', 'Insimu yomumbu esenyakatho'],
   discardActivityDraft: ['Bvisa zvawanyora zvisati zvatumirwa nemafaira awasarudza?', 'Susa okungakathunyelwa lamafayela owakhethileyo?'],
   activityDraftSaved: ['Zvawanyora zvachengetwa pamudziyo uno. Vhura zvakare kuti uenderere mberi.', 'Okubhalileyo kugcinwe kulumakhalekhukhwini. Vula futhi ukuze uqhubeke.'],
@@ -45,10 +47,10 @@ export const phrases = {
   nextFieldTask: ['Basa remumunda rinotevera', 'Umsebenzi wensimu olandelayo'],
   heroRecords: ['Zvinyorwa neruzivo', 'Imibhalo lolwazi'],
   heroUpcoming: ['Zviri kuuya: mhinduro dzeAI nefungidziro yemamiriro ekunze.', 'Okuzayo: izimpendulo ze-AI lezibikezelo zezulu.'],
-  returnToApp: ['Dzokera muSmart Farmer', 'Buyela ku-Smart Farmer'],
-  signInAccessDenied: ['Hauna kupiwa mvumo yekupinda muSmart Farmer. Kana uchida kupinda, bata mutungamiriri wako.', 'Awuphiwanga imvumo yokungena ku-Smart Farmer. Nxa ufuna ukungena, xhumana lomphathi wakho.'],
-  deletionTitle: ['Kudzima akaundi yeSmart Farmer', 'Susa i-akhawunti yeSmart Farmer'],
-  deletionInfo: ['Pinda kuti ukumbire kudzima akaundi yako yeSmart Farmer nemashoko ako. Chikumbiro chichaongororwa. Akaundi yako yeOnesa icharamba iripo.', 'Ngena ukuze ucele ukuthi i-akhawunti yakho yeSmart Farmer lolwazi lwakho kususwe. Isicelo sizahlolwa. I-akhawunti yakho ye-Onesa izahlala ikhona.'],
+  returnToApp: ['Dzokera muOnesa Farmer', 'Buyela ku-Onesa Farmer'],
+  signInAccessDenied: ['Hauna kupiwa mvumo yekupinda muOnesa Farmer. Kana uchida kupinda, bata mutungamiriri wako.', 'Awuphiwanga imvumo yokungena ku-Onesa Farmer. Nxa ufuna ukungena, xhumana lomphathi wakho.'],
+  deletionTitle: ['Kudzima akaundi yeOnesa Farmer', 'Susa i-akhawunti ye-Onesa Farmer'],
+  deletionInfo: ['Pinda kuti ukumbire kudzima akaundi yako yeOnesa Farmer nemashoko ako. Chikumbiro chichaongororwa. Akaundi yako yeOnesa icharamba iripo.', 'Ngena ukuze ucele ukuthi i-akhawunti yakho ye-Onesa Farmer lolwazi lwakho kususwe. Isicelo sizahlolwa. I-akhawunti yakho ye-Onesa izahlala ikhona.'],
   deletionConfirm: ['Ndinoda kukumbira kuti akaundi yangu nemashoko angu zvidzimwe.', 'Ngifuna ukucela ukususwa kwe-akhawunti yami lolwazi lwami.'],
   deletionSubmit: ['Tumira chikumbiro chekudzima', 'Thumela isicelo sokususa'],
   deletionPending: ['Chikumbiro chako chagamuchirwa. Chakamirira kuongororwa.', 'Isicelo sakho samukelwe. Silindele ukuhlolwa.'],
@@ -62,6 +64,8 @@ export const phrases = {
   onesaSignIn: ['Pinda', 'Ngena'], onesa_unavailable: ['Kupinda hakusi kuwanikwa pari zvino.', 'Ukungena akutholakali okwamanje.'],
   signIn: ['Pinda', 'Ngena'], register: ['Gadzira purazi', 'Dala ipulazi'], username: ['Zita rekupinda', 'Ibizo lokungena'], password: ['Pasiwedhi', 'Igama lokudlula'], farmName: ['Zita repurazi', 'Ibizo lepulazi'],
   createFirstFarm: ['Gadzira purazi', 'Dala ipulazi'],
+  firstFarmTitle: ['Gadzira purazi rako', 'Dala ipulazi lakho'],
+  firstFarmIntro: ['Gadzira purazi rako kuti utange kuchengeta zvinyorwa. Kana wakakokwa kupurazi remumwe munhu, gamuchira kukokwa pazasi.', 'Dala ipulazi lakho ukuze uqalise ukugcina imibhalo. Nxa umenywe epulazini lomunye, yamukela isimemo ngezansi.'],
   noFarmMembership: ['Hausati uri nhengo yepurazi. Isa kodhi yekukokwa kuti ubatane nepurazi.', 'Awukabi lilunga lepulazi. Faka ikhodi yesimemo ukuze ujoyine ipulazi.'],
   passwordHint: ['Mavara 12 kana kupfuura.', 'Izinhlamvu ezingu-12 kumbe ngaphezulu.'], continue: ['Enderera', 'Qhubeka'], logout: ['Buda muakaundi', 'Phuma ku-akhawunti'], lock: ['Kiya', 'Khiya'],
   offlineUnlock: ['Vhura zvinyorwa zvepurazi zvakachengetwa', 'Vula amarekhodi epulazi agciniweyo'], offlineUnlockHint: ['Shandisa zita remushandisi repurazi nepasiwedhi zvawakashandisa kuchengetedza zvinyorwa mubhurawuza rino.', 'Sebenzisa ibizo lomsebenzisi wepulazi lephasiwedi owazisebenzisa ukugcina amarekhodi kulesi siphequluli.'],
@@ -132,7 +136,8 @@ export const languageOptions = [
   {value: 'en', name: 'English'},
 ] as const;
 export function readLanguage(value: string | null): Lang {
-  return languageOptions.find(option => option.value === value)?.value ?? 'sn';
+  // A first visit (no saved choice) opens in English; a saved choice is kept.
+  return languageOptions.find(option => option.value === value)?.value ?? 'en';
 }
 export function label(words: Words, key: string): string {return words[key as Key] ?? (/^(kg|g|l|ml|mm|cm|m|m2|m3|ha|h|s|bar|kPa|V|A|kW|kWh|rpm|pH|°C|C|%|l\/min|m3\/h|km\/h)$/.test(key) ? key : words.unknown);}
 export function errorLabel(words: Words, error: unknown): string {const code = error instanceof Error ? error.message : String(error); if (code === 'Failed to fetch' || code === 'Load failed' || code === 'TimeoutError' || code.includes('aborted')) return words.network_error; return words[code as Key] ?? words.error;}

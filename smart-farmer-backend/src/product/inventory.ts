@@ -81,6 +81,31 @@ export function registerInventory(app: FastifyInstance, ctx: Context) {
       return next;
     });
   });
+  // Managers choose when a stock item counts as low; null removes the alert.
+  app.put("/v1/farms/:farmId/stock/:itemId/reorder-level", async (req, reply) => {
+    const a = await auth(ctx, req, reply, manageRoles);
+    if (!a) return;
+    const { itemId } = z.object({ itemId: uuid }).parse(req.params);
+    const b = z.object({ reorderLevel: quantity.nullable() }).strict().parse(req.body);
+    return ctx.transaction(async (c) => {
+      await lockProductMembership(c, a.farmId, a.actor, manageRoles);
+      const item = row(
+        (await c.query("SELECT id,unit FROM stock_items WHERE farm_id=$1 AND id=$2", [a.farmId, itemId])).rows[0],
+      );
+      if (b.reorderLevel === null) {
+        await c.query("DELETE FROM stock_reorder_levels WHERE farm_id=$1 AND stock_item_id=$2", [a.farmId, itemId]);
+        return { stockItemId: itemId, reorderLevel: null };
+      }
+      if (!["g", "kg", "ml", "l"].includes(item.unit) && !Number.isInteger(b.reorderLevel))
+        throw new ApiError("whole_count_required");
+      // A changed level starts a fresh check, so a still-low item alerts at its new level.
+      await c.query(
+        "INSERT INTO stock_reorder_levels(farm_id,stock_item_id,reorder_level,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT(farm_id,stock_item_id) DO UPDATE SET reorder_level=$3,updated_by=$4,updated_at=now(),low_since=CASE WHEN stock_reorder_levels.reorder_level=$3 THEN stock_reorder_levels.low_since END",
+        [a.farmId, itemId, b.reorderLevel, a.actor],
+      );
+      return { stockItemId: itemId, reorderLevel: b.reorderLevel };
+    });
+  });
   app.get("/v1/farms/:farmId/stock/:itemId/valuations", async (req, reply) => {
     const a = await auth(ctx, req, reply, manageRoles);
     if (!a) return;

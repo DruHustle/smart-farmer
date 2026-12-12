@@ -7,10 +7,11 @@ appId: eu.onesa.smartfarmer
     centerElement: true
     direction: DOWN
     timeout: 30000
-- tapOn:
-    id: forum-filter-topic
-- tapOn:
-    id: forum-filter-topic-option-crops
+- runFlow:
+    file: open-choice.yaml
+    env:
+      CHOICE_ID: forum-filter-topic
+      CHOICE_OPTION: crops
 - scrollUntilVisible:
     element:
       id: forum-search
@@ -27,30 +28,24 @@ appId: eu.onesa.smartfarmer
       true: ${!['', 'Tsvaga muhurukuro', 'Dinga ezingxoxweni'].includes(maestro.copiedText)}
     commands:
       # A retained search may place the caret in the middle when tapped.
-      - runFlow:
-          when:
-            platform: Android
-          commands:
-            - longPressOn:
-                id: forum-search
-            - tapOn: '^Select All$'
-            - eraseText: 1
-      - runFlow:
-          when:
-            platform: iOS
-          commands:
-            # Keep the caret after this short fixture query without depending
-            # on the iOS selection menu appearing after a long press.
-            - tapOn:
-                id: forum-search
-                point: '95%,50%'
-            - eraseText: 100
+      - runFlow: forum-search-clear.yaml
 - copyTextFrom:
     id: forum-search
 # An empty field can expose its accessibility label in either supported language.
 # Check that empty state before typing, then assert the exact resulting query.
 - assertTrue: ${['', 'Tsvaga muhurukuro', 'Dinga ezingxoxweni'].includes(maestro.copiedText)}
 - inputText: Native community discussion
+- copyTextFrom:
+    id: forum-search
+- runFlow:
+    # Fast XCTest typing can occasionally land part of the string at an
+    # earlier caret in this local, unsent draft. Clear and type it once more;
+    # the exact query is still asserted before Search sends anything.
+    when:
+      true: ${maestro.copiedText !== 'Native community discussion'}
+    commands:
+      - runFlow: forum-search-clear.yaml
+      - inputText: Native community discussion
 - assertVisible:
     id: forum-search
     text: '(?-i)^Native community discussion$'

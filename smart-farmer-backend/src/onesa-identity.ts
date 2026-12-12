@@ -103,13 +103,18 @@ export function openGrant(value: string, bearer: string) {
   } catch { throw new ApiError('unauthorized',401); }
 }
 
+export const signInExchangesPerMinute = 30;
+
 export function registerOnesa(app: FastifyInstance, ctx: Context, config: Config | null, localCredentials: boolean) {
   app.get('/v1/onesa/config', async () => ({
     ...(config ? {issuer:config.issuer, clientId:config.clientId, callback:config.callback, ...(config.managed && {audience:config.managed.audience,nativeClientId:config.managed.nativeClientId}),
       ...(config.signup ? {signup:true} : {})} : {enabled:false}),
     ...(localCredentials ? {local_credentials:true} : {}),
   }));
-  app.post('/v1/onesa/sessions', {config:{rateLimit:{max:12,timeWindow:'1 minute'}}}, async req => {
+  // Farmers often sign in together from one shared connection (a farm hotspot,
+  // a training day or a mobile carrier's shared address). Each exchange needs a
+  // single-use central authorization code, so this bound only limits junk codes.
+  app.post('/v1/onesa/sessions', {config:{rateLimit:{max:signInExchangesPerMinute,timeWindow:'1 minute'}}}, async req => {
     if (!config) throw new ApiError('onesa_unavailable',503);
     const input = z.object({code:z.string().min(1).max(4096),verifier:z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),language:z.enum(['sn','nd']), native:z.literal(true).optional(), nonce:z.string().regex(/^[A-Za-z0-9_-]{43,128}$/).optional()}).strict().parse(req.body);
     if (config.managed && !input.nonce) throw new ApiError('unauthorized',401);

@@ -39,14 +39,14 @@ function fill(values: Record<string, string>): string {
 export type FarmerEmailContent = { title: string; body: string; language?: string };
 export function renderNotificationEmail(content: FarmerEmailContent, verification = false): string {
   const language = content.language === "nd" ? "nd" : content.language === "sn" ? "sn" : "en";
-  const actionLabel = language === "nd" ? "Vula Smart Farmer" : language === "sn" ? "Vhura Smart Farmer" : "Open Smart Farmer";
+  const actionLabel = language === "nd" ? "Vula Onesa Farmer" : language === "sn" ? "Vhura Onesa Farmer" : "Open Onesa Farmer";
   const origin = webOrigin(process.env.WEB_ORIGIN ?? "https://farmer.onesa.eu");
   const code = verification && /^\d{6}$/.test(content.body.trim());
   return fill({ LANG: language, TITLE: escapeHtml(content.title), PREHEADER: escapeHtml(content.title),
-    BRAND: "Smart Farmer", MONOGRAM: "SF", ACCENT: "#235f43", SOFT: "#e8f1e5", LABEL: "SMART FARMER",
+    BRAND: "farmer", MONOGRAM: "OF", ACCENT: "#235f43", SOFT: "#e8f1e5", LABEL: "ONESA FARMER",
     HEADING: escapeHtml(content.title),
     CONTENT: code ? `<div class="panel ink" style="padding:24px 16px;margin:4px 0 24px;background:#e8f1e5;border:1px solid #dfe5dc;border-radius:10px;text-align:center;font-family:Consolas,monospace;font-size:36px;line-height:44px;font-weight:bold;letter-spacing:6px;color:#20382d;">${escapeHtml(content.body.trim())}</div><p class="muted" style="font-size:13px;text-align:center;margin:0;">10 min</p>` : paragraphs(content.body),
     ACTION: button(origin, actionLabel, "#235f43"), FALLBACK: "",
-    NOTE: "Smart Farmer &nbsp;&middot;&nbsp; onesa.eu", FOOTER: "farmer.onesa.eu",
+    NOTE: "Onesa Farmer &nbsp;&middot;&nbsp; onesa.eu", FOOTER: "farmer.onesa.eu",
   });
 }

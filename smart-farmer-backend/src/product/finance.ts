@@ -363,7 +363,7 @@ export async function summaryPdf(summary: any, language: "sn" | "nd") {
     doc = new PDFDocument({
       margin: 48,
       size: "A4",
-      info: { Title: h.title, Author: "Smart Farmer" },
+      info: { Title: h.title, Author: "Onesa Farmer" },
     });
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {

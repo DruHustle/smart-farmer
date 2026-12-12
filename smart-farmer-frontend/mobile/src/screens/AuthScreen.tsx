@@ -112,7 +112,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
         await api.request('/v1/recover', 'POST', { username: username.trim(), recoveryCode: code.trim(), password });
         setMode('signIn'); setRecoveringUsername(username.trim().toLowerCase()); setCode('');
       }
-      const identity = await api.request<Omit<Session, 'origin'>>('/v1/sessions', 'POST', { username: username.trim(), password, deviceName: `Smart Farmer · ${Platform.OS}` });
+      const identity = await api.request<Omit<Session, 'origin'>>('/v1/sessions', 'POST', { username: username.trim(), password, deviceName: `Onesa Farmer · ${Platform.OS}` });
       const session: Session = { ...identity, origin, localFixture: true };
       if (mode === 'recover' || recoveringUsername === identity.username) {
         const renewed = await createApi(origin, session.token).request<{ recoveryCode: string }>('/v1/recovery-codes', 'POST', { password });

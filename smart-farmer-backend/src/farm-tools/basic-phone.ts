@@ -72,14 +72,14 @@ export function registerBasicPhone(app:FastifyInstance,ctx:Context){
       AND l.revoked_at IS NULL AND l.access_expires_at>now()
       AND ($2::text IS NULL AND l.linked_at IS NOT NULL OR $2::text IS NOT NULL AND l.code_hash=$2 AND l.expires_at>now())
       ORDER BY l.created_at DESC LIMIT 1`,[digest(b.from),linkMatch?digest(linkMatch[1].toUpperCase()):null])).rows[0];
-    if(!link)return answer('Open Smart Farmer, verify your phone number and request a new phone-access code. Send LINK followed by that code.');
+    if(!link)return answer('Open Onesa Farmer, verify your phone number and request a new phone-access code. Send LINK followed by that code.');
     // A linked phone does not bypass Onesa: recheck the original live session and
     // current central product grant on every request, including provider replays.
     const bearer=openSecret(link.session_cipher,'phone-session:'+link.id);
     const authRequest={headers:{authorization:'Bearer '+bearer}} as FastifyRequest;
     const authReply={code(){return this;},send(){return this;}} as unknown as FastifyReply;
     const userId=await ctx.user(authRequest,authReply);
-    if(!userId||userId!==link.user_id)return answer('Phone access expired. Sign in to Smart Farmer and link your phone again.');
+    if(!userId||userId!==link.user_id)return answer('Phone access expired. Sign in to Onesa Farmer and link your phone again.');
     return ctx.transaction(async c=>{
       await operationLock(c,'phone-address:'+digest(b.from));
       await lockFarmMembership(c,link.farm_id,userId,roles);
@@ -99,7 +99,7 @@ export function registerBasicPhone(app:FastifyInstance,ctx:Context){
         await c.query('UPDATE farm_phone_links SET revoked_at=now() WHERE id<>$1 AND revoked_at IS NULL AND channel_id IN (SELECT id FROM notification_channels WHERE channel=\'sms\' AND address_hash=$2)',[link.id,digest(b.from)]);
         await c.query('UPDATE farm_phone_links SET linked_at=coalesce(linked_at,now()) WHERE id=$1',[link.id]);response=answer('Phone linked. Send RAIN 12.5, NOTE your observation, ALERTS, STATUS or STOP.');
       }
-      else if(command==='MENU')response=answer('Smart Farmer\n1 Record rain\n2 Record note\n3 Alerts\n4 Status\n0 Stop phone access',true);
+      else if(command==='MENU')response=answer('Onesa Farmer\n1 Record rain\n2 Record note\n3 Alerts\n4 Status\n0 Stop phone access',true);
       else if(command==='PROMPT_RAIN')response=answer('Enter measured rainfall in millimetres (for example 12.5).',true);
       else if(command==='PROMPT_NOTE')response=answer('Enter your field observation.',true);
       else if(command.toUpperCase()==='STOP'){
@@ -107,7 +107,7 @@ export function registerBasicPhone(app:FastifyInstance,ctx:Context){
         await c.query('UPDATE notification_channels SET disabled_at=now() WHERE id=$1',[link.channel_id]);
         await c.query('UPDATE notification_preferences SET sms=false WHERE user_id=$1',[userId]);
         await c.query("UPDATE notification_deliveries SET state='cancelled',updated_at=now() WHERE channel_id=$1 AND state IN ('pending','unconfigured','failed')",[link.channel_id]);
-        response=answer('Phone record access and SMS alerts stopped. Re-enable your verified channel in Smart Farmer to use them again.');
+        response=answer('Phone record access and SMS alerts stopped. Re-enable your verified channel in Onesa Farmer to use them again.');
       }else if(/^RAIN /i.test(command)){
         const raw=command.slice(5).trim(),value=Number(raw);
         if(!/^\d+(\.\d{1,3})?$/.test(raw)||!Number.isFinite(value)||value<0||value>2000)response=answer('Enter measured rain from 0 to 2000 mm, for example RAIN 12.5.');

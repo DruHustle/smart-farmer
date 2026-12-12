@@ -70,7 +70,7 @@ async function run(){
     if(await active.isVisible())await active.click();
   }
   stage = 'return-bridge';
-  const link=page.getByRole('link',{name:/^(Dzokera muSmart Farmer|Buyela ku-Smart Farmer)$/});
+  const link=page.getByRole('link',{name:/^(Dzokera muOnesa Farmer|Buyela ku-Onesa Farmer|Return to Onesa Farmer)$/});
   await link.waitFor({state:'visible'});
   const returnLocation=new URL(page.url());
   assert.equal(returnLocation.origin,farmerOrigin);
