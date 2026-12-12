@@ -101,8 +101,8 @@ def recognize_controls(tsv, width, height, email):
     # denotes a whole allowlisted control. Its first word supplies a tap point
     # inside the label even if the link wraps across two lines.
     labels = {normalize(label): label for label in LABELS}
-    # The installed display name stays SmartFarmer until a signed build carries
-    # the Onesa Farmer name. Accept exactly these two names, nothing broader.
+    # A clean-install acceptance build can still show the SmartFarmer product
+    # name; the store display name is Onesa Farmer. Accept exactly these two.
     for name in ("SmartFarmer", "OnesaFarmer"):
         for host in ("localhost", "127.0.0.1"):
             for quotes in (("“", "”"), ('"', '"')):

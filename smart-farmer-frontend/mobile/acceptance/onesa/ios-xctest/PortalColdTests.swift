@@ -237,8 +237,8 @@ final class PortalColdTests: XCTestCase {
         defer { boundary(.consentLookup, .returned) }
         // Only query the exact system prompt. Enumerating every alert on a stale
         // background SafariViewService can abort XCTest before authorization.
-        // The installed display name is SmartFarmer until a signed build
-        // carries the Onesa Farmer name; accept only these two exact names.
+        // A clean-install acceptance build still carries the SmartFarmer product
+        // name while the store display name is Onesa Farmer; accept only these two.
         let prompt = NSPredicate(format: "label MATCHES[c] %@",
             #"^[“"](Smart|Onesa)\s?Farmer[”"]\s+Wants\s+to\s+Use\s+[“"](localhost|127[.]0[.]0[.]1)[”"]\s+to\s+Sign\s+In$"#)
         // A failed snapshot or hit-point query of this prompt is not consent:

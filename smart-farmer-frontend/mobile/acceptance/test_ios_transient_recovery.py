@@ -190,6 +190,28 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertLess(retry.index("forum-search-clear.yaml"), retry.index("text: '(?-i)^Native community discussion$'"))
         self.assertLess(retry.index("text: '(?-i)^Native community discussion$'"), retry.index("forum-search-submit"))
 
+    def test_project_chooser_is_kept_below_the_sheet_header_and_never_centred(self):
+        # Run 48991045057 (main, d74e468): centring the project chooser while
+        # its sheet was still sliding in left it above the fixed header, the tap
+        # missed, and the option scroll moved the sheet contents instead.
+        flow = self.read("open-sheet-choice.yaml")
+        self.assertNotIn("centerElement", flow)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: ${CHOICE_ID}\n      enabled: true\n    timeout: 15000\n    optional: true", flow)
+        self.assertIn("- scrollUntilVisible:\n    element:\n      id: ${CHOICE_ID}\n      below:\n        id: sheet-close\n    direction: UP\n", flow)
+        self.assertEqual(flow.count("- tapOn:\n    id: ${CHOICE_ID}\n    below:\n      id: sheet-close\n"), 1)
+        self.assertIn("visible:\n      id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n    timeout: 15000\n    optional: true", flow)
+        retry = flow.split("- runFlow:\n", 1)[1]
+        self.assertIn("when:\n      visible:\n        id: ${CHOICE_ID}\n      notVisible:\n        id: ${CHOICE_ID}-option-.*\n", retry)
+        self.assertEqual(retry.count("      - tapOn:\n          id: ${CHOICE_ID}\n          below:\n            id: sheet-close\n          enabled: true"), 1)
+        self.assertIn("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n", retry)
+        self.assertTrue(flow.rstrip().endswith("- extendedWaitUntil:\n    notVisible:\n      id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n    timeout: 15000"))
+        project = self.read("product-project.yaml")
+        for option in ("planning", "assessments", "performance", "history", "companion"):
+            self.assertIn(f"file: open-sheet-choice.yaml\n    env:\n      CHOICE_ID: project-workspace\n      CHOICE_OPTION: {option}", project)
+        self.assertNotIn("project-workspace-option-", project)
+        self.assertNotIn('id: "project-workspace"', project)
+        self.assertNotIn("centerElement: true\n    element:\n      id: \"project-workspace\"", project)
+
 
 
 class FixtureSettleWait(unittest.TestCase):

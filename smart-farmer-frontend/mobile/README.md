@@ -364,6 +364,7 @@ The drivers now recover from these, within limits:
 - A key event XCTest rejects is typed again, at most twice per field. The exact field readback still decides before anything is submitted.
 - The joined farm is awaited for up to three minutes, read-only. If it never appears, only whether the Join control is still shown is recorded.
 - A Choice sheet is opened again at most once, only when its option did not appear within 15 seconds, the sheet's close button is absent and the control is on screen again.
+- A chooser at the top of an open sheet (the project workspace) is awaited, brought fully into view below the sheet header and never centred. It is opened once more only when it is on screen again with none of its options shown, and the chosen option is awaited to close before the panel is looked for.
 - The search draft is cleared and retyped once before its exact value is asserted.
 - The forum's New discussion button is brought into view first, then awaited for up to 60 seconds until it is enabled, without scrolling. After one tap, the composer is awaited for up to 90 seconds without tapping again.
 - The device fixture and the farm network proxy keep idle connections open for 10 minutes, so iOS never sends a write on a connection the server has already closed.

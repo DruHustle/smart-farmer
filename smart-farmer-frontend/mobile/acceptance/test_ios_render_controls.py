@@ -181,6 +181,19 @@ class SimulatorControls(unittest.TestCase):
             result = screen([(1, 1, 350, 30, f'“{name}” Wants to Use “localhost” to Sign In'), *buttons])
             self.assertEqual("systemConsentTitle" in {row["text"] for row in result["rows"]}, expected, name)
 
+    def test_store_display_name_is_onesa_farmer_on_both_platforms(self):
+        # The store listing, launcher and consent prompt read Onesa Farmer; the
+        # product name, scheme and identifiers stay SmartFarmer / eu.onesa.smartfarmer.
+        acceptance = Path(__file__).resolve().parent
+        mobile = acceptance.parent
+        self.assertIn('"name": "Onesa Farmer",', (mobile / "app.json").read_text())
+        self.assertIn("<key>CFBundleDisplayName</key>\n    <string>Onesa Farmer</string>",
+                      (mobile / "ios" / "SmartFarmer" / "Info.plist").read_text())
+        self.assertIn('<string name="app_name">Onesa Farmer</string>',
+                      (mobile / "android" / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text())
+        for name in ("open.yaml",):
+            self.assertIn("“(Smart|Onesa) ?Farmer” Wants to Use “localhost” to Sign In", (acceptance / "onesa" / name).read_text())
+
     def test_portal_unavailable_page_is_recognized_without_its_free_text(self):
         # OCR places the two heading lines in separate blocks, as on the real frame.
         result = screen([(1, 1, 80, 160, "localhost"), (2, 1, 230, 35, "Onesa Account is"),
