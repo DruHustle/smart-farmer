@@ -70,7 +70,7 @@ export function WorkspaceScreen({ session, repository, language, onLanguage, onE
       {work.farms.length > 1 ? <Choice label={t.farm} value={work.farmId} onChange={id => { if (!nativeBusy) void work.selectFarm(id).catch(work.setError); }} closeLabel={t.close} options={work.farms.map(farm => ({ value: farm.id, label: farm.name }))} /> : <Text style={styles.label}>{work.selectedFarm?.name || (work.farmsLoaded ? t.noFarm : t.checking)}</Text>}
       <View style={styles.between}><View style={[styles.pill, !work.online && styles.warning]}><Text style={styles.caption}>{work.online ? t.online : t.offline}{pending ? ` · ${pending} ${t.pending}` : ''}</Text></View><Button testID="workspace-sync" secondary title={t.sync} disabled={nativeBusy} busy={work.busy} onPress={() => { void work.sync(); }} /></View>
       {stale && work.snapshot ? <Text style={styles.caption}>{t.stale} · {t.lastSync}: {formatFarmTime(work.snapshot.syncedAt, work.snapshot.farm.timezone, language)}</Text> : null}
-      {work.error ? <Notice error text={errorText(language, work.error)} /> : null}
+      {work.error ? <Notice testID="workspace-error" error text={errorText(language, work.error)} /> : null}
       {work.notice ? <Notice text={label(language, work.notice)} /> : null}
       {!work.farms.length ? <>
         {work.farmsLoaded ? invitationCard : <Text style={styles.muted}>{work.busy ? t.loading : t.neverSynced}</Text>}
