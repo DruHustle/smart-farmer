@@ -4,14 +4,39 @@ appId: eu.onesa.smartfarmer
 # If the chooser persists, resume that exact bundle. A direct transition
 # to the locked workspace needs no tap; the calling flow still verifies reauthentication.
 - extendedWaitUntil:
-    visible: '^(Pinda zvakare paindaneti|Ngena futhi nge-inthanethi|Enter URL manually|This is the developer menu\. It gives you access to useful tools in development builds\.|Toggle element inspector)$'
+    visible: '^(Pinda zvakare paindaneti|Ngena futhi nge-inthanethi|Enter URL manually|This is the developer menu\. It gives you access to useful tools in development builds\.|Toggle element inspector|Error loading app)$'
     timeout: 120000
 - runFlow:
     when:
       visible: '^Enter URL manually$'
+      notVisible: '^Error loading app$'
     commands:
       - tapOn:
           text: '^http://127\.0\.0\.1:8081/index\.bundle\?platform=ios&dev=true&hot=false&lazy=true&transform\.engine=hermes&transform\.bytecode=1&transform\.routerRoot=app&unstable_transformProfile=hermes-stable$'
+          optional: true
+# Run 49034318880 (PR #126): Expo's launcher probes the bundle URL with a HEAD
+# request that gives up after 10 seconds. On the loaded host Metro answered in
+# 10 to 12 seconds, so the launcher showed "Error loading app" over its own
+# home screen and the locked workspace never appeared. Dismiss only that alert
+# and open the same recent local bundle again, at most twice. Opening the local
+# bundle shows the locked workspace and changes no data.
+- repeat:
+    times: 2
+    while:
+      visible: '^Error loading app$'
+    commands:
+      - tapOn:
+          text: '^OK$'
+          below: '^Error loading app$'
+      - extendedWaitUntil:
+          notVisible: '^Error loading app$'
+          timeout: 10000
+      - tapOn:
+          text: '^http://127\.0\.0\.1:8081/index\.bundle\?platform=ios&dev=true&hot=false&lazy=true&transform\.engine=hermes&transform\.bytecode=1&transform\.routerRoot=app&unstable_transformProfile=hermes-stable$'
+          optional: true
+      - extendedWaitUntil:
+          visible: '^(Pinda zvakare paindaneti|Ngena futhi nge-inthanethi|This is the developer menu\. It gives you access to useful tools in development builds\.|Toggle element inspector|Error loading app)$'
+          timeout: 120000
           optional: true
 # An installed development build can present its first-use tutorial after the
 # bundle opens. The text anchors each action to Expo, outside the farm app.
