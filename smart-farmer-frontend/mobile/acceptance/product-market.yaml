@@ -13,8 +13,10 @@ appId: eu.onesa.smartfarmer
       id: "more-market"
     direction: DOWN
     timeout: 30000
-- tapOn:
-    id: "more-market"
+- runFlow:
+    file: open-more-panel.yaml
+    env:
+      PANEL_ID: more-market
 - scrollUntilVisible:
     centerElement: true
     element:

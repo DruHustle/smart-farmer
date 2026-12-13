@@ -13,8 +13,10 @@ appId: eu.onesa.smartfarmer
       id: "more-equipment"
     direction: DOWN
     timeout: 30000
-- tapOn:
-    id: "more-equipment"
+- runFlow:
+    file: open-more-panel.yaml
+    env:
+      PANEL_ID: more-equipment
 # Run 46577691086 reported the asset at y=825..873 as window-visible and
 # tapped y=849, below the sheet's y=805 edge. One iOS swipe inside the sheet
 # brings the fixture's asset row into its viewport before the identifier tap.

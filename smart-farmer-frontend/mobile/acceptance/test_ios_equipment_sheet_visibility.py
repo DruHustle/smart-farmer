@@ -15,7 +15,7 @@ class EquipmentSheetVisibility(unittest.TestCase):
         marker = 'id: "asset-open-${ASSET_ID}"'
         self.assertEqual(src.count(marker), 2)
         first = src.index(marker)
-        navigation = src[src.index('- tapOn:\n    id: "more-equipment"'):first]
+        navigation = src[src.index('- runFlow:\n    file: open-more-panel.yaml\n    env:\n      PANEL_ID: more-equipment'):first]
         self.assertIn("platform: iOS", navigation)
         self.assertIn('- assertVisible:\n          id: "sheet-close"', navigation)
         self.assertEqual(navigation.count("- swipe:"), 1)

@@ -1,0 +1,31 @@
+appId: eu.onesa.smartfarmer
+---
+# Opens one More-tab panel: its control shows a local sheet and changes no
+# data. Run 49127569820 (iPhone, products-operations): the simulator cancelled
+# the more-market touch 0.2 s after touch down (backboardd "digitizer did
+# disappear") right after Maestro's centring scroll; Maestro took the settling
+# scroll as the tap's effect and went on, so the listing scroll ran over the
+# More grid. Wait for the sheet, and press the same control once more only
+# while it is on screen again with no sheet close control shown. An opened
+# sheet is never pressed again, and the sheet is required before continuing.
+- tapOn:
+    id: ${PANEL_ID}
+- extendedWaitUntil:
+    visible:
+      id: sheet-close
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: ${PANEL_ID}
+      notVisible:
+        id: sheet-close
+    commands:
+      - tapOn:
+          id: ${PANEL_ID}
+          enabled: true
+- extendedWaitUntil:
+    visible:
+      id: sheet-close
+    timeout: 15000

@@ -13,8 +13,10 @@ appId: eu.onesa.smartfarmer
       id: "more-security"
     direction: DOWN
     timeout: 30000
-- tapOn:
-    id: "more-security"
+- runFlow:
+    file: open-more-panel.yaml
+    env:
+      PANEL_ID: more-security
 # Real iOS simulator receipt: the exact camera-playback resource-id was
 # inside the visible sheet bounds, yet Maestro's default 100%-visible,
 # centerElement scroll failed (run 44922668303, ios farm job 136901879227).

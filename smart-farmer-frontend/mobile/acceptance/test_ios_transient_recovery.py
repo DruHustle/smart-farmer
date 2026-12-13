@@ -171,6 +171,33 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
             self.assertNotIn(f"id: {choice}-option-", text)
 
+    def test_more_panels_are_opened_once_more_only_while_no_sheet_is_shown(self):
+        # Run 49127569820: the simulator cancelled the more-market touch right
+        # after the centring scroll, Maestro reported the tap complete, and the
+        # listing scroll ran over the More grid. Opening a panel shows a local
+        # sheet and changes no data: press once more only while the control is
+        # on screen with no sheet close control, then require the sheet.
+        flow = self.read("open-more-panel.yaml")
+        self.assertEqual(flow.count("- tapOn:\n    id: ${PANEL_ID}\n"), 1)
+        self.assertEqual(flow.count("- tapOn:\n          id: ${PANEL_ID}\n          enabled: true"), 1)
+        self.assertEqual(flow.count("tapOn"), 2)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: sheet-close\n    timeout: 15000\n    optional: true\n- runFlow:\n    when:\n      visible:\n        id: ${PANEL_ID}\n      notVisible:\n        id: sheet-close\n", flow)
+        self.assertTrue(flow.rstrip().endswith("- extendedWaitUntil:\n    visible:\n      id: sheet-close\n    timeout: 15000"))
+        self.assertNotIn("repeat:", flow)
+        self.assertNotIn("env:", flow)
+        for name, panel in (("product-market.yaml", "more-market"), ("product-services.yaml", "more-services"),
+                            ("product-security.yaml", "more-security"), ("product-finance.yaml", "more-finance"),
+                            ("product-accounting.yaml", "more-finance"), ("product-equipment.yaml", "more-equipment")):
+            text = self.read(name)
+            self.assertEqual(text.count(f"- runFlow:\n    file: open-more-panel.yaml\n    env:\n      PANEL_ID: {panel}\n"), 1, name)
+            self.assertNotIn(f'- tapOn:\n    id: "{panel}"', text)
+            self.assertLess(text.index(f'id: "{panel}"'), text.index("open-more-panel.yaml"))
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        self.assertIn("closeTestID = 'sheet-close'", ui)
+        more = (ROOT.parent / "src" / "screens" / "MoreScreen.tsx").read_text()
+        self.assertIn("<Sheet title={screen === 'sync' ? t.outbox : screen ? c(language, screen) : t.more} visible={Boolean(screen)}", more)
+        self.assertNotIn("closeTestID", more)
+
     def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
         # Run 49086940375: the farm's project entry arrived after the 5 s wait on
         # the large-font iPad, where one hierarchy fetch takes up to 10 s. The
