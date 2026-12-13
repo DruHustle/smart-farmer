@@ -1,0 +1,32 @@
+appId: onesa.smartfarmer
+---
+# KEY and EXPECT come only from the calling runFlow. Run 49080830078 (PR
+# #126): header defaults for them were applied after the caller's values, so
+# every readback became '^$' and sign-in failed on the first key on every
+# device. Declare no defaults here.
+# One username keystroke with an exact, visible accessibility-value readback.
+# Run 49073295518 (PR #126): on a loaded hosted runner the first key took 20
+# seconds to appear in the field and the second never appeared within the
+# default assertion limit, so sign-in failed before any password was typed.
+# Wait longer for the exact readback; only if the key is still missing, type
+# the same single key once more. The exact readback still decides: a late
+# duplicate makes the next readback fail, and no password or session request
+# is sent unless every character check passes.
+- inputText: ${KEY}
+- extendedWaitUntil:
+    visible:
+      id: auth-username
+      text: '^${EXPECT}$'
+    timeout: 40000
+    optional: true
+- runFlow:
+    label: Type the one keystroke the native field did not receive, once
+    when:
+      notVisible:
+        id: auth-username
+        text: '^${EXPECT}$'
+    commands:
+      - inputText: ${KEY}
+- assertVisible:
+    id: auth-username
+    text: '^${EXPECT}$'

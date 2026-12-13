@@ -96,7 +96,28 @@ class TransientAutomationGuard(unittest.TestCase):
         self.assertIn("if !farmVisible { _ = observe(.joinPending, owner: .farmer) { join.exists } }", workspace)
         self.assertIn('XCTAssertTrue(farmVisible, "Joined farm becomes visible")', workspace)
         self.assertNotIn(".tap()", workspace)
-        self.assertEqual(SOURCE.count("join.tap()"), 1)
+        # Run 49080830078: the system cancelled the Join touch, so the app never
+        # received a press and no accept request was started. The one retry
+        # needs the control enabled, idle, with no workspace error and no farm
+        # 15 s after the tap: a started request disables it, an accepted one
+        # clears the invitation, a failed one shows the error.
+        self.assertEqual(SOURCE.count("join.tap()"), 2)
+        retry = body("boundary(.joinTap, .returned, owner: .farmer)\n", "checkpoint(.farmWorkspace)")
+        self.assertEqual(retry.count("join.tap()"), 1)
+        self.assertIn('let workspaceError = app.descendants(matching: .any)["workspace-error"].firstMatch', retry)
+        self.assertIn("let joinIdle = { join.exists && join.isEnabled && join.isHittable && !farm.exists && !workspaceError.exists }", retry)
+        self.assertIn("if !waitFor({ !joinIdle() }, seconds: 15), joinIdle() {", retry)
+        self.assertIn("renderObserved(.joinTapRetried)", retry)
+        self.assertEqual(SOURCE.count("renderObserved(.joinTapRetried)"), 1)
+        self.assertNotIn("typeText", retry)
+        # The first tap waits for the Join frame to stand still; it reads only.
+        settle = body("self.observe(.joinReady, owner: .farmer)", "boundary(.joinTap, .begin, owner: .farmer)")
+        self.assertIn("return frame == joinFrame", settle)
+        self.assertNotIn(".tap()", settle)
+        app = (ROOT.parent / "src" / "screens" / "WorkspaceScreen.tsx").read_text()
+        self.assertIn('{work.error ? <Notice testID="workspace-error" error text={errorText(language, work.error)} /> : null}', app)
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        self.assertIn("accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}", ui)
 
     def test_consent_is_acknowledged_at_most_twice_and_failed_taps_are_bounded(self):
         browser = body("@MainActor private func awaitBrowser(", "private var issuerReloads")
@@ -224,6 +245,36 @@ class LocalFlowRecovery(unittest.TestCase):
         stop_heartbeat = source.split("function stopHeartbeat(reason) {", 1)[1].split("\n  }\n", 1)[0]
         self.assertNotIn("unsubscribe", stop_heartbeat)
         self.assertNotIn("active = false", stop_heartbeat)
+
+    def test_username_keys_are_retyped_at_most_once_after_a_long_exact_readback_wait(self):
+        # Run 49073295518: the first username key took 20 s to appear and the
+        # second never did within the default assertion limit, so sign-in
+        # failed before any password was typed.
+        key = self.read("type-username-key.yaml")
+        # Run 49080830078: header env defaults are applied after the caller's
+        # values, so they turned every readback into '^$'. No defaults.
+        self.assertTrue(key.startswith("appId: onesa.smartfarmer\n---\n"))
+        self.assertNotIn("\nenv:", key)
+        self.assertEqual(key.count("- inputText: ${KEY}\n"), 2)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: auth-username\n      text: '^${EXPECT}$'\n    timeout: 40000\n    optional: true\n", key)
+        self.assertIn("    when:\n      notVisible:\n        id: auth-username\n        text: '^${EXPECT}$'\n    commands:\n      - inputText: ${KEY}\n", key)
+        self.assertTrue(key.rstrip().endswith("- assertVisible:\n    id: auth-username\n    text: '^${EXPECT}$'"))
+        self.assertNotIn("tapOn", key)
+        self.assertNotIn("eraseText", key)
+        self.assertNotIn("auth-password", key)
+        self.assertNotIn("auth-submit", key)
+        credentials = self.read("credentials.yaml")
+        username = "native_owner"
+        expected = "".join(f"- runFlow:\n    file: type-username-key.yaml\n    env:\n      KEY: '{k}'\n      EXPECT: '{username[:i + 1]}'\n"
+                           for i, k in enumerate(username))
+        self.assertIn(expected, credentials)
+        self.assertEqual(credentials.count("type-username-key.yaml"), len(username) + 1)
+        # Only the password is typed directly; the exact full username is still
+        # asserted after the keyboard is dismissed and before the password.
+        self.assertEqual(credentials.count("\n- inputText:"), 1)
+        self.assertIn("- inputText: NativeAcceptanceOnly!2026\n", credentials)
+        self.assertLess(credentials.index(expected), credentials.index("- assertVisible:\n    id: auth-username\n    text: '^native_owner$'\n- scrollUntilVisible:\n    element:\n      id: auth-password"))
+        self.assertEqual(credentials.count("tapOn:\n    id: auth-submit"), 1)
 
     def test_locked_bundle_resume_dismisses_the_launcher_load_error_at_most_twice(self):
         # Run 49034318880: Expo's launcher HEAD probe gave up after 10 s while

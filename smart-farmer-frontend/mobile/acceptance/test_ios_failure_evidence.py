@@ -267,7 +267,7 @@ class FailureEvidence(unittest.TestCase):
         secret = "synthetic-private-element-description"
         names = ["frameCaptureFailed", "consentLookupFailed", "consentTapFailed", "ownerSnapshotFailed",
                  "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "browserLoadFailed", "cancelRevealed", "cancelRevealRetried",
-                 "keyboardDismissRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
+                 "keyboardDismissRetried", "joinTapRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
         log = "\n".join([f"FARMER_RENDER {name}" for name in names] +
                         [f"FARMER_RENDER consentTapFailed {secret}", f"FARMER_RENDER {secret}",
                          f"Failed to take screenshot of {secret}"])
