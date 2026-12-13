@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # AutoFill can arrive after the previous phase saw the signed-in workspace.
 # Dismiss only the observed native password sheet before querying its covered tab.

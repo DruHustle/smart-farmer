@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # The first-run Expo Continue/Close prompts may recur after the role-specific
 # app-data reset, or may already be dismissed. Neither state authenticates a user.

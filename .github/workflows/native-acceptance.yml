@@ -286,7 +286,7 @@ jobs:
           if [[ "$IOS_CONFIGURATION" == Release ]]; then
             test -s "$app/main.jsbundle"
             LC_ALL=C grep -aFq -- "$EXPO_PUBLIC_API_URL" "$app/main.jsbundle"
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = eu.onesa.smartfarmer
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = onesa.smartfarmer
           fi
           codesign -d --entitlements :- "$app" > "$RUNNER_TEMP/native-evidence/ios-entitlements.plist" 2> "$RUNNER_TEMP/native-evidence/ios-signing.txt"
       - name: Check out the tested Portal issuer

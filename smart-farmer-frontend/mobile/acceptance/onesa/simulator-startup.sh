@@ -12,7 +12,7 @@ xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl keychain "$device" add-root-cert "$RUNNER_TEMP/onesa-device/ca.crt"
 xcrun simctl install "$device" "$root/SmartFarmer.app"
-xcrun simctl launch "$device" eu.onesa.smartfarmer
+xcrun simctl launch "$device" onesa.smartfarmer
 sleep 15
 mkdir -p "$RUNNER_TEMP/onesa-evidence"
 xcrun simctl io "$device" screenshot "$RUNNER_TEMP/onesa-evidence/fresh-simulator-startup.png"

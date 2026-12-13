@@ -191,8 +191,18 @@ class SimulatorControls(unittest.TestCase):
         app = json.loads((mobile / "app.json").read_text())["expo"]
         self.assertEqual(app["name"], "Smart Farmer")
         self.assertEqual(app["ios"]["infoPlist"]["CFBundleDisplayName"], "Onesa Farmer")
-        self.assertEqual(app["ios"]["bundleIdentifier"], "eu.onesa.smartfarmer")
-        self.assertEqual(app["android"]["package"], "eu.onesa.smartfarmer")
+        self.assertEqual(app["ios"]["bundleIdentifier"], "onesa.smartfarmer")
+        self.assertEqual(app["android"]["package"], "onesa.smartfarmer")
+        self.assertEqual(app["scheme"], "smartfarmer")
+        package = app["android"]["package"]
+        gradle = (mobile / "android/app/build.gradle").read_text()
+        self.assertIn(f"namespace '{package}'", gradle)
+        self.assertIn(f"applicationId '{package}'", gradle)
+        for source in ("MainActivity.kt", "MainApplication.kt"):
+            kotlin = mobile / "android/app/src/main/java" / package.replace(".", "/") / source
+            self.assertEqual(kotlin.read_text().splitlines()[0], f"package {package}")
+        project = (mobile / "ios/SmartFarmer.xcodeproj/project.pbxproj").read_text()
+        self.assertEqual(project.count(f'PRODUCT_BUNDLE_IDENTIFIER = "{package}";'), 2)
         self.assertIn("./plugins/with-store-display-name.js", app["plugins"])
         plugin = (mobile / "plugins" / "with-store-display-name.js").read_text()
         self.assertIn("const STORE_DISPLAY_NAME = 'Onesa Farmer';", plugin)

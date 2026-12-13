@@ -21,7 +21,7 @@ assert(typeof receipt.targetId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(receipt
 const adb=(...args)=>execFileSync('adb',['-s',device,...args],{encoding:'utf8',timeout:20000,maxBuffer:1024*1024,stdio:['ignore','pipe','pipe']});
 let port,failed=false;
 try{
-  assert(/topResumedActivity=.*eu\.onesa\.smartfarmer\/\.MainActivity/.test(adb('shell','dumpsys activity activities | sed -n "/topResumedActivity=/p"')),'Native app must remain foreground after its successful tail');
+  assert(/topResumedActivity=.*\sonesa\.smartfarmer\/\.MainActivity/.test(adb('shell','dumpsys activity activities | sed -n "/topResumedActivity=/p"')),'Native app must remain foreground after its successful tail');
   port=adb('forward','tcp:0','localabstract:chrome_devtools_remote').trim();
   assert(/^\d+$/.test(port)&&Number(port)>0&&Number(port)<65536);
   const browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);

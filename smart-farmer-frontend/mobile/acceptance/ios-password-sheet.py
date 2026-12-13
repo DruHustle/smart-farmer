@@ -82,7 +82,7 @@ def lost_after_submit(trace):
             and platform["condition"] == {"platform": "IOS"}
             and hidden["condition"] == {"notVisible": control} and hidden["optional"] is False
             and sheet["sourceDescription"] == "dismiss-password-save.yaml"
-            and config["config"] == {"appId": "eu.onesa.smartfarmer"}
+            and config["config"] == {"appId": "onesa.smartfarmer"}
             and decline["optional"] is True and decline["selector"] == DECLINE)
 
 

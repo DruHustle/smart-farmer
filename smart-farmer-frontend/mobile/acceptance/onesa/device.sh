@@ -9,7 +9,7 @@ grant_android_debug_network() {
   # API 37 gates Expo's localhost bundle behind this runtime grant.
   # Clearing the disposable debug app removes it; older images lack the permission.
   if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
-    adb shell pm grant eu.onesa.smartfarmer android.permission.ACCESS_LOCAL_NETWORK
+    adb shell pm grant onesa.smartfarmer android.permission.ACCESS_LOCAL_NETWORK
   fi
 }
 case "$platform" in
@@ -36,7 +36,7 @@ case "$platform" in
     # its signed-out screenshot can survive a separate OS trust failure.
     private="$RUNNER_TEMP/onesa-device/before-trust"
     mkdir -p "$private"
-    adb shell am start -n eu.onesa.smartfarmer/.MainActivity
+    adb shell am start -n onesa.smartfarmer/.MainActivity
     if maestro --device "$device" test --test-output-dir "$private" --debug-output "$private" "$dir/entry.yaml" > "$private/run.log" 2>&1; then
       screenshot=$(find "$private" -type f -iname '*signed-out-smart-farmer*.png' -print -quit)
       if [[ -n "$screenshot" ]]; then cp "$screenshot" "$evidence/android-signed-out.png"; fi
@@ -152,9 +152,9 @@ for role in cancel member admin; do
     for reset_attempt in 1 2 3; do
       if adb get-state >/dev/null 2>&1 &&
          adb shell pm clear com.android.chrome &&
-         adb shell pm clear eu.onesa.smartfarmer &&
+         adb shell pm clear onesa.smartfarmer &&
          grant_android_debug_network &&
-         adb shell am start -n eu.onesa.smartfarmer/.MainActivity; then
+         adb shell am start -n onesa.smartfarmer/.MainActivity; then
         reset_ok=true
         break
       fi

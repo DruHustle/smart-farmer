@@ -350,7 +350,7 @@ fi
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "eu.onesa.smartfarmer";
+				PRODUCT_BUNDLE_IDENTIFIER = "onesa.smartfarmer";
 				PRODUCT_NAME = "SmartFarmer";
 				SWIFT_OBJC_BRIDGING_HEADER = "SmartFarmer/SmartFarmer-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -380,7 +380,7 @@ fi
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "eu.onesa.smartfarmer";
+				PRODUCT_BUNDLE_IDENTIFIER = "onesa.smartfarmer";
 				PRODUCT_NAME = "SmartFarmer";
 				SWIFT_OBJC_BRIDGING_HEADER = "SmartFarmer/SmartFarmer-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;

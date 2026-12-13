@@ -75,7 +75,7 @@ def load_config(root=ROOT):
     require(value.get("schema") == 1 and re.fullmatch(r"DruHustle/[a-z0-9-]+", value.get("repository", "")),
             "Invalid release repository contract")
     require(value.get("framework") in {"expo", "capacitor"}, "Unsupported native framework")
-    require(re.fullmatch(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+){2,}", value.get("appId", "")), "Invalid existing app ID")
+    require(re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+", value.get("appId", "")), "Invalid existing app ID")
     for key in ("mobilePath", "xcodeContainer"):
         path = Path(value.get(key, ""))
         require(str(path) not in {"", "."} and not path.is_absolute() and ".." not in path.parts,

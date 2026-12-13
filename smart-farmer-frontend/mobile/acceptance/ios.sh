@@ -102,7 +102,7 @@ run_native_login() {
       xcrun simctl shutdown "$device" || return 1
       xcrun simctl boot "$device" || return 1
       xcrun simctl bootstatus "$device" -b || return 1
-      xcrun simctl uninstall "$device" eu.onesa.smartfarmer || return 1
+      xcrun simctl uninstall "$device" onesa.smartfarmer || return 1
       xcrun simctl install "$device" "$NATIVE_APP" || return 1
       if [[ "$label" == ipad-large-font ]]; then
         xcrun simctl ui "$device" content_size accessibility-extra-large || return 1
@@ -161,7 +161,7 @@ run_native_login() {
     fi
     # The submitted-login trace can end inside Apple's decline handler when
     # XCTest disconnects. Restore focus without resubmitting the login.
-    xcrun simctl launch "$device" eu.onesa.smartfarmer > /dev/null || return 1
+    xcrun simctl launch "$device" onesa.smartfarmer > /dev/null || return 1
     xcrun simctl io "$device" screenshot "$prompt_image" || return 1
     if ! prompt_point=$(python3 "$check" locate "$prompt_image" "$layout"); then
       # A native screenshot can omit the AutoFill overlay. The
@@ -295,7 +295,7 @@ touch "$NATIVE_OFFLINE_FLAG"
 maestro --device "$NATIVE_PHONE" test --format junit --output "$EVIDENCE/ios-offline-save.xml" \
   --test-output-dir "$EVIDENCE/ios-offline-save" "$NATIVE_DIR/acceptance/offline-save.yaml"
 run_offline_restart
-NATIVE_CONTAINER=$(xcrun simctl get_app_container "$NATIVE_PHONE" eu.onesa.smartfarmer data)
+NATIVE_CONTAINER=$(xcrun simctl get_app_container "$NATIVE_PHONE" onesa.smartfarmer data)
 python3 "$NATIVE_DIR/acceptance/assert-encrypted.py" "$NATIVE_CONTAINER" > "$EVIDENCE/ios-encryption.txt"
 rm "$NATIVE_OFFLINE_FLAG"
 # AutoFill can offer to save the password again when the offline workspace is

@@ -127,7 +127,7 @@ final class PortalColdTests: XCTestCase {
         return hittable
     }
 
-    @MainActor private lazy var app = XCUIApplication(bundleIdentifier: "eu.onesa.smartfarmer")
+    @MainActor private lazy var app = XCUIApplication(bundleIdentifier: "onesa.smartfarmer")
     @MainActor private lazy var safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     @MainActor private lazy var authSheet = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
     @MainActor private lazy var springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

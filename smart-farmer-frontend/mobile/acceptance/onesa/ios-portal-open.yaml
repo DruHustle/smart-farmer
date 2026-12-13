@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # Inspect the already-open external browser after native browser consent.
 - extendedWaitUntil:

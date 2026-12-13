@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # Start Farmer once. The calling flow continues on the live browser sheet.
 - assertTrue: ${['cancel', 'cold', 'active'].includes(FLOW_STATE)}

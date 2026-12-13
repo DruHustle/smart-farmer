@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # The OS can cancel the first navigation touch after media import or AutoFill.
 # Bound only this read-only navigation; upload and financial actions are never retried.

@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 - runFlow: activate-ios.yaml
 # The simulator setup imports the PNG into Apple Photos before XCTest starts.

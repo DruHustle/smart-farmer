@@ -32,7 +32,7 @@ concurrency:
 env:
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
-  APP_ID: eu.onesa.smartfarmer
+  APP_ID: onesa.smartfarmer
   APK_NAME: SmartFarmerPreview-64bit.apk
   MOBILE: smart-farmer-frontend/mobile
   EXPO_PUBLIC_PRIVACY_POLICY_URL: ${{ inputs.play_upload_input && 'https://farmer.onesa.eu/privacy' || '' }}

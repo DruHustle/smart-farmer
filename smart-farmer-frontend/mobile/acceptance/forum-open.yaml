@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # Only read-only tab navigation is bounded; publication is never retried.
 - repeat:

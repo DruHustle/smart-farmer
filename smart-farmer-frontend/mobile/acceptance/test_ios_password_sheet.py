@@ -19,7 +19,7 @@ def trace():
         ("runFlowCommand", "RUNNING", {"condition": {"platform": "IOS"}}),
         ("assertConditionCommand", "COMPLETED", {"condition": {"notVisible": submit}, "optional": False}),
         ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml"}),
-        ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "eu.onesa.smartfarmer"}}),
+        ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "onesa.smartfarmer"}}),
         ("tapOnElement", "RUNNING", {"selector": decline, "optional": True}),
     ]
     return [{"command": {kind: data}, "metadata": {"status": status}} for kind, status, data in events]
@@ -63,8 +63,8 @@ class SubmittedLogin(unittest.TestCase):
             ("tapOnElement", "COMPLETED", {"selector": {"idRegex": "auth-submit", "optional": False}, "optional": False}),
             ("runFlowCommand", "RUNNING", {"condition": {"platform": "IOS"}, "optional": False}),
             ("assertConditionCommand", "COMPLETED", {"condition": {"notVisible": {"idRegex": "auth-submit", "optional": False}}, "timeout": "120000", "optional": False}),
-            ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml", "config": {"appId": "eu.onesa.smartfarmer"}, "optional": False}),
-            ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "eu.onesa.smartfarmer"}, "optional": False}),
+            ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml", "config": {"appId": "onesa.smartfarmer"}, "optional": False}),
+            ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "onesa.smartfarmer"}, "optional": False}),
             ("tapOnElement", "RUNNING", {"selector": {"textRegex": "^Not Now$", "optional": True}, "retryIfNoChange": False, "optional": True}),
         ]
         commands = [{"command": {kind: data}, "metadata": {"status": status}} for kind, status, data in observed]

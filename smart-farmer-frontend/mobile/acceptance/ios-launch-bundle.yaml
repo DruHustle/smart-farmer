@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # The exact graph is prewarmed by start-services.sh. Expo still performs a HEAD
 # content-type probe, whose native timeout remains unchanged at ten seconds.
@@ -27,7 +27,7 @@ appId: eu.onesa.smartfarmer
             - takeScreenshot: ios-expo-launcher-fallback-before-retry
             # initialUrlFromProcessInfo applies only to a fresh process. No auth or
             # product mutation has occurred when these launcher landmarks are present.
-            - stopApp: eu.onesa.smartfarmer
+            - stopApp: onesa.smartfarmer
             - launchApp:
                 stopApp: false
                 permissions: {}

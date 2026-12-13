@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # A driver-acknowledged tap can leave Record selected after earlier journeys.
 # Bound only this read-only navigation retry and require the actual Farm state.

@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # The existing offline proxy is already down. This attempted publication must fail
 # visibly and must never join the private-record outbox or replay on reconnect.

@@ -38,7 +38,7 @@ if [[ "$NATIVE_PLATFORM" == android ]]; then
 fi
 node "$NATIVE_DIR/acceptance/accounting-intake-fixture.mjs" baseline > "$EVIDENCE/$NATIVE_PLATFORM-intake-checks.txt"
 if [[ "$NATIVE_PLATFORM" == ios ]]; then
-  NATIVE_CONTAINER=$(xcrun simctl get_app_container "${2:?Pass the iOS simulator}" eu.onesa.smartfarmer data)
+  NATIVE_CONTAINER=$(xcrun simctl get_app_container "${2:?Pass the iOS simulator}" onesa.smartfarmer data)
   NATIVE_PICK_SINCE=$(python3 -c 'import time; print(time.time_ns())')
   intake_flow pick --no-reinstall-driver
   # Read only a cache-directory timestamp while Photos and Farmer process the
@@ -70,7 +70,7 @@ node "$NATIVE_DIR/acceptance/accounting-intake-fixture.mjs" local >> "$EVIDENCE/
 # Verify the actual restarted app's encrypted store while the image is still local.
 if [ "$NATIVE_PLATFORM" = android ]; then
   mkdir -p "$NATIVE_INTAKE_PRIVATE"
-  adb exec-out run-as eu.onesa.smartfarmer tar -cf - files > "$NATIVE_INTAKE_PRIVATE/cache.tar"
+  adb exec-out run-as onesa.smartfarmer tar -cf - files > "$NATIVE_INTAKE_PRIVATE/cache.tar"
   tar -xf "$NATIVE_INTAKE_PRIVATE/cache.tar" -C "$NATIVE_INTAKE_PRIVATE"
   python3 "$NATIVE_DIR/acceptance/assert-encrypted.py" "$NATIVE_INTAKE_PRIVATE" > "$EVIDENCE/$NATIVE_PLATFORM-intake-encryption.txt"
 else

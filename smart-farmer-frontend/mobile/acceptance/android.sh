@@ -7,12 +7,12 @@ adb reverse tcp:3001 tcp:3001
 adb install -r "$NATIVE_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
 # Set the supported Expo preference before any process, session or form input.
 python3 -B "$NATIVE_DIR/acceptance/android-expo-key-commands.py"
-adb shell am start -n eu.onesa.smartfarmer/.MainActivity
+adb shell am start -n onesa.smartfarmer/.MainActivity
 maestro test --format junit --output "$EVIDENCE/android-login.xml" --test-output-dir "$EVIDENCE/android-login" "$NATIVE_DIR/acceptance/login.yaml"
 touch "$NATIVE_OFFLINE_FLAG"
 maestro test --format junit --output "$EVIDENCE/android-offline.xml" --test-output-dir "$EVIDENCE/android-offline" "$NATIVE_DIR/acceptance/offline.yaml"
 mkdir -p "$RUNNER_TEMP/native-encryption"
-adb exec-out run-as eu.onesa.smartfarmer tar -cf - files > "$RUNNER_TEMP/native-encryption/cache.tar"
+adb exec-out run-as onesa.smartfarmer tar -cf - files > "$RUNNER_TEMP/native-encryption/cache.tar"
 tar -xf "$RUNNER_TEMP/native-encryption/cache.tar" -C "$RUNNER_TEMP/native-encryption"
 python3 "$NATIVE_DIR/acceptance/assert-encrypted.py" "$RUNNER_TEMP/native-encryption" > "$EVIDENCE/android-encryption.txt"
 rm "$NATIVE_OFFLINE_FLAG"

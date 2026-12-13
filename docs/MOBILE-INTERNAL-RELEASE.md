@@ -41,7 +41,7 @@ checking the Console again. Do not use a rerun to replay an uncertain upload.
 
 The workflow runs source checks first, then builds, signs, verifies and uploads the
 same artifact. Its protected environment is **mobile-internal**, restricted to main.
-The committed marketing version and existing app identifiers remain authoritative.
+The committed marketing version and release manifest define this build.
 Only the disposable runner checkout receives the supplied native build counter.
 Record that counter with the source SHA; the pipeline does not guess a new version
 or change the checked-in product version. Existing release, staged acceptance and
@@ -166,11 +166,18 @@ symlinks (including parent directories), executable files and duplicate plist
 keys fail closed. Dependency or app privacy changes require a reviewed contract
 update; ordinary native preparation cannot rewrite data-collection declarations.
 
-## Existing identity
+## Store identity
+
+Use **Onesa Farmer** with `onesa.smartfarmer` on both platforms. The Xcode
+scheme remains `SmartFarmer`. Keep the `smartfarmer://` sign-in callback.
+This identifier is distinct from the earlier store drafts. Confirm matching
+Play and App Store Connect records, app-specific permissions, and an Apple
+profile for this identifier before distribution. Keep earlier app records
+and any installed data intact.
 
 See `.github/mobile-release.json` for this product's package, Xcode target and app ID.
 A mismatched package, version, signing certificate, Apple team or provisioning
-profile stops before upload. These are existing identifiers, not a migration.
+profile stops before upload.
 
 ## Protected inputs
 

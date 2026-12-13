@@ -87,9 +87,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace 'eu.onesa.smartfarmer'
+    namespace 'onesa.smartfarmer'
     defaultConfig {
-        applicationId 'eu.onesa.smartfarmer'
+        applicationId 'onesa.smartfarmer'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

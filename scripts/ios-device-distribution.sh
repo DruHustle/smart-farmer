@@ -4,7 +4,7 @@ set -euo pipefail
 action=${1:?Use check, archive, or export}
 archive=${2:?Pass an absolute .xcarchive path}
 scheme=SmartFarmer
-bundle=eu.onesa.smartfarmer
+bundle=onesa.smartfarmer
 case "$archive" in /*.xcarchive) ;; *) echo 'Use an absolute .xcarchive path.' >&2; exit 2;; esac
 
 inspect_app() {
