@@ -323,7 +323,10 @@ final class PortalColdTests: XCTestCase {
             return [self.app, self.safari, self.authSheet].contains { owner in
                 owner.state == .runningForeground && owner.webViews.firstMatch.exists
             }
-        }, seconds: 90)
+        // A cold hosted simulator reached the authorization redirect 129 s
+        // after configuration. Allow WebKit to appear after the consent tap
+        // without increasing either the tap count or the issuer retry limit.
+        }, seconds: 180)
         boundary(.browserReadiness, visible ? .yes : .no)
         guard visible else {
             if captureFailure { captureConsentFailure() }

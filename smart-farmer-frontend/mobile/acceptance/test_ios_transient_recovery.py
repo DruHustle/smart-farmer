@@ -18,6 +18,14 @@ def body(start, end):
 
 
 class TransientAutomationGuard(unittest.TestCase):
+    def test_cold_browser_wait_still_requires_consent_and_issuer(self):
+        browser = body("@MainActor private func awaitBrowser(", "private var issuerReloads")
+        self.assertIn("deliveredConsentTaps < 2, failedConsentTaps < 3", browser)
+        self.assertIn("}, seconds: 180)", browser)
+        self.assertIn("guard visible else", browser)
+        self.assertIn("return observe(.issuerLookup)", browser)
+        self.assertNotIn("typeText(", browser)
+
     def test_only_the_guarded_body_is_absorbed_and_every_other_issue_is_recorded(self):
         record = body("override func record(_ issue: XCTIssue)", "@MainActor private func transient")
         self.assertIn("if absorbingTransientIssue {", record)
