@@ -96,6 +96,11 @@ Do not re-upload the first bundle through the API or reuse its consumed counter.
 The Console can support [internal testing before full app setup](https://support.google.com/googleplay/android-developer/answer/9845334);
 this does not waive the repository's native acceptance, source or signing gates.
 
+The source check reads the current `main` reference and check runs with the
+workflow's read-only GitHub token on public and private repositories. It leaves
+checkout credentials disabled and stops if the reference cannot be confirmed
+or has moved since dispatch.
+
 The `requiredChecks` list in `.github/mobile-release.json` names the product CI
 checks that must have completed successfully on that exact main SHA. The workflow
 reads GitHub check runs with a read-only token before preparation and again before
