@@ -195,6 +195,8 @@ write, identify a stall cause, or change heartbeat admission. The retained PR9
 run at `1048696` failed heartbeat validation before native launch; these fields provide
 context for a future diagnostic run without reclassifying that original failure.
 
+Metro heartbeats have their own 1 MiB budget, about two hours at five seconds; when it is spent the observer writes one `heartbeat.stopped` record and keeps observing requests. Each `request.start` also records `exact`: whether the request URL is the warmed bundle URL that `ios-bundle-metro.cjs` answers for HEAD without a build. Run 49034318880 showed why both matter: the shared budget ran out after 37 minutes, and the launcher's 10-second bundle probe then timed out unrecorded because the shortcut had forgotten the JavaScript type after the app's own `multipart/mixed` bundle response. The shortcut now keeps the type across multipart responses and clears it only on a failed bundle build.
+
 Each device launch now has its own observer, native log and stop marker. The
 phone retains `ios-thread-observation.json`; the tablet writes
 `ios-tablet-thread-observation.json`. The later tablet observer starts at the
@@ -365,6 +367,7 @@ The drivers now recover from these, within limits:
 - The joined farm is awaited for up to three minutes, read-only. If it never appears, only whether the Join control is still shown is recorded.
 - A Choice sheet is opened again at most once, only when its option did not appear within 15 seconds, the sheet's close button is absent and the control is on screen again.
 - A chooser at the top of an open sheet (the project workspace) is awaited, brought fully into view below the sheet header and never centred. It is opened once more only when it is on screen again with none of its options shown, and the chosen option is awaited to close before the panel is looked for.
+- After a real restart, the launcher's "Error loading app" alert (its bundle probe gives up after 10 seconds) is dismissed and the same recent local bundle is opened again, at most twice. The locked workspace is still required afterwards.
 - The store, launcher and sign-in consent prompt show "Onesa Farmer" from `ios.infoPlist.CFBundleDisplayName` and `plugins/with-store-display-name.js`. The Expo `name` stays "Smart Farmer" because prebuild derives the native project name from it; a run that renamed it lost every iOS job to an `OnesaFarmer` project.
 - The search draft is cleared and retyped once before its exact value is asserted.
 - The forum's New discussion button is brought into view first, then awaited for up to 60 seconds until it is enabled, without scrolling. After one tap, the composer is awaited for up to 90 seconds without tapping again.

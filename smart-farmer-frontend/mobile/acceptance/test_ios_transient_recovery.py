@@ -190,6 +190,48 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertLess(retry.index("forum-search-clear.yaml"), retry.index("text: '(?-i)^Native community discussion$'"))
         self.assertLess(retry.index("text: '(?-i)^Native community discussion$'"), retry.index("forum-search-submit"))
 
+    def test_metro_observer_keeps_request_records_after_the_heartbeat_budget(self):
+        # Run 49034318880: 441 heartbeats exhausted the shared 256 KiB budget at
+        # 37 minutes and the observer stopped, so the launcher's timed-out bundle
+        # probe at 65 minutes left no request record.
+        source = self.read("metro-request-observer.cjs")
+        self.assertIn("const heartbeatByteLimit = 1024 * 1024;", source)
+        self.assertIn("const exactBundle = process.env.ONESA_IOS_ACCEPTANCE_BUNDLE_PATH;", source)
+        self.assertIn("function stopHeartbeat(reason) {", source)
+        self.assertIn("write('heartbeat.stopped', { reason });", source)
+        self.assertIn("if (heartbeatBytes + size > heartbeatByteLimit) {\n          stopHeartbeat('byte-limit');\n          return false;\n        }", source)
+        self.assertIn("} else if (events >= eventLimit || bytes + size > byteLimit) {\n        stop();", source)
+        self.assertIn("const exact = typeof exactBundle === 'string' && request.url === exactBundle;", source)
+        self.assertIn("write('request.start', { id: item.id, method: item.method, path: item.path, exact })", source)
+        # Only the heartbeat ends on its budget; request observation stays subscribed.
+        stop_heartbeat = source.split("function stopHeartbeat(reason) {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertNotIn("unsubscribe", stop_heartbeat)
+        self.assertNotIn("active = false", stop_heartbeat)
+
+    def test_locked_bundle_resume_dismisses_the_launcher_load_error_at_most_twice(self):
+        # Run 49034318880: Expo's launcher HEAD probe gave up after 10 s while
+        # Metro answered in 10-12 s, leaving "Error loading app" over the home
+        # screen. Only that alert is dismissed, and only the recent local
+        # bundle is opened again, at most twice.
+        flow = self.read("ios-resume-locked-bundle.yaml")
+        url = ("'^http://127\\.0\\.0\\.1:8081/index\\.bundle\\?platform=ios&dev=true&hot=false&lazy=true"
+               "&transform\\.engine=hermes&transform\\.bytecode=1&transform\\.routerRoot=app"
+               "&unstable_transformProfile=hermes-stable$'")
+        self.assertEqual(flow.count("Toggle element inspector|Error loading app)$'"), 2)
+        self.assertIn("    when:\n      visible: '^Enter URL manually$'\n      notVisible: '^Error loading app$'\n", flow)
+        retry = flow.split("- repeat:\n", 1)[1]
+        self.assertTrue(retry.startswith("    times: 2\n    while:\n      visible: '^Error loading app$'\n    commands:\n"))
+        self.assertIn("      - tapOn:\n          text: '^OK$'\n          below: '^Error loading app$'\n", retry)
+        self.assertIn("          notVisible: '^Error loading app$'\n          timeout: 10000\n", retry)
+        self.assertEqual(flow.count("          text: " + url + "\n          optional: true\n"), 2)
+        self.assertEqual(flow.count("- repeat:\n"), 1)
+        self.assertNotIn("stopApp", flow)
+        self.assertNotIn("launchApp", flow)
+        self.assertNotIn("inputText", flow)
+        self.assertIn("timeout: 120000\n          optional: true\n", retry)
+        # The locked workspace itself is still required after any retry.
+        self.assertIn("- extendedWaitUntil:\n    visible: '^(Pinda zvakare paindaneti|Ngena futhi nge-inthanethi|This is the developer menu", retry)
+
     def test_project_chooser_is_kept_below_the_sheet_header_and_never_centred(self):
         # Run 48991045057 (main, d74e468): centring the project chooser while
         # its sheet was still sliding in left it above the fixed header, the tap
