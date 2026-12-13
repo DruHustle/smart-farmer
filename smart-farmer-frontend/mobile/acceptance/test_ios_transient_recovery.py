@@ -171,6 +171,25 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
             self.assertNotIn(f"id: {choice}-option-", text)
 
+    def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
+        # Run 49086940375: the farm's project entry arrived after the 5 s wait on
+        # the large-font iPad, where one hierarchy fetch takes up to 10 s. The
+        # loop still taps only the Farm tab, at most twice, and never a project.
+        flow = self.read("tablet.yaml")
+        loop = flow.split("- repeat:\n", 1)[1].split("\n- extendedWaitUntil:\n", 1)[0]
+        self.assertIn("    times: 2\n    while:\n      notVisible:\n        id: project-open-${PROJECT_ID}\n", loop)
+        self.assertEqual(loop.count("- tapOn:"), 1)
+        self.assertIn('- tapOn:\n          id: "tab-farm"\n          enabled: true\n', loop)
+        self.assertIn("- extendedWaitUntil:\n          visible:\n            id: project-open-${PROJECT_ID}\n"
+                      "          timeout: 30000\n          optional: true", loop)
+        self.assertLess(loop.index("- tapOn:"), loop.index("- extendedWaitUntil:"))
+        after = flow.split(loop, 1)[1]
+        self.assertTrue(after.startswith("\n- extendedWaitUntil:\n    visible:\n      id: project-open-${PROJECT_ID}\n    timeout: 30000\n"))
+        self.assertNotIn("optional", after.split("- scrollUntilVisible:", 1)[0])
+        # The password-sheet classifier still sees a failed first Farm tap as the
+        # loop's first command: nothing runs before it inside the loop.
+        self.assertEqual(loop.split("commands:\n", 1)[1].lstrip().startswith("- tapOn:"), True)
+
     def test_forum_new_is_brought_into_view_then_awaited_without_scrolling(self):
         flow = self.read("forum-open.yaml")
         tail = flow.split("id: workspace-language", 1)[1]
