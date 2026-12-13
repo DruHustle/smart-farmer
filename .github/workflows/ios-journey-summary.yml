@@ -66,6 +66,36 @@ jobs:
                           if type(source) is int and 0 < source < 10000:
                               print("iOS", role, "PortalColdTests.swift line", source)
 
+                  # Keep the same protocol assertions as verify-ios-receipts.awk.
+                  import re
+                  start = lines.index("admin cold FAIL") + 1
+                  requests = lines[start:]
+                  def report_test(name, passed):
+                      print("iOS admin", name, "PASS" if passed else "FAIL")
+                  def receipt(phase, code):
+                      return any(re.fullmatch("ONESA_DEVICE_HTTP " + phase + " " + code + r" [0-9]{13}", s) for s in requests)
+                  report_test("authorization", receipt("authorize", "303"))
+                  report_test("firstFactor", "ONESA_DEVICE_PORTAL login 401" in requests)
+                  report_test("secondFactor", "ONESA_DEVICE_PORTAL login 200" in requests)
+                  report_test("callbackPage", receipt("callback-page", "200"))
+                  report_test("session", receipt("session", "200"))
+                  admin = json.loads(read("ios-admin-failure.json"))
+                  for name in ("frameRequested frameWritten fieldReadbackFailed responseTimedOut screenshotUnavailable "
+                               "displayMismatch noForegroundOwner recognitionUnavailable chromeMissing landmarksMissing "
+                               "callbackPage ambiguousAction outsideOwner actionReady frameCaptureFailed "
+                               "consentLookupFailed consentTapFailed ownerSnapshotFailed issuerUnavailable "
+                               "issuerReloaded issuerReloadFailed browserLoadFailed").split():
+                      if name in admin.get("renderObservations", []):
+                          print("iOS admin OCR", name)
+                  for line in lines[:start]:
+                      match = re.fullmatch(r"FARMER_OCR_TIMING frames [0-9]+ max-ms ([0-9]{1,6}) timeouts [0-9]+", line)
+                      if match:
+                          print("iOS observer frame", int(match.group(1)), "ms")
+                  for name in ("execution-timeout snapshot-failure hit-point-failure element-query-failure "
+                               "application-not-running runner-connection assertion-failure runner-exit").split():
+                      if name in admin.get("signals", []):
+                          print("iOS admin", name, "FAIL")
+
           try:
               summarize(fetch_receipt())
           except Exception:
