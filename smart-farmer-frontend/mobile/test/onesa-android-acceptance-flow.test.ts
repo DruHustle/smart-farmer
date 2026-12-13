@@ -51,11 +51,11 @@ test('remembered sign-in verifies the exact seeded discussion without another ce
 });
 
 test('Chrome return and completion checks recognize only the configured Android activity', () => {
-  const app = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+  const app = JSON.parse(readFileSync(new URL('../app.json', import.meta.url).pathname, 'utf8'));
   const pkg = app.expo.android.package;
   assert.equal(pkg, 'onesa.farmer');
   for (const file of ['chrome-browser.mjs', 'chrome-complete.mjs']) {
-    const source = readFileSync(new URL('../acceptance/onesa/' + file, import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../acceptance/onesa/' + file, import.meta.url).pathname, 'utf8');
     const pattern = source.match(/\/(topResumedActivity=.*?)\/\.test\(/)?.[1];
     assert.ok(pattern, file);
     const activity = new RegExp(pattern);
