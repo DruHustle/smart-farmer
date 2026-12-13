@@ -25,10 +25,11 @@ export function AccountingDocuments(props: Props) {
   }
   return <>
     <AccountingCapture {...props} onSelected={() => { void work.reloadLocal(); }} />
+    {work.error ? <Notice testID="invoice-upload-error" error text={errorText(language, work.error)} /> : null}
     {attachments.map(item => <Card key={item.id} title={item.filename}>
-      <Text style={styles.text}>{c(language, item.state)} · {Math.ceil(item.sizeBytes / 1024)} KB · {c(language, 'attempts')}: {item.attempts}/5</Text>
+      <Text testID={`invoice-local-state-${item.state}`} style={styles.text}>{c(language, item.state)} · {Math.ceil(item.sizeBytes / 1024)} KB · {c(language, 'attempts')}: {item.attempts}/5</Text>
       {item.dataBase64 && item.mimeType.startsWith('image/') ? <Image testID="invoice-local-source-image" source={{ uri: `data:${item.mimeType};base64,${item.dataBase64}` }} resizeMode="contain" style={{ width: '100%', height: 180 }} accessibilityLabel={c(language, 'sourceDocument')} /> : null}
-      {item.lastError ? <Notice error text={errorText(language, new Error(item.lastError))} /> : null}
+      {item.lastError ? <Notice testID="invoice-local-error" error text={errorText(language, new Error(item.lastError))} /> : null}
       {item.state === 'draft' || item.state === 'pending' && item.attempts < 5 ? <Button testID={`invoice-upload-${item.id}`} title={c(language, 'uploadAndExtract')} disabled={!work.online} busy={work.busy} onPress={() => { void upload(item.id, item.state === 'draft'); }} /> : null}
       {item.state === 'draft' ? <Button secondary title={t.remove} onPress={() => { void work.repository.removeDraftAttachment(work.farmId, item.id).then(() => work.reloadLocal()).catch(work.setError); }} /> : null}
     </Card>)}

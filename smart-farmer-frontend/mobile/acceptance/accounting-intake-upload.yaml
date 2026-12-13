@@ -24,6 +24,31 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: '^invoice-upload-[0-9a-f-]+$'
     enabled: true
+# Run 49095335340 (PR #126): the system cancelled the upload touch (backboardd
+# logged "cancel -- digitizer did disappear" while the finger was down and the
+# system-gesture window took the event), so the app never received a press and
+# no document request was made. Queueing is the press's first step and moves the
+# local source from draft to pending at once; a started upload disables the
+# control while it runs, a finished one removes the card, a failed one shows the
+# attachment's error. Only while the source is still an unqueued draft 15 s after
+# the tap, with the control idle and no error shown, was nothing requested: press
+# the same control once more. The server keys the document by the attachment id
+# under a lock and replays a repeat, so this can never store a second document.
+- extendedWaitUntil:
+    notVisible:
+      id: '^invoice-local-state-draft$'
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: '^invoice-local-state-draft$'
+      notVisible:
+        id: '^invoice-(local|upload)-error$'
+    commands:
+      - tapOn:
+          id: '^invoice-upload-[0-9a-f-]+$'
+          enabled: true
 - extendedWaitUntil:
     notVisible:
       id: '^invoice-upload-[0-9a-f-]+$'

@@ -190,6 +190,32 @@ class LocalFlowRecovery(unittest.TestCase):
         # loop's first command: nothing runs before it inside the loop.
         self.assertEqual(loop.split("commands:\n", 1)[1].lstrip().startswith("- tapOn:"), True)
 
+    def test_upload_is_pressed_once_more_only_while_the_source_is_an_unqueued_draft(self):
+        # Run 49095335340: the system cancelled the upload touch, so the app never
+        # received a press and no document request was made. Queueing is the
+        # press's first step and leaves the draft state at once, so a draft still
+        # shown 15 s later, with the control idle and no error, means nothing was
+        # requested. The server keys the document by the attachment id.
+        flow = self.read("accounting-intake-upload.yaml")
+        self.assertEqual(flow.count("id: '^invoice-upload-[0-9a-f-]+$'\n    enabled: true"), 1)
+        self.assertEqual(flow.count("id: '^invoice-upload-[0-9a-f-]+$'\n          enabled: true"), 1)
+        self.assertEqual(flow.count("- tapOn:"), 2)
+        first, retry = flow.split("- tapOn:\n    id: '^invoice-upload-[0-9a-f-]+$'\n    enabled: true\n", 1)
+        self.assertNotIn("tapOn", first)
+        self.assertIn("- extendedWaitUntil:\n    notVisible:\n      id: '^invoice-local-state-draft$'\n    timeout: 15000\n    optional: true\n", retry)
+        self.assertIn("- runFlow:\n    when:\n      visible:\n        id: '^invoice-local-state-draft$'\n"
+                      "      notVisible:\n        id: '^invoice-(local|upload)-error$'\n    commands:\n"
+                      "      - tapOn:\n          id: '^invoice-upload-[0-9a-f-]+$'\n          enabled: true\n", retry)
+        self.assertLess(retry.index("timeout: 15000"), retry.index("- runFlow:"))
+        self.assertLess(retry.index("- runFlow:"), retry.index("- extendedWaitUntil:\n    notVisible:\n      id: '^invoice-upload-[0-9a-f-]+$'\n    timeout: 45000"))
+        self.assertNotIn("optional", retry.split("- runFlow:", 1)[1])
+        app = (ROOT.parent / "src" / "screens" / "AccountingDocuments.tsx").read_text()
+        self.assertIn("<Text testID={`invoice-local-state-${item.state}`} style={styles.text}>{c(language, item.state)}", app)
+        self.assertIn('<Notice testID="invoice-local-error" error text={errorText(language, new Error(item.lastError))} />', app)
+        self.assertIn('{work.error ? <Notice testID="invoice-upload-error" error text={errorText(language, work.error)} /> : null}', app)
+        self.assertIn("disabled={!work.online} busy={work.busy} onPress={() => { void upload(item.id, item.state === 'draft'); }}", app)
+        self.assertIn("if (draft) await work.repository.queueAccountingDocument(work.farmId, id); await work.reloadLocal(); await work.sync(true);", app)
+
     def test_forum_new_is_brought_into_view_then_awaited_without_scrolling(self):
         flow = self.read("forum-open.yaml")
         tail = flow.split("id: workspace-language", 1)[1]
