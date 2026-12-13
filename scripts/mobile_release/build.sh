@@ -28,7 +28,7 @@ case "$action" in
     ;;
   prepare)
     test -n "$work" && test -n "${RELEASE_BUILD_NUMBER:-}"
-    python3 scripts/mobile_release/release.py context --work "$work" --build-number "$RELEASE_BUILD_NUMBER"
+    python3 scripts/mobile_release/release.py context --platform "$platform" --work "$work" --build-number "$RELEASE_BUILD_NUMBER"
     cd "$mobile"
     npm ci --no-audit --no-fund
     checkpoint

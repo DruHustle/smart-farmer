@@ -173,11 +173,12 @@ update; ordinary native preparation cannot rewrite data-collection declarations.
 
 ## Store identity
 
-Use **Onesa Farmer** with `onesa.smartfarmer` on both platforms. The Xcode
-scheme remains `SmartFarmer`. Keep the `smartfarmer://` sign-in callback.
-This identifier is distinct from the earlier store drafts. Confirm matching
-Play and App Store Connect records, app-specific permissions, and an Apple
-profile for this identifier before distribution. Keep earlier app records
+Use **Onesa Farmer** with Android package `onesa.farmer` and iOS bundle ID
+`onesa.smartfarmer`. The release manifest stores them in `androidPackage`
+and `appId` respectively. Each receipt records the target platform's ID in
+`appId`. Keep the Xcode scheme `SmartFarmer` and the `smartfarmer://` callback.
+Confirm the matching store records, app-specific permissions and iOS
+provisioning profile before distribution. Keep earlier app records
 and any installed data intact.
 
 See `.github/mobile-release.json` for this product's package, Xcode target and app ID.

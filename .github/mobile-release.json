@@ -3,6 +3,7 @@
   "repository": "DruHustle/smart-farmer",
   "mobilePath": "smart-farmer-frontend/mobile",
   "framework": "expo",
+  "androidPackage": "onesa.farmer",
   "appId": "onesa.smartfarmer",
   "scheme": "SmartFarmer",
   "xcodeKind": "workspace",

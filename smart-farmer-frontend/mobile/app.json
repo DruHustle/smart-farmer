@@ -168,7 +168,7 @@
       }
     },
     "android": {
-      "package": "onesa.smartfarmer",
+      "package": "onesa.farmer",
       "allowBackup": false,
       "permissions": [
         "android.permission.CAMERA",
