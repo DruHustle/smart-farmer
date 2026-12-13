@@ -171,6 +171,29 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
             self.assertNotIn(f"id: {choice}-option-", text)
 
+    def test_photos_picker_is_reopened_once_only_while_apple_shows_its_loading_view(self):
+        # Run 49165351520 (main, ios invoice): the picker stayed on Apple's
+        # PUPickerUnavailableView ("Loading...") for the whole 60 s wait.
+        # Cancelling that sheet and opening the library once more selects
+        # nothing; the grid is then required and the single selection stays.
+        flow = self.read("accounting-intake-pick.yaml")
+        ios = flow.split("    when:\n      platform: iOS\n", 1)[1]
+        self.assertIn("      - extendedWaitUntil:\n          visible:\n            id: PXGGridLayout-Info\n          timeout: 60000\n          optional: true\n", ios)
+        self.assertIn("          when:\n            visible:\n              id: PUPickerUnavailableView\n            notVisible:\n              id: PXGGridLayout-Info\n", ios)
+        gated = ios.split("          commands:\n", 1)[1].split("      - extendedWaitUntil:\n          visible:", 1)[0]
+        self.assertIn("            - tapOn:\n                text: '^Cancel$'\n", gated)
+        self.assertIn("                notVisible:\n                  id: PUPickerUnavailableView\n                timeout: 15000\n", gated)
+        self.assertIn("            - tapOn:\n                id: invoice-library\n                enabled: true\n", gated)
+        self.assertEqual(gated.count("tapOn"), 2)
+        self.assertNotIn("PXGGridLayout", gated)
+        self.assertEqual(flow.count("text: '^Cancel$'"), 1)
+        self.assertEqual(flow.count("id: invoice-library"), 3)
+        self.assertEqual(flow.count("          timeout: 90000\n      - tapOn:\n          id: PXGGridLayout-Info\n          index: 0"), 1)
+        self.assertEqual(flow.count("id: PXGGridLayout-Info"), 4)
+        self.assertEqual(ios.count("optional: true"), 1)
+        self.assertNotIn("point:", flow)
+        self.assertNotIn("addMedia", ios)
+
     def test_more_panels_are_opened_once_more_only_while_no_sheet_is_shown(self):
         # Run 49127569820: the simulator cancelled the more-market touch right
         # after the centring scroll, Maestro reported the tap complete, and the

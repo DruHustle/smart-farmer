@@ -265,7 +265,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/native-evidence"
           npx expo prebuild --no-install --platform ios
           cd ios
-          pod install 2>&1 | tee "$RUNNER_TEMP/native-evidence/ios-pods.log"
+          # Run 49165351520 (main, ios onesa): CocoaPods could not add its CDN
+          # source ("Unable to add a source with url https://cdn.cocoapods.org/
+          # named trunk") on the hosted runner. Dependency resolution is
+          # idempotent: try it at most three times before failing the job.
+          pods_attempt=0
+          until pod install 2>&1 | tee -a "$RUNNER_TEMP/native-evidence/ios-pods.log"; do
+            pods_attempt=$((pods_attempt + 1))
+            if [[ "$pods_attempt" -ge 3 ]]; then echo "pod install failed $pods_attempt times" >&2; exit 1; fi
+            echo "pod install attempt $pods_attempt failed; retrying in 30 s" | tee -a "$RUNNER_TEMP/native-evidence/ios-pods.log"
+            sleep 30
+          done
           if [[ "$IOS_CONFIGURATION" == Release ]]; then
             export NODE_ENV=production EXPO_NO_DOTENV=1
           fi
