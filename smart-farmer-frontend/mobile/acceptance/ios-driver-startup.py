@@ -142,11 +142,18 @@ def initial_launch_disconnected(report, folder, device):
     if len(cases) != 1 or cases[0].get("file") != "smart-farmer-frontend/mobile/acceptance/login.yaml":
         return False
     failure = cases[0].findtext("failure") or ""
-    if (not failure.startswith("maestro.DeviceUnreachableException: Device became unreachable during ")
+    trace = json.loads(commands.read_text())
+    if failure == "Unknown error":
+        # Run 49136294060: the XCTest handler timed out 100 s into the Expo
+        # "Continue" tap on an overloaded runner, the driver restarted, and the
+        # report kept only "Unknown error". The flow log and the trace prove
+        # the loss happened on that launcher tap, before any credential.
+        if not continue_tap_lost_transport(folder, trace):
+            return False
+    elif (not failure.startswith("maestro.DeviceUnreachableException: Device became unreachable during ")
             or "Failed to connect to /127.0.0.1:" not in failure
             or "Caused by: java.net.ConnectException: Connection refused" not in failure):
         return False
-    trace = json.loads(commands.read_text())
     # Commands inside a nested flow have depth >= 1. A later top-level step
     # (including credentials.yaml) excludes recovery, even on driver loss.
     top = [row for row in trace if row["metadata"]["depth"] == 0]
@@ -155,6 +162,60 @@ def initial_launch_disconnected(report, folder, device):
             and "applyConfigurationCommand" in top[1]["command"]
             and top[2]["command"].get("runFlowCommand", {}).get("sourceDescription") == "open-fixture-app.yaml"
             and top[2]["metadata"]["status"] in ("RUNNING", "FAILED"))
+
+
+CONTINUE_TAP = {"selector": {"textRegex": "Continue", "optional": False}, "retryIfNoChange": False,
+                "waitUntilVisible": False, "longPress": False, "optional": False}
+
+
+def continue_tap_lost_transport(folder, trace):
+    """The Expo launcher "Continue" tap lost the XCTest transport.
+
+    Exact receipts: the flow log records the hierarchy capture after that tap
+    failing with a refused driver connection, the tap itself failing and the
+    flow ending on "CommandFailed: null"; the trace holds that tap as its only
+    failed leaf, with no text entry anywhere; and the single runner log shows
+    the FlyingFox handler timing out at 100 s before the runner restarted.
+    """
+    failed = [row for row in trace if row["metadata"]["status"] == "FAILED"
+              and "runFlowCommand" not in row["command"]]
+    if (len(failed) != 1 or failed[0]["metadata"]["depth"] != 1
+            or failed[0]["command"].get("tapOnElement") != CONTINUE_TAP):
+        return False
+    if any("inputTextCommand" in row["command"] or "credentials.yaml" in json.dumps(row["command"])
+           for row in trace):
+        return False
+    log = folder / "login" / "logs" / "maestro.log"
+    if not log.is_file():
+        return False
+    lines = log.read_text().splitlines()
+    finished = [line for line in lines if "CliConsoleListener.onCommandFinished:" in line]
+    if (len(finished) < 2 or not finished[-2].endswith('onCommandFinished: Tap on "Continue" FAILED')
+            or not finished[-1].endswith("onCommandFinished: Run open-fixture-app.yaml FAILED")):
+        return False
+    stamp = r"\d{2}:\d{2}:\d{2}\.\d+ "
+    markers = (
+        stamp + r"\[ WARN\] maestro\.orchestra\.debug\.ArtifactsGenerator\.captureStepHierarchy: Failed to capture step hierarchy",
+        r"maestro\.DeviceUnreachableException: Device became unreachable during deviceInfo",
+        r"Caused by: java\.net\.ConnectException: Connection refused",
+        stamp + r"\[ INFO\] maestro\.cli\.runner\.CliConsoleListener\.onCommandFinished: Tap on \"Continue\" FAILED",
+        stamp + r"\[ERROR\] maestro\.orchestra\.Orchestra\.executeCommands: \[Command execution\] CommandFailed: null",
+    )
+    position = 0
+    for marker in markers:
+        while position < len(lines) and not re.fullmatch(marker, lines[position]):
+            position += 1
+        if position == len(lines):
+            return False
+        position += 1
+    if any("inputText" in line or "Input text" in line for line in lines):
+        return False
+    runners = list(folder.glob("xctest_runner_*.log"))
+    if len(runners) != 1:
+        return False
+    runner = runners[0].read_text()
+    return ("[FlyingFox] handler error: Task timed out before completion. Timeout: 100.0 seconds." in runner
+            and "Restarting after unexpected exit, crash, or test timeout" in runner)
 
 
 def only_startup_reads(proxy):

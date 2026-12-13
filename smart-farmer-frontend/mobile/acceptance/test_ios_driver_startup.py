@@ -275,6 +275,141 @@ class DriverStartup(unittest.TestCase):
                                              "metadata": {"depth": 0, "status": "RUNNING"}}]))
         self.assertFalse(startup.failed_before_test(self.root, label, self.device))
 
+    def unknown_error_startup(self, label="ios-login"):
+        # Run 49136294060 (iPhone, f835434): the XCTest handler timed out 100 s
+        # into the Expo "Continue" tap, the runner restarted, Maestro's hierarchy
+        # capture found the driver port refused and the report kept "Unknown error".
+        suite = ET.Element("testsuite", device="iPhone 17 Pro - iOS 26.4 - " + self.device)
+        report = ET.Element("testsuites")
+        report.append(suite)
+        case = ET.SubElement(suite, "testcase", file="smart-farmer-frontend/mobile/acceptance/login.yaml")
+        ET.SubElement(case, "failure").text = "Unknown error"
+        ET.ElementTree(report).write(self.root / (label + ".xml"))
+        tap = dict(startup.CONTINUE_TAP)
+        events = [
+            (0, "defineVariablesCommand", "COMPLETED", {}),
+            (0, "applyConfigurationCommand", "COMPLETED", {}),
+            (0, "runFlowCommand", "FAILED", {"sourceDescription": "open-fixture-app.yaml"}),
+            (1, "runFlowCommand", "COMPLETED", {"sourceDescription": "ios-launch-bundle.yaml"}),
+            (2, "launchAppCommand", "COMPLETED", {"appId": "eu.onesa.smartfarmer"}),
+            (1, "assertConditionCommand", "COMPLETED", {"condition": {"visible": {"textRegex": "Continue"}}}),
+            (1, "tapOnElement", "FAILED", tap),
+        ]
+        trace = [{"command": {kind: data}, "metadata": {"depth": depth, "status": status}}
+                 for depth, kind, status, data in events]
+        folder = self.root / label
+        (folder / "login" / "logs").mkdir(parents=True, exist_ok=True)
+        (folder / "login" / "commands.json").write_text(json.dumps(trace))
+        log = [
+            '19:04:22.948 [ INFO] maestro.cli.runner.CliConsoleListener.onCommandStart: Tap on "Continue" RUNNING',
+            "19:04:23.835 [ INFO] maestro.Maestro.screenshotBasedTap-ogj28Uc: Try tapping at (200, 806) using hierarchy based logic for wait",
+            "19:06:23.987 [ WARN] maestro.orchestra.debug.ArtifactsGenerator.captureStepHierarchy: Failed to capture step hierarchy",
+            "maestro.DeviceUnreachableException: Device became unreachable during deviceInfo",
+            "\tat maestro.drivers.IOSDriver.runDeviceCall(IOSDriver.kt:658)",
+            "Caused by: maestro.utils.network.XCUITestServerError$Unreachable: Transport unreachable while processing deviceInfo",
+            "\tSuppressed: java.net.SocketException: Connection reset",
+            "Caused by: java.net.ConnectException: Connection refused",
+            "\tat java.base/sun.nio.ch.Net.pollConnect(Native Method)",
+            "19:06:24.013 [ WARN] maestro.orchestra.debug.ArtifactsGenerator.captureScreenshot: Failed to capture screenshot screenshots/step-015-tapOnElement-Continue.png",
+            '19:06:24.014 [ INFO] maestro.cli.runner.CliConsoleListener.onCommandFinished: Tap on "Continue" FAILED',
+            "19:06:24.024 [ERROR] maestro.orchestra.Orchestra.executeCommands: [Command execution] CommandFailed: null",
+            "19:06:24.033 [ WARN] maestro.orchestra.debug.ArtifactsGenerator.captureScreenshot: Failed to capture screenshot screenshots/step-003-runFlow.png",
+            "19:06:24.033 [ INFO] maestro.cli.runner.CliConsoleListener.onCommandFinished: Run open-fixture-app.yaml FAILED",
+        ]
+        (folder / "login" / "logs" / "maestro.log").write_text("\n".join(log) + "\n")
+        for stale in folder.glob("xctest_runner_*.log"):
+            stale.unlink()
+        (folder / "xctest_runner_190308.log").write_text(
+            f"-destination platform=iOS Simulator,id:{self.device},\n"
+            "2026-12-13 19:06:23.239827+0000 maestro-driver-iosUITests-Runner[9231:46982] [FlyingFox] handler error: Task timed out before completion. Timeout: 100.0 seconds.\n"
+            "2026-12-13 19:06:33.322300+0000 maestro-driver-iosUITests-Runner[15183:49079] [Default] Running tests...\n"
+            "Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.\n")
+        (self.root / "proxy.log").write_text(
+            "Native acceptance network proxy ready.\n"
+            '[native-proxy] {"timestamp":"2026-12-13T19:04:20.608Z","method":"GET","route":"other","status":"pending","elapsedMs":77}\n'
+            '[native-proxy] {"timestamp":"2026-12-13T19:04:21.504Z","method":"GET","route":"other","status":200,"elapsedMs":896}\n')
+        return folder, trace, log
+
+    def test_unknown_error_on_the_launcher_continue_tap_restarts_only_with_exact_loss_receipts(self):
+        folder, trace, log = self.unknown_error_startup()
+        self.assertTrue(self.eligible())
+        self.assertFalse(startup.failed_before_test(self.root, "ios-login", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"))
+        commands = folder / "login" / "commands.json"
+        flow_log = folder / "login" / "logs" / "maestro.log"
+        runner = next(folder.glob("xctest_runner_*.log"))
+
+        def rewrite(rows):
+            commands.write_text(json.dumps(rows))
+        # Any other failure text, a completed tap, a different failed leaf, a
+        # text entry, or a credentials flow in the trace forbids the restart.
+        suite = ET.parse(self.root / "ios-login.xml")
+        suite.find(".//failure").text = "Unknown error "
+        suite.write(self.root / "ios-login.xml")
+        self.assertFalse(self.eligible())
+        suite.find(".//failure").text = "Unknown error"
+        suite.write(self.root / "ios-login.xml")
+        self.assertTrue(self.eligible())
+        altered = json.loads(json.dumps(trace))
+        altered[-1]["metadata"]["status"] = "COMPLETED"
+        rewrite(altered)
+        self.assertFalse(self.eligible())
+        altered = json.loads(json.dumps(trace))
+        altered[-1]["command"]["tapOnElement"]["selector"]["textRegex"] = "Close"
+        rewrite(altered)
+        self.assertFalse(self.eligible())
+        altered = json.loads(json.dumps(trace))
+        altered[-1]["metadata"]["depth"] = 0
+        rewrite(altered)
+        self.assertFalse(self.eligible())
+        altered = json.loads(json.dumps(trace))
+        altered.insert(-1, {"command": {"inputTextCommand": {"text": "name"}}, "metadata": {"depth": 2, "status": "COMPLETED"}})
+        rewrite(altered)
+        self.assertFalse(self.eligible())
+        altered = json.loads(json.dumps(trace))
+        altered.append({"command": {"runFlowCommand": {"sourceDescription": "credentials.yaml"}}, "metadata": {"depth": 0, "status": "RUNNING"}})
+        rewrite(altered)
+        self.assertFalse(self.eligible())
+        altered = json.loads(json.dumps(trace))
+        altered.append({"command": {"assertConditionCommand": {"condition": {"visible": {"idRegex": "auth-username"}}}}, "metadata": {"depth": 1, "status": "FAILED"}})
+        rewrite(altered)
+        self.assertFalse(self.eligible())
+        rewrite(trace)
+        self.assertTrue(self.eligible())
+        # The flow log must carry every loss marker in order and end on the
+        # launcher flow; the runner must show the 100 s handler timeout.
+        for index in (2, 3, 7, 10, 11, 13):
+            with self.subTest(missing=log[index][:60]):
+                flow_log.write_text("\n".join(line for number, line in enumerate(log) if number != index) + "\n")
+                self.assertFalse(self.eligible())
+        reordered = list(log)
+        reordered[3], reordered[7] = reordered[7], reordered[3]
+        flow_log.write_text("\n".join(reordered) + "\n")
+        self.assertFalse(self.eligible())
+        flow_log.write_text("\n".join(log) + "\n")
+        flow_log.write_text(flow_log.read_text().replace("during deviceInfo", "during tap"))
+        self.assertFalse(self.eligible())
+        flow_log.write_text("\n".join(log) + "\n")
+        flow_log.write_text(flow_log.read_text() + '19:06:30.000 [ INFO] maestro.cli.runner.CliConsoleListener.onCommandFinished: Input text "x" COMPLETED\n')
+        self.assertFalse(self.eligible())
+        flow_log.write_text("\n".join(log) + "\n")
+        self.assertTrue(self.eligible())
+        original = runner.read_text()
+        runner.write_text(original.replace("Timeout: 100.0 seconds.", "Timeout: 60.0 seconds."))
+        self.assertFalse(self.eligible())
+        runner.write_text(original.replace("Restarting after unexpected exit, crash, or test timeout", "Restarting"))
+        self.assertFalse(self.eligible())
+        runner.write_text(original)
+        (folder / "xctest_runner_190400.log").write_text(original)
+        self.assertFalse(self.eligible())
+        (folder / "xctest_runner_190400.log").unlink()
+        self.assertTrue(self.eligible())
+        # Any API write or non-read proxy activity still forbids the restart.
+        (self.root / "proxy.log").write_text('Native acceptance network proxy ready.\n[native-proxy] {"method":"POST","route":"/v1/sessions"}\n')
+        self.assertFalse(self.eligible())
+        # A later login label is never an initial startup.
+        (self.root / "proxy.log").write_text("Native acceptance network proxy ready.\n")
+        self.assertFalse(startup.failed_before_test(self.root, "ios-reconcile-login", self.device))
+
     def test_commands_reports_or_screenshots_forbid_replay(self):
         for path in [self.trace / "commands.json", self.trace / "manifest.json", self.trace / "screen.png", self.root / "ios-login.xml"]:
             with self.subTest(path=path.name):
