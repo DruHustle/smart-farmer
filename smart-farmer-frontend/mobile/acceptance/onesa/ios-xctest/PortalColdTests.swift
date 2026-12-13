@@ -478,6 +478,10 @@ final class PortalColdTests: XCTestCase {
             }
             _ = try XCTUnwrap(typed ? true : nil, "Browser key event was delivered")
         }
+        try verifyInput(value, label: label, in: web)
+    }
+
+    @MainActor private func verifyInput(_ value: String, label: String, in web: XCUIElement) throws {
         var lastFactorReadback: String?
         let received = waitFor({
             // A failed read-only snapshot is not a value; poll again.
@@ -1154,9 +1158,12 @@ final class PortalColdTests: XCTestCase {
                 checkpoint(.mfa)
                 let code = field("Authenticator or recovery code", in: web)
                 try XCTUnwrap(code.waitForExistence(timeout: 20) ? true : nil, "Issuer requested an administrator factor")
-                try enter(try XCTUnwrap(env["FARMER_MFA"], "Synthetic factor exists"),
-                          into: "Authenticator or recovery code", in: web)
+                let factor = try XCTUnwrap(env["FARMER_MFA"], "Synthetic factor exists")
+                try enter(factor, into: "Authenticator or recovery code", in: web)
                 try dismissNativeKeyboard()
+                // Done can commit a pending keyboard edit. Check the final
+                // value privately before the only second-factor submission.
+                try verifyInput(factor, label: "Authenticator or recovery code", in: web)
                 checkpoint(.secondSubmit)
                 try submit(web)
             }

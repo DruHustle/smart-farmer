@@ -60,6 +60,23 @@ class TransientAutomationGuard(unittest.TestCase):
         # No submit or other control is touched before the exact readback.
         self.assertNotIn(".tap()", typing)
 
+    def test_admin_factor_is_verified_again_after_done_before_one_submit(self):
+        admin = body('if role == "admin" {\n                checkpoint(.mfa)', '        } else {')
+        self.assertEqual(admin.count("try enter("), 1)
+        self.assertEqual(admin.count("try submit(web)"), 1)
+        order = ['env["FARMER_MFA"]', 'try enter(factor, into: "Authenticator or recovery code"',
+                 "try dismissNativeKeyboard()", 'try verifyInput(factor, label: "Authenticator or recovery code"',
+                 "checkpoint(.secondSubmit)", "try submit(web)"]
+        offsets = [admin.index(step) for step in order]
+        self.assertEqual(offsets, sorted(offsets))
+        enter = body("@MainActor private func enter(", "@MainActor private func verifyInput(")
+        self.assertIn("try verifyInput(value, label: label, in: web)", enter)
+        verify = body("@MainActor private func verifyInput(", "@MainActor private func dismissNativeKeyboard")
+        self.assertIn("return actual == value", verify)
+        self.assertNotIn("typeText(", verify)
+        self.assertNotIn(".tap()", verify)
+        self.assertIn("try returnToFarmer(issuerOwner:", SOURCE)
+
     def test_configuration_retry_is_read_only_bounded_and_still_requires_sign_in(self):
         start = body("@MainActor private func startOnesaSignIn(", "@MainActor private func browserConsent")
         loop = start.split("var configRetries = 0", 1)[1].split("if !ready {", 1)[0]

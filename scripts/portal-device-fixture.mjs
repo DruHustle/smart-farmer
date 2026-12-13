@@ -119,7 +119,10 @@ Object.assign(localEnv, {
 });
 // Preserve 144 random bits while reducing per-key native test input.
 const password = randomBytes(18).toString("base64url"),
-  codes = Array.from({ length: 8 }, () => randomUUID()),
+  // Avoid autocapitalization and punctuation edits by the simulator keyboard.
+  // Each recovery value retains all 128 random bits and is never a six-digit OTP.
+  codes = Array.from({ length: 8 }, () =>
+    BigInt("0x" + randomBytes(16).toString("hex")).toString(10).padStart(39, "0")),
   proxyKey = randomBytes(32).toString("hex"),
   clientSecret = randomBytes(48).toString("hex"),
   issuer = issuerOrigin.origin + "/api/v1/identity";
