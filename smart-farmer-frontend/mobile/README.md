@@ -364,6 +364,7 @@ The drivers now recover from these, within limits:
 - Before each role, the runner waits up to two minutes for two consecutive fast passes of the fixture readiness probes. Only the existing readiness check can fail a role.
 - Farmer's Retry, which repeats only the public configuration request, is pressed at most three times, and the Sign in control is still required.
 - A key event XCTest rejects is typed again, at most twice per field. The exact field readback still decides before anything is submitted.
+- Each username key in the Maestro sign-in flow is awaited for up to 40 seconds as an exact field readback, then typed once more only if it is still missing. The exact readback of every character, and of the whole username, still decides before the password is typed.
 - The joined farm is awaited for up to three minutes, read-only. If it never appears, only whether the Join control is still shown is recorded.
 - A Choice sheet is opened again at most once, only when its option did not appear within 15 seconds, the sheet's close button is absent and the control is on screen again.
 - A chooser at the top of an open sheet (the project workspace) is awaited, brought fully into view below the sheet header and never centred. It is opened once more only when it is on screen again with none of its options shown, and the chosen option is awaited to close before the panel is looked for.

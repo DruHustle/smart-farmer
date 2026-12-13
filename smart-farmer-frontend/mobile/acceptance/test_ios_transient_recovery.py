@@ -208,6 +208,32 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertNotIn("unsubscribe", stop_heartbeat)
         self.assertNotIn("active = false", stop_heartbeat)
 
+    def test_username_keys_are_retyped_at_most_once_after_a_long_exact_readback_wait(self):
+        # Run 49073295518: the first username key took 20 s to appear and the
+        # second never did within the default assertion limit, so sign-in
+        # failed before any password was typed.
+        key = self.read("type-username-key.yaml")
+        self.assertEqual(key.count("- inputText: ${KEY}\n"), 2)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: auth-username\n      text: '^${EXPECT}$'\n    timeout: 40000\n    optional: true\n", key)
+        self.assertIn("    when:\n      notVisible:\n        id: auth-username\n        text: '^${EXPECT}$'\n    commands:\n      - inputText: ${KEY}\n", key)
+        self.assertTrue(key.rstrip().endswith("- assertVisible:\n    id: auth-username\n    text: '^${EXPECT}$'"))
+        self.assertNotIn("tapOn", key)
+        self.assertNotIn("eraseText", key)
+        self.assertNotIn("auth-password", key)
+        self.assertNotIn("auth-submit", key)
+        credentials = self.read("credentials.yaml")
+        username = "native_owner"
+        expected = "".join(f"- runFlow:\n    file: type-username-key.yaml\n    env:\n      KEY: '{k}'\n      EXPECT: '{username[:i + 1]}'\n"
+                           for i, k in enumerate(username))
+        self.assertIn(expected, credentials)
+        self.assertEqual(credentials.count("type-username-key.yaml"), len(username) + 1)
+        # Only the password is typed directly; the exact full username is still
+        # asserted after the keyboard is dismissed and before the password.
+        self.assertEqual(credentials.count("\n- inputText:"), 1)
+        self.assertIn("- inputText: NativeAcceptanceOnly!2026\n", credentials)
+        self.assertLess(credentials.index(expected), credentials.index("- assertVisible:\n    id: auth-username\n    text: '^native_owner$'\n- scrollUntilVisible:\n    element:\n      id: auth-password"))
+        self.assertEqual(credentials.count("tapOn:\n    id: auth-submit"), 1)
+
     def test_locked_bundle_resume_dismisses_the_launcher_load_error_at_most_twice(self):
         # Run 49034318880: Expo's launcher HEAD probe gave up after 10 s while
         # Metro answered in 10-12 s, leaving "Error loading app" over the home
