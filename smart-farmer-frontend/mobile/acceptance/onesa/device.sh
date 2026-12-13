@@ -10,8 +10,6 @@ grant_android_debug_network() {
   # Clearing the disposable debug app removes it; older images lack the permission.
   if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
     adb shell pm grant onesa.farmer android.permission.ACCESS_LOCAL_NETWORK
-    flows=$(python3 "$dir/../android-flows.py")
-    trap 'rm -rf "$flows"' EXIT
   fi
 }
 case "$platform" in
@@ -20,6 +18,8 @@ case "$platform" in
     bash "$dir/ios-xctest/browser.sh" prepare "$device" || exit 1
     ;;
   android)
+    flows=$(python3 "$dir/../android-flows.py")
+    trap 'rm -rf "$flows"' EXIT
     # Exercise the dedicated Portal run at a 360x640dp compact phone viewport.
     # Both commands operate on this fresh CI emulator. Record what it applied.
     adb shell wm size 720x1280

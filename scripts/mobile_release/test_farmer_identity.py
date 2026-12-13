@@ -53,6 +53,14 @@ class FarmerIdentity(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Build context"):
                     release.read_context(self.config, work, other)
 
+    def test_android_flows_are_prepared_once_independently_of_sdk_grants(self):
+        script = (self.mobile / "acceptance/onesa/device.sh").read_text()
+        setup = 'flows=$(python3 "$dir/../android-flows.py")'
+        self.assertEqual(script.count(setup), 1)
+        android = script.split('case "$platform" in', 1)[1].split("  android)\n", 1)[1]
+        self.assertTrue(android.lstrip().startswith(setup))
+        self.assertLess(android.index(setup), android.index('$flows/onesa/entry.yaml'))
+
     def test_shared_maestro_flows_keep_ios_identity_and_target_android(self):
         source = self.mobile / "acceptance"
         output = Path(subprocess.check_output([sys.executable, source / "android-flows.py"], text=True).strip())
