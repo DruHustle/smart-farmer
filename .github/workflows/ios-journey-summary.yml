@@ -96,6 +96,17 @@ jobs:
                       if name in admin.get("signals", []):
                           print("iOS admin", name, "FAIL")
 
+                  logins = [s for s in requests if re.fullmatch(r"ONESA_DEVICE_PORTAL login [1-5][0-9][0-9]", s)]
+                  report_test("bothLoginResponsesObserved", len(logins) == 2)
+                  report_test("noSecond401", logins.count("ONESA_DEVICE_PORTAL login 401") <= 1)
+                  report_test("noOther4xx", not any(s.endswith((" 400", " 403", " 404", " 408", " 429")) for s in logins))
+                  report_test("no5xx", not any(s.startswith("ONESA_DEVICE_PORTAL login 5") for s in logins))
+                  report_test("noAccountUpstreamError", "ONESA_DEVICE_ACCOUNT interaction upstream-error" not in requests)
+                  report_test("noTransportInterruption", not any(re.fullmatch(r"ONESA_DEVICE_TLS portal (certificate|reset|timeout) [0-9]+ [0-9]{13}", s) for s in requests))
+                  report_test("noServerError", not any(s.startswith(("ONESA_DEVICE_ACCOUNT_ERROR ", "ONESA_DEVICE_AUTHORIZE_ERROR ")) for s in requests))
+                  for name in ("mfa","password","email"):
+                      report_test(name + "KeyboardDismissed", any(s.get("checkpoint") == name and s.get("operation") == "keyboardAbsent" for s in admin.get("boundaries", [])[:128]))
+
           try:
               summarize(fetch_receipt())
           except Exception:
