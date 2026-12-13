@@ -220,7 +220,11 @@ for role in cancel member admin; do
       elif [[ "$platform" == android ]]; then
         maestro --device "$device" hierarchy > "$private/hierarchy.json" 2>/dev/null || true
       fi
-      node "$dir/redact.mjs" "$private" | tee -a "$evidence/$platform-results.txt"
+      # Run 49116031748: say whether the seeded discussion entry was in the
+      # failure hierarchy. The redactor prints a fixed word, never the id.
+      seeded_discussion=''
+      if [[ "$platform" == android && "$role" != cancel ]]; then seeded_discussion=$(read_fixture FORUM_DISCUSSION_ID); fi
+      FORUM_DISCUSSION_ID="$seeded_discussion" node "$dir/redact.mjs" "$private" | tee -a "$evidence/$platform-results.txt"
       if [[ "$state" == cold ]]; then echo "$role active UNTESTED (cold did not complete)" | tee -a "$evidence/$platform-results.txt"; fi
       passed=false
     fi
