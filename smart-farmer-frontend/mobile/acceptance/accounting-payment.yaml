@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 - scrollUntilVisible:
     centerElement: true

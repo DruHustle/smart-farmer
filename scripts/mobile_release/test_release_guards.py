@@ -214,8 +214,8 @@ class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
 
     def test_console_dispatch_keeps_main_gates_and_cannot_select_google_oauth_or_upload(self):
         header, jobs = self.workflow_jobs()
-        self.assertIn("options: [both, android, ios, android-console]", header)
-        self.assertIn("default: both", header)
+        self.assertIn("options: [validate, both, android, ios, android-console]", header)
+        self.assertIn("default: validate", header)
         android = jobs["android"]
         self.assertIn("environment: mobile-internal", android)
         job_condition = self.step_condition(android.split("    steps:\n", 1)[0])
@@ -225,7 +225,7 @@ class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
         full_preflight = next(step for step in steps if step.rstrip().endswith("release.py preflight --platform android"))
         console_preflight = next(step for step in steps if "release.py preflight --platform android --signing-only" in step)
         self.assertNotIn("GOOGLE_", console_preflight)
-        for platform in ("both", "android", "ios", "android-console", "unknown"):
+        for platform in ("validate", "both", "android", "ios", "android-console", "unknown"):
             selected = {"inputs.platform": platform}
             with self.subTest(platform=platform):
                 self.assertEqual(self.condition(job_condition, **selected), platform in {"both", "android", "android-console"})
@@ -236,6 +236,16 @@ class ReleaseWorkflowCredentialBoundaryTests(unittest.TestCase):
                         {"github.repository": "DruHustle/another-app"}):
             with self.subTest(invalid=invalid):
                 self.assertFalse(self.condition(job_condition, **invalid))
+
+    def test_validation_never_enters_either_signing_environment(self):
+        _, jobs = self.workflow_jobs()
+        for name in ("android", "ios"):
+            condition = self.step_condition(jobs[name].split("    steps:\n", 1)[0])
+            self.assertFalse(self.condition(condition, **{"inputs.platform": "validate"}))
+        self.assertNotIn("secrets.", jobs["qualify"])
+        self.assertNotIn("environment:", jobs["qualify"])
+        self.assertIn("for platform in ios android; do", jobs["qualify"])
+        self.assertIn("inputs.platform != 'validate'", jobs["qualify"])
 
     def test_console_preparation_requires_fresh_review_and_exports_only_after_success(self):
         _, jobs = self.workflow_jobs()
@@ -788,6 +798,34 @@ class ExactProductCITests(unittest.TestCase):
         self.config = {"repository": "DruHustle/fixture", "requiredChecks": ["verify", "native"]}
         self.env = {"GITHUB_TOKEN": "synthetic-read-only-token", "GITHUB_RUN_ID": "99"}
         self.checks = [self.check("verify", 1), self.check("native", 2)]
+        self.ref = {"ref": "refs/heads/main", "object": {"type": "commit", "sha": self.sha}}
+        reader = patch("ci_gate.read_repository", return_value=self.ref)
+        self.read_main = reader.start()
+        self.addCleanup(reader.stop)
+
+    def test_main_requires_exact_ref_and_commit_after_independent_ci(self):
+        for result in (
+            None,
+            {},
+            {**self.ref, "ref": "refs/heads/staging"},
+            {**self.ref, "object": None},
+            {**self.ref, "object": {"type": "tag", "sha": self.sha}},
+            {**self.ref, "object": {"type": "commit", "sha": "b" * 40}},
+        ):
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "current main"):
+                self.read_main.return_value = result
+                ci_gate.verify(self.config, self.sha, self.env, call=self.call)
+
+    def test_no_anonymous_fallback_if_private_github_access_is_missing(self):
+        with self.assertRaisesRegex(ValueError, "Read-only GitHub"):
+            ci_gate.verify(self.config, self.sha, {**self.env, "GITHUB_TOKEN": ""}, call=self.call)
+        self.read_main.assert_not_called()
+        self.read_main.side_effect = ValueError("Access denied")
+        with self.assertRaisesRegex(ValueError, "Access denied"):
+            ci_gate.verify(self.config, self.sha, self.env, call=self.call)
+        self.read_main.assert_called_once_with(
+            self.config["repository"], "git/ref/heads/main", self.env["GITHUB_TOKEN"]
+        )
 
     def check(self, name, identifier):
         return {"name": name, "id": identifier, "head_sha": self.sha, "app": {"id": 15368, "slug": "github-actions"},

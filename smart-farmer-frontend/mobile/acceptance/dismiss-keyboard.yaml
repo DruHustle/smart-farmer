@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # The recorded iOS keyboard covers the lower 40% of the screen. Drag the
 # unobscured ScrollView area; on-drag dismissal preserves multiline Return.

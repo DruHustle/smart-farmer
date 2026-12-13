@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 - runFlow: activate-ios.yaml
 # The host has observed the ordinary queue reach ready, without retrying upload.

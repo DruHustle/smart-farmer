@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 - runFlow:
     when:
@@ -30,6 +30,6 @@ appId: eu.onesa.smartfarmer
       # Target the expected live app before the next native hierarchy query;
       # do not stop it, clear private state, change permissions or inject a URL.
       - launchApp:
-          appId: eu.onesa.smartfarmer
+          appId: onesa.smartfarmer
           stopApp: false
           permissions: {}

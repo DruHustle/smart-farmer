@@ -84,7 +84,7 @@ def lost_after_submit(trace):
             and platform["condition"] == {"platform": "IOS"}
             and hidden["condition"] == {"notVisible": control} and hidden["optional"] is False
             and sheet["sourceDescription"] == "dismiss-password-save.yaml"
-            and config["config"] == {"appId": "eu.onesa.smartfarmer"}
+            and config["config"] == {"appId": "onesa.smartfarmer"}
             and decline["optional"] is True and decline["selector"] == DECLINE)
 
 
@@ -125,7 +125,7 @@ def covered_after_record_navigation(trace):
     sheet, config, decline, hidden, scroll = [next(iter(step["command"].values())) for step in tail]
     target = {"textRegex": r"^Save Password\?$", "optional": False}
     return (sheet.get("sourceDescription") == "dismiss-password-save.yaml"
-            and config.get("config") == {"appId": "eu.onesa.smartfarmer"}
+            and config.get("config") == {"appId": "onesa.smartfarmer"}
             and decline.get("selector") == DECLINE and decline.get("optional") is True
             and hidden.get("condition") == {"notVisible": target}
             and scroll.get("selector") == {"idRegex": "workspace-language", "optional": False}

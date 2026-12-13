@@ -291,7 +291,7 @@ class DriverStartup(unittest.TestCase):
             (0, "applyConfigurationCommand", "COMPLETED", {}),
             (0, "runFlowCommand", "FAILED", {"sourceDescription": "open-fixture-app.yaml"}),
             (1, "runFlowCommand", "COMPLETED", {"sourceDescription": "ios-launch-bundle.yaml"}),
-            (2, "launchAppCommand", "COMPLETED", {"appId": "eu.onesa.smartfarmer"}),
+            (2, "launchAppCommand", "COMPLETED", {"appId": "onesa.smartfarmer"}),
             (1, "assertConditionCommand", "COMPLETED", {"condition": {"visible": {"textRegex": "Continue"}}}),
             (1, "tapOnElement", "FAILED", tap),
         ]

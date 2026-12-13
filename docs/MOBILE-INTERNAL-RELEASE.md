@@ -1,5 +1,20 @@
 # Internal mobile store pipeline
 
+## Validate without signing
+
+Choose **Run workflow** on **Internal mobile store release** and leave
+`platform` at `validate`. Leave the SHA, build number and Play review blank or
+unchecked. This tests the selected revision, checks its release contract, runs
+the native test suite and exports the iOS and Android JavaScript bundles.
+Validation has no signing or store credentials and publishes nothing.
+
+Run **Native acceptance** with the invoice replay enabled and diagnostics-only disabled
+on current main if a non-mobile change omitted the installed checks. Both
+installed platforms and every other required job must pass on the same SHA
+before signing. A JavaScript export alone cannot qualify a native release.
+
+## Sign and distribute
+
 The repository owns `.github/workflows/mobile-internal-release.yml` and its local
 `scripts/mobile_release/` implementation. Pull requests run credential-free native
 source and release-contract checks. Publication is an explicit `workflow_dispatch`
@@ -26,7 +41,7 @@ checking the Console again. Do not use a rerun to replay an uncertain upload.
 
 The workflow runs source checks first, then builds, signs, verifies and uploads the
 same artifact. Its protected environment is **mobile-internal**, restricted to main.
-The committed marketing version and existing app identifiers remain authoritative.
+The committed marketing version and release manifest define this build.
 Only the disposable runner checkout receives the supplied native build counter.
 Record that counter with the source SHA; the pipeline does not guess a new version
 or change the checked-in product version. Existing release, staged acceptance and
@@ -80,6 +95,11 @@ after inspecting the previous outcome and completing a fresh Console check.
 Do not re-upload the first bundle through the API or reuse its consumed counter.
 The Console can support [internal testing before full app setup](https://support.google.com/googleplay/android-developer/answer/9845334);
 this does not waive the repository's native acceptance, source or signing gates.
+
+The source check reads the current `main` reference and check runs with the
+workflow's read-only GitHub token on public and private repositories. It leaves
+checkout credentials disabled and stops if the reference cannot be confirmed
+or has moved since dispatch.
 
 The `requiredChecks` list in `.github/mobile-release.json` names the product CI
 checks that must have completed successfully on that exact main SHA. The workflow
@@ -151,11 +171,19 @@ symlinks (including parent directories), executable files and duplicate plist
 keys fail closed. Dependency or app privacy changes require a reviewed contract
 update; ordinary native preparation cannot rewrite data-collection declarations.
 
-## Existing identity
+## Store identity
+
+Use **Onesa Farmer** with Android package `onesa.farmer` and iOS bundle ID
+`onesa.smartfarmer`. The release manifest stores them in `androidPackage`
+and `appId` respectively. Each receipt records the target platform's ID in
+`appId`. Keep the Xcode scheme `SmartFarmer` and the `smartfarmer://` callback.
+Confirm the matching store records, app-specific permissions and iOS
+provisioning profile before distribution. Keep earlier app records
+and any installed data intact.
 
 See `.github/mobile-release.json` for this product's package, Xcode target and app ID.
 A mismatched package, version, signing certificate, Apple team or provisioning
-profile stops before upload. These are existing identifiers, not a migration.
+profile stops before upload.
 
 ## Protected inputs
 

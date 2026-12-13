@@ -4,7 +4,7 @@ The website displays two platform entries in `smart-farmer-frontend/web/src/comp
 
 ## Android preview
 
-The **Android preview APK** workflow compiles the release variant of `eu.onesa.smartfarmer` with its JavaScript inside the package. The APK supports ARM64 Android phones and 64-bit x86 Android devices. The build uses `EXPO_PUBLIC_API_URL=https://farmer.onesa.eu`. Service availability is separate from installing the app.
+The **Android preview APK** workflow compiles the release variant of `onesa.farmer` with its JavaScript inside the package. The APK supports ARM64 Android phones and 64-bit x86 Android devices. The build uses `EXPO_PUBLIC_API_URL=https://farmer.onesa.eu`. Service availability is separate from installing the app.
 
 On changes to the packager or workflow, CI signs this real release build with a disposable test certificate, verifies the application ID, version, embedded bundle, release manifest, APK signature, signer fingerprint and ZIP alignment, and rejects a mismatched fingerprint. A stock 64-bit Android emulator installs and cold-launches that same release package without Metro. The package and disposable key are discarded.
 
@@ -24,7 +24,7 @@ Copy the verified asset URL from the workflow summary to the website configurati
 
 ## Apple distribution
 
-Both iPhone and iPad use bundle ID `eu.onesa.smartfarmer` and scheme `SmartFarmer`. An Apple Developer Program team must own the App ID and App Store Connect record. On an enrolled Mac with the matching Apple Distribution identity and App Store provisioning profile, install the locked dependencies and pods, open the workspace, select the product team, and archive the Release scheme for a generic iOS device.
+Both iPhone and iPad use bundle ID `onesa.smartfarmer` and scheme `SmartFarmer`. An Apple Developer Program team must own the App ID and App Store Connect record. On an enrolled Mac with the matching Apple Distribution identity and App Store provisioning profile, install the locked dependencies and pods, open the workspace, select the product team, and archive the Release scheme for a generic iOS device.
 
 In Xcode Organizer, validate and upload the device archive to App Store Connect. For an external beta, complete TestFlight review as required, enable the public invitation and confirm the link offers this app to an eligible iPhone or iPad. Enter that verified TestFlight URL in the iOS website record. A published App Store product URL may replace it. The simulator compile is independent of device signing and distribution.
 

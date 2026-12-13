@@ -1,6 +1,6 @@
 # Apple device archive and TestFlight
 
-The native app uses bundle ID `eu.onesa.smartfarmer` for iPhone and iPad. Run these commands on macOS from `smart-farmer-frontend/mobile` after installing locked dependencies and pods. The generic device check compiles against the iPhoneOS SDK and verifies the ARM64 executable, bundle identity and embedded JavaScript.
+The native app uses bundle ID `onesa.smartfarmer` for iPhone and iPad. Run these commands on macOS from `smart-farmer-frontend/mobile` after installing locked dependencies and pods. The generic device check compiles against the iPhoneOS SDK and verifies the ARM64 executable, bundle identity and embedded JavaScript.
 
 ```bash
 bash ../../scripts/ios-device-distribution.sh check "$PWD/SmartFarmer-unsigned.xcarchive"

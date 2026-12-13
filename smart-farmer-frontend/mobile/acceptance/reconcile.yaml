@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 - runFlow: reconcile-signin.yaml
 - runFlow: reconcile-records.yaml
