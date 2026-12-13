@@ -30,21 +30,13 @@ appId: eu.onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "project-open-${PROJECT_ID}"
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "project-workspace"
-    direction: DOWN
-    timeout: 30000
-- tapOn:
-    id: "project-workspace"
-- scrollUntilVisible:
-    element:
-      id: "project-workspace-option-planning"
-    direction: DOWN
-    timeout: 30000
-- tapOn:
-    id: "project-workspace-option-planning"
+# The project sheet slides in with its chooser at the top. open-sheet-choice
+# waits for it, keeps it below the fixed header and never centres it.
+- runFlow:
+    file: open-sheet-choice.yaml
+    env:
+      CHOICE_ID: project-workspace
+      CHOICE_OPTION: planning
 # Keep an already visible approval control in place. The modal header stays
 # fixed while the project contents scroll underneath it.
 - scrollUntilVisible:
@@ -65,16 +57,11 @@ appId: eu.onesa.smartfarmer
       id: "action-confirm"
     timeout: 45000
 - takeScreenshot: sourced-plan-approved-once
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "project-workspace"
-    direction: UP
-    timeout: 30000
-- tapOn:
-    id: "project-workspace"
-- tapOn:
-    id: "project-workspace-option-assessments"
+- runFlow:
+    file: open-sheet-choice.yaml
+    env:
+      CHOICE_ID: project-workspace
+      CHOICE_OPTION: assessments
 - scrollUntilVisible:
     element:
       id: "project-panel-assessments"
@@ -83,16 +70,11 @@ appId: eu.onesa.smartfarmer
     visibilityPercentage: 1
 - assertVisible:
     id: project-panel-assessments
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "project-workspace"
-    direction: UP
-    timeout: 30000
-- tapOn:
-    id: "project-workspace"
-- tapOn:
-    id: "project-workspace-option-performance"
+- runFlow:
+    file: open-sheet-choice.yaml
+    env:
+      CHOICE_ID: project-workspace
+      CHOICE_OPTION: performance
 - scrollUntilVisible:
     element:
       id: "project-panel-performance"
@@ -102,16 +84,11 @@ appId: eu.onesa.smartfarmer
 - assertVisible:
     id: project-panel-performance
 - takeScreenshot: project-performance-and-missing-data
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "project-workspace"
-    direction: UP
-    timeout: 30000
-- tapOn:
-    id: "project-workspace"
-- tapOn:
-    id: "project-workspace-option-history"
+- runFlow:
+    file: open-sheet-choice.yaml
+    env:
+      CHOICE_ID: project-workspace
+      CHOICE_OPTION: history
 - scrollUntilVisible:
     element:
       id: "project-panel-history"
@@ -120,16 +97,11 @@ appId: eu.onesa.smartfarmer
     visibilityPercentage: 1
 - assertVisible:
     id: project-panel-history
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "project-workspace"
-    direction: UP
-    timeout: 30000
-- tapOn:
-    id: "project-workspace"
-- tapOn:
-    id: "project-workspace-option-companion"
+- runFlow:
+    file: open-sheet-choice.yaml
+    env:
+      CHOICE_ID: project-workspace
+      CHOICE_OPTION: companion
 - scrollUntilVisible:
     element:
       id: "project-panel-companion"

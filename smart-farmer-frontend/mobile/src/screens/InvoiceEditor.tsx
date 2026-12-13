@@ -119,7 +119,7 @@ export function InvoiceEditor({ work, language, initial, version = null, setting
     {sources.length || value.sourceEntryId ? <><Choice label={c(language, 'sourceEntryId')} value={value.sourceEntryId || ''} onChange={sourceEntryId => update({ ...value, sourceEntryId: sourceEntryId || null })} closeLabel={t.close} options={[{ value: '', label: c(language, 'newAccountingEntry') }, ...sources]} />{sources.some(source => source.disabled) ? <Notice text={c(language, 'source_currency_precision')} /> : null}{value.sourceEntryId ? <Notice text={c(language, 'sourceAttributionHint')} /> : null}</> : null}
     <Field label={c(language, 'terms')} value={value.terms} multiline onChangeText={terms => update({ ...value, terms })} maxLength={2000} />
     <Field label={c(language, 'notes')} value={value.notes} multiline onChangeText={notes => update({ ...value, notes })} maxLength={2000} />
-    {totals && currency ? <Totals language={language} currency={value.currency} scale={currency.minorUnit} totals={totals} /> : null}
+    {totals && currency ? <Totals totalTestID="invoice-editor-total" language={language} currency={value.currency} scale={currency.minorUnit} totals={totals} /> : null}
     <Text style={styles.caption}>{c(language, 'accountingDraftPrivacy')}</Text>
     <Button testID="invoice-review-draft" title={c(language, 'saveInvoiceDraft')} disabled={stale || !work.online || !settings.configured} busy={sending} onPress={prepare} />
     <Sheet key={reviewToken} title={c(language, 'review')} visible={reviewVisible} onClose={() => { completion.closeReview(reviewToken, hideReview); }} onDismiss={() => { if (completion.dismissed(reviewToken)) setReview(null); }} dismissible={!sending} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard}>

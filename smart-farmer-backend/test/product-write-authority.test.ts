@@ -54,17 +54,50 @@ async function fixture() {
   return {db,owner,manager,project,stock,template,balance,send,post,snapshot,close};
 }
 
-async function waitForBlocked(db: pg.Pool, blockerPid: number, count = 1) {
+type BlockedQuery = {pid:number; query:string};
+
+async function stableBlockedQueries(sample: () => Promise<BlockedQuery[]>, count: number) {
+  // pg_stat_activity can show the previous statement (e.g. BEGIN) while
+  // pg_blocking_pids already sees the lock. Recheck the same PID and SQL in
+  // a fresh statement. Leave the expected lock target to the caller.
+  let previous: BlockedQuery[] = [];
   for (let attempt=0;attempt<150;attempt++) {
-    const r = await db.query(
-      "WITH RECURSIVE waiting(pid) AS (SELECT pid FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid=ANY(pg_blocking_pids(a.pid))) SELECT a.query FROM pg_stat_activity a JOIN waiting w USING(pid) WHERE a.pid<>pg_backend_pid() AND a.wait_event_type='Lock'",
-      [blockerPid],
-    );
-    if (r.rowCount===count) return r.rows.map(row=>row.query as string);
+    const rows = await sample();
+    if (rows.length===count && previous.length===count &&
+        rows.every((row,i)=>row.pid===previous[i].pid && row.query===previous[i].query))
+      return rows.map(row=>row.query);
+    previous = rows;
     await new Promise(resolve=>setTimeout(resolve,20));
   }
-  assert.fail('Each request must reach a real lock wait on the exact controlled transaction');
+  assert.fail('Each request must reach a stable lock wait on the exact controlled transaction');
 }
+
+async function waitForBlocked(db: pg.Pool, blockerPid: number, count = 1) {
+  return stableBlockedQueries(async () => {
+    const r = await db.query<BlockedQuery>(
+      "WITH RECURSIVE waiting(pid) AS (SELECT pid FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid=ANY(pg_blocking_pids(a.pid))) SELECT a.pid,a.query FROM pg_stat_activity a JOIN waiting w USING(pid) WHERE a.pid<>pg_backend_pid() AND a.wait_event_type='Lock' ORDER BY a.pid",
+      [blockerPid],
+    );
+    return r.rows;
+  },count);
+}
+
+test('lock observation rejects stale SQL, changed backends and interrupted waits',async ()=>{
+  const query = 'SELECT id FROM stock_items FOR UPDATE';
+  const waiter = {pid:17,query};
+  const samples = [[{pid:17,query:'BEGIN'}],[waiter],[{pid:18,query}],[waiter],[],[waiter],[waiter]];
+  const observed = await stableBlockedQueries(async ()=>samples.shift()!,1);
+  assert.deepEqual(observed,[query]);
+  assert.equal(samples.length,0);
+});
+
+test('a stable unexpected lock is still reported to the assertion',async ()=>{
+  const other = {pid:9,query:'SELECT id FROM farms FOR UPDATE'};
+  const stock = {pid:17,query:'SELECT id FROM stock_items FOR UPDATE'};
+  const samples = [[other],[other,stock],[other,stock]];
+  assert.deepEqual(await stableBlockedQueries(async ()=>samples.shift()!,2),[other.query,stock.query]);
+  assert.equal(samples.length,0);
+});
 
 for (const kind of ['stock','template','opening balance'] as const) {
   for (const change of ['demotion','removal'] as const) {
