@@ -148,6 +148,16 @@ run_native_login() {
       return 1
     fi
   fi
+  if [[ "$checkpoint" == record-navigation-covered ]]; then
+    # Run 49106641811: the sheet arrived after the read-only Record taps and
+    # the scroll to the workspace header failed. Only Apple's exact password
+    # sheet in that failed display permits the post-login recovery.
+    local scroll_frames=("$EVIDENCE/$label/$flow/screenshots"/step-*-scrollUntilVisible-workspace-language.png)
+    if [[ ${#scroll_frames[@]} != 1 || ! -f "${scroll_frames[0]}" ]] ||
+       ! python3 "$check" locate "${scroll_frames[0]}" "$layout" > /dev/null; then
+      return 1
+    fi
+  fi
   xcrun simctl io "$device" screenshot "$prompt_image" || return 1
   if ! prompt_point=$(python3 "$check" locate "$prompt_image" "$layout"); then
     if [[ "$checkpoint" == record-assertion ]]; then
@@ -167,7 +177,7 @@ run_native_login() {
       # A native screenshot can omit the AutoFill overlay. The
       # XCTest display capture includes it. Classify a fresh frame from this
       # same simulator, never a coordinate calculated from the failed step.
-      if [[ "$checkpoint" == password-sheet-visible ||
+      if [[ "$checkpoint" == password-sheet-visible || "$checkpoint" == record-navigation-covered ||
             ( "$layout" == ipad && ( "$checkpoint" == record-assertion || "$checkpoint" == record-tap || "$checkpoint" == submitted-session-confirmed ) ) ]]; then
         local display="$EVIDENCE/$label-current-display"
         maestro --device "$device" test --no-reinstall-driver --flatten-debug-output \

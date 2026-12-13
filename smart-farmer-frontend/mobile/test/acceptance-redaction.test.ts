@@ -123,6 +123,16 @@ test('split native acceptance diagnostics reveal only fixed phase and landmark l
     const output=execFileSync(process.execPath,['acceptance/onesa/redact.mjs',directory],{encoding:'utf8'});
     assert.equal(output,'Visible screen landmarks: tab-forum\nFailed phase: browser\nFailed command landmarks: none identified\nFailed phase: complete\nFailed command landmarks: forum-new\n');
     assert.equal(output.includes(secret),false);
+    // The seeded discussion id comes only from the environment and is never
+    // printed; a fixed word says whether its entry was in the hierarchy.
+    const seeded='0f2d6c1e-5b7a-4c3d-9e8f-123456789abc';
+    const withSeeded=(id:string)=>execFileSync(process.execPath,['acceptance/onesa/redact.mjs',directory],{encoding:'utf8',env:{...process.env,FORUM_DISCUSSION_ID:id}});
+    assert.ok(withSeeded(seeded).startsWith('Visible screen landmarks: tab-forum\nSeeded discussion entry in failure hierarchy: absent\n'));
+    assert.equal(withSeeded(seeded).includes(seeded),false);
+    assert.equal(withSeeded('not-an-id '+secret).includes('Seeded discussion'),false);
+    writeFileSync(join(directory,'hierarchy.json'),`tab-forum forum-open-${seeded} ${secret}`);
+    assert.ok(withSeeded(seeded).startsWith('Visible screen landmarks: tab-forum, forum-open-\nSeeded discussion entry in failure hierarchy: present\n'));
+    assert.equal(withSeeded(seeded).includes(seeded)||withSeeded(seeded).includes(secret),false);
   } finally { rmSync(directory,{recursive:true,force:true}); }
 });
 

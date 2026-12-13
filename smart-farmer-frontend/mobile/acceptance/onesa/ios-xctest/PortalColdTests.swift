@@ -237,8 +237,8 @@ final class PortalColdTests: XCTestCase {
         defer { boundary(.consentLookup, .returned) }
         // Only query the exact system prompt. Enumerating every alert on a stale
         // background SafariViewService can abort XCTest before authorization.
-        // The installed display name is SmartFarmer until a signed build
-        // carries the Onesa Farmer name; accept only these two exact names.
+        // A clean-install acceptance build still carries the SmartFarmer product
+        // name while the store display name is Onesa Farmer; accept only these two.
         let prompt = NSPredicate(format: "label MATCHES[c] %@",
             #"^[“"](Smart|Onesa)\s?Farmer[”"]\s+Wants\s+to\s+Use\s+[“"](localhost|127[.]0[.]0[.]1)[”"]\s+to\s+Sign\s+In$"#)
         // A failed snapshot or hit-point query of this prompt is not consent:
@@ -633,7 +633,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, joinTapRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -1248,12 +1248,36 @@ final class PortalColdTests: XCTestCase {
         _ = try XCTUnwrap(waitFor({
             self.observe(.joinReady, owner: .farmer) { join.exists && join.isEnabled && join.isHittable }
         }) ? true : nil, "Invitation can be submitted")
+        // The keyboard has just left and the padding view is still animating.
+        // Let the Join frame stand still (read-only, bounded) before touching it.
+        var joinFrame = join.frame
+        _ = waitFor({
+            let frame = join.frame
+            defer { joinFrame = frame }
+            return frame == joinFrame
+        }, seconds: 5)
         boundary(.joinTap, .begin, owner: .farmer)
         join.tap()
         boundary(.joinTap, .returned, owner: .farmer)
-        checkpoint(.farmWorkspace)
         let farmName = try XCTUnwrap(env["FARMER_FARM"])
         let farm = app.staticTexts[farmName].firstMatch
+        // Run 49080830078 (PR #126): the system cancelled the Join touch. The app
+        // logged the press start and a touch cancellation, never a press, so no
+        // request was started and the control stayed enabled and idle. A started
+        // request disables the control while it runs, an accepted one clears the
+        // invitation and disables it, and a failed one shows the workspace error.
+        // Only when the control is still enabled, idle, without any error and
+        // without the farm 15 s after the tap was nothing requested: press the
+        // same visible control once more. This can never send a second accept.
+        let workspaceError = app.descendants(matching: .any)["workspace-error"].firstMatch
+        let joinIdle = { join.exists && join.isEnabled && join.isHittable && !farm.exists && !workspaceError.exists }
+        if !waitFor({ !joinIdle() }, seconds: 15), joinIdle() {
+            renderObserved(.joinTapRetried)
+            boundary(.joinTap, .begin, owner: .farmer)
+            join.tap()
+            boundary(.joinTap, .returned, owner: .farmer)
+        }
+        checkpoint(.farmWorkspace)
         // A fresh administrator account joins while the initial encrypted
         // local farm workspace is still populating. Require the actual named
         // farm and actionable Forum control; do not replay invitation or grant.

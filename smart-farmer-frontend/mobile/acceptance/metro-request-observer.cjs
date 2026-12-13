@@ -12,10 +12,18 @@ function install() {
   const requestLimit = 64;
   const eventLimit = 2048;
   const byteLimit = 256 * 1024;
+  // Run 49034318880: 441 heartbeats filled the shared 256 KiB budget after 37
+  // minutes, and the observer then stopped before the restart flows, so the
+  // launcher's timed-out bundle probe left no request record. Heartbeats now
+  // have their own budget (about two hours at 5 s), and exhausting it ends only
+  // the heartbeat, never request observation.
+  const heartbeatByteLimit = 1024 * 1024;
+  const exactBundle = process.env.ONESA_IOS_ACCEPTANCE_BUNDLE_PATH;
   const gcSampleLimit = 8;
   let nextId = 0;
   let events = 0;
   let bytes = 0;
+  let heartbeatBytes = 0;
   let active = true;
   let heartbeat;
   let gcObserver;
@@ -58,6 +66,14 @@ function install() {
     gc = freshGc();
   }
 
+  function stopHeartbeat(reason) {
+    try { if (heartbeat) clearInterval(heartbeat); } catch { /* Diagnostic cleanup only. */ }
+    try { gcObserver?.disconnect(); } catch { /* Diagnostic cleanup only. */ }
+    heartbeat = undefined;
+    gcObserver = undefined;
+    write('heartbeat.stopped', { reason });
+  }
+
   function write(event, values) {
     try {
       if (!active) return false;
@@ -74,12 +90,19 @@ function install() {
         event, pid: process.pid, time: new Date().toISOString(), ...values,
       })}\n`;
       const size = Buffer.byteLength(line);
-      if (events >= eventLimit || bytes + size > byteLimit) {
+      if (event === 'heartbeat') {
+        if (heartbeatBytes + size > heartbeatByteLimit) {
+          stopHeartbeat('byte-limit');
+          return false;
+        }
+        heartbeatBytes += size;
+      } else if (events >= eventLimit || bytes + size > byteLimit) {
         stop();
         return false;
+      } else {
+        events++;
+        bytes += size;
       }
-      events++;
-      bytes += size;
       // Writable stream errors can be asynchronous and escape try/catch.
       writeSync(2, line);
       return true;
@@ -164,7 +187,9 @@ function install() {
       };
       responses.set(response, item);
       pending.add(item.id);
-      if (write('request.start', { id: item.id, method: item.method, path: item.path })) {
+      // Whether this is the exact warmed bundle URL the HEAD shortcut answers.
+      const exact = typeof exactBundle === 'string' && request.url === exactBundle;
+      if (write('request.start', { id: item.id, method: item.method, path: item.path, exact })) {
         response.once('close', item.close);
       }
     } catch { stop(); }

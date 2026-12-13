@@ -57,6 +57,8 @@ RECORD_CHECKPOINTS = {
 # Keep it identical to that flow: a mismatch makes every real driver loss unrecognized.
 DECLINE = {"textRegex": "^Not Now$", "optional": True}
 DEVICE_LOSS = "maestro.DeviceUnreachableException: Device became unreachable during deviceInfo"
+# The header scroll select-record-tab.yaml records after its read-only Record taps.
+NAVIGATION_FAILURE = "No visible element found: id: workspace-language"
 STATIC_LOSS = "maestro.DeviceUnreachableException: Device became unreachable during isScreenStatic"
 
 
@@ -84,6 +86,50 @@ def lost_after_submit(trace):
             and sheet["sourceDescription"] == "dismiss-password-save.yaml"
             and config["config"] == {"appId": "eu.onesa.smartfarmer"}
             and decline["optional"] is True and decline["selector"] == DECLINE)
+
+
+def covered_after_record_navigation(trace):
+    # Run 49106641811: the AutoFill sheet arrived after the two read-only Record
+    # tab taps. The trace ends with the completed taps, the warned decline lookup
+    # (the sheet is outside Farmer's tree), the completed absence check and the
+    # failed scroll to the workspace header. Sign-in had already shown the tab.
+    record = {"idRegex": "tab-record", "optional": False}
+    if not any(step["metadata"]["status"] == "COMPLETED"
+               and step["command"].get("assertConditionCommand", {}).get("condition") == {"visible": record}
+               for step in trace):
+        return False
+    repeats = [i for i, step in enumerate(trace) if "repeatCommand" in step["command"]]
+    if not repeats:
+        return False
+    start = repeats[-1]
+    loop = trace[start]["command"]["repeatCommand"]
+    if (trace[start]["metadata"]["status"] != "COMPLETED" or loop.get("times") != "2"
+            or loop.get("condition") != {"notVisible": {"idRegex": "record-project", "optional": False}}):
+        return False
+    tap = {"idRegex": "tab-record", "enabled": True, "optional": False}
+    i = start + 1
+    taps = 0
+    while i < len(trace) and "tapOnElement" in trace[i]["command"] and trace[i]["command"]["tapOnElement"].get("selector") == tap:
+        if trace[i]["metadata"]["status"] != "COMPLETED":
+            return False
+        taps += 1
+        i += 1
+    if taps not in (1, 2):
+        return False
+    tail = trace[i:]
+    expected = [("runFlowCommand", "COMPLETED"), ("applyConfigurationCommand", "COMPLETED"),
+                ("tapOnElement", "WARNED"), ("assertConditionCommand", "COMPLETED"), ("scrollUntilVisible", "FAILED")]
+    if len(tail) != len(expected) or any(list(step["command"]) != [kind] or step["metadata"]["status"] != status
+                                         for step, (kind, status) in zip(tail, expected)):
+        return False
+    sheet, config, decline, hidden, scroll = [next(iter(step["command"].values())) for step in tail]
+    target = {"textRegex": r"^Save Password\?$", "optional": False}
+    return (sheet.get("sourceDescription") == "dismiss-password-save.yaml"
+            and config.get("config") == {"appId": "eu.onesa.smartfarmer"}
+            and decline.get("selector") == DECLINE and decline.get("optional") is True
+            and hidden.get("condition") == {"notVisible": target}
+            and scroll.get("selector") == {"idRegex": "workspace-language", "optional": False}
+            and scroll.get("direction") == "UP" and scroll.get("optional") is False)
 
 
 def submitted_session_response(trace, proxy):
@@ -206,6 +252,10 @@ def checkpoint(report, commands, proxy=None):
             return "record-tap"
     if failure in RECORD_CHECKPOINTS:
         return "record-assertion"
+    if failure == NAVIGATION_FAILURE and tests[0].get("file", "").endswith("/login.yaml"):
+        with open(commands, encoding="utf-8") as stream:
+            if covered_after_record_navigation(json.load(stream)):
+                return "record-navigation-covered"
     if failure.splitlines()[0] == DEVICE_LOSS:
         with open(commands, encoding="utf-8") as stream:
             trace = json.load(stream)

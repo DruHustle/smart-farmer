@@ -85,6 +85,34 @@ appId: eu.onesa.smartfarmer
           speed: 35
           visibilityPercentage: 50
           centerElement: false
+          optional: true
+      # Run 49116031748: the admin's remembered sign-in showed a discussion
+      # entry only after this pass, once the feed had loaded again (the
+      # workspace refresh after the return resets the forum scope and its
+      # list). Read the feed once more from its top, after the New discussion
+      # control is enabled again: a second read-only pass, never a publication.
+      - runFlow:
+          when:
+            notVisible:
+              id: '^forum-open-${FORUM_DISCUSSION_ID}$'
+              text: '^${FORUM_TITLE}$'
+          commands:
+            - scrollUntilVisible:
+                element: {id: forum-new}
+                direction: UP
+                timeout: 30000
+            - extendedWaitUntil:
+                visible: {id: forum-new, enabled: true}
+                timeout: 60000
+            - scrollUntilVisible:
+                element:
+                  id: '^forum-open-${FORUM_DISCUSSION_ID}$'
+                  text: '^${FORUM_TITLE}$'
+                direction: DOWN
+                timeout: 45000
+                speed: 35
+                visibilityPercentage: 50
+                centerElement: false
       - assertVisible:
           id: '^forum-open-${FORUM_DISCUSSION_ID}$'
           text: '^${FORUM_TITLE}$'

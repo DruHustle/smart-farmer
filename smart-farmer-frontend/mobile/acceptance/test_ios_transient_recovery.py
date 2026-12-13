@@ -79,7 +79,28 @@ class TransientAutomationGuard(unittest.TestCase):
         self.assertIn("if !farmVisible { _ = observe(.joinPending, owner: .farmer) { join.exists } }", workspace)
         self.assertIn('XCTAssertTrue(farmVisible, "Joined farm becomes visible")', workspace)
         self.assertNotIn(".tap()", workspace)
-        self.assertEqual(SOURCE.count("join.tap()"), 1)
+        # Run 49080830078: the system cancelled the Join touch, so the app never
+        # received a press and no accept request was started. The one retry
+        # needs the control enabled, idle, with no workspace error and no farm
+        # 15 s after the tap: a started request disables it, an accepted one
+        # clears the invitation, a failed one shows the error.
+        self.assertEqual(SOURCE.count("join.tap()"), 2)
+        retry = body("boundary(.joinTap, .returned, owner: .farmer)\n", "checkpoint(.farmWorkspace)")
+        self.assertEqual(retry.count("join.tap()"), 1)
+        self.assertIn('let workspaceError = app.descendants(matching: .any)["workspace-error"].firstMatch', retry)
+        self.assertIn("let joinIdle = { join.exists && join.isEnabled && join.isHittable && !farm.exists && !workspaceError.exists }", retry)
+        self.assertIn("if !waitFor({ !joinIdle() }, seconds: 15), joinIdle() {", retry)
+        self.assertIn("renderObserved(.joinTapRetried)", retry)
+        self.assertEqual(SOURCE.count("renderObserved(.joinTapRetried)"), 1)
+        self.assertNotIn("typeText", retry)
+        # The first tap waits for the Join frame to stand still; it reads only.
+        settle = body("self.observe(.joinReady, owner: .farmer)", "boundary(.joinTap, .begin, owner: .farmer)")
+        self.assertIn("return frame == joinFrame", settle)
+        self.assertNotIn(".tap()", settle)
+        app = (ROOT.parent / "src" / "screens" / "WorkspaceScreen.tsx").read_text()
+        self.assertIn('{work.error ? <Notice testID="workspace-error" error text={errorText(language, work.error)} /> : null}', app)
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        self.assertIn("accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}", ui)
 
     def test_consent_is_acknowledged_at_most_twice_and_failed_taps_are_bounded(self):
         browser = body("@MainActor private func awaitBrowser(", "private var issuerReloads")
@@ -150,6 +171,78 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
             self.assertNotIn(f"id: {choice}-option-", text)
 
+    def test_more_panels_are_opened_once_more_only_while_no_sheet_is_shown(self):
+        # Run 49127569820: the simulator cancelled the more-market touch right
+        # after the centring scroll, Maestro reported the tap complete, and the
+        # listing scroll ran over the More grid. Opening a panel shows a local
+        # sheet and changes no data: press once more only while the control is
+        # on screen with no sheet close control, then require the sheet.
+        flow = self.read("open-more-panel.yaml")
+        self.assertEqual(flow.count("- tapOn:\n    id: ${PANEL_ID}\n"), 1)
+        self.assertEqual(flow.count("- tapOn:\n          id: ${PANEL_ID}\n          enabled: true"), 1)
+        self.assertEqual(flow.count("tapOn"), 2)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: sheet-close\n    timeout: 15000\n    optional: true\n- runFlow:\n    when:\n      visible:\n        id: ${PANEL_ID}\n      notVisible:\n        id: sheet-close\n", flow)
+        self.assertTrue(flow.rstrip().endswith("- extendedWaitUntil:\n    visible:\n      id: sheet-close\n    timeout: 15000"))
+        self.assertNotIn("repeat:", flow)
+        self.assertNotIn("env:", flow)
+        for name, panel in (("product-market.yaml", "more-market"), ("product-services.yaml", "more-services"),
+                            ("product-security.yaml", "more-security"), ("product-finance.yaml", "more-finance"),
+                            ("product-accounting.yaml", "more-finance"), ("product-equipment.yaml", "more-equipment")):
+            text = self.read(name)
+            self.assertEqual(text.count(f"- runFlow:\n    file: open-more-panel.yaml\n    env:\n      PANEL_ID: {panel}\n"), 1, name)
+            self.assertNotIn(f'- tapOn:\n    id: "{panel}"', text)
+            self.assertLess(text.index(f'id: "{panel}"'), text.index("open-more-panel.yaml"))
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        self.assertIn("closeTestID = 'sheet-close'", ui)
+        more = (ROOT.parent / "src" / "screens" / "MoreScreen.tsx").read_text()
+        self.assertIn("<Sheet title={screen === 'sync' ? t.outbox : screen ? c(language, screen) : t.more} visible={Boolean(screen)}", more)
+        self.assertNotIn("closeTestID", more)
+
+    def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
+        # Run 49086940375: the farm's project entry arrived after the 5 s wait on
+        # the large-font iPad, where one hierarchy fetch takes up to 10 s. The
+        # loop still taps only the Farm tab, at most twice, and never a project.
+        flow = self.read("tablet.yaml")
+        loop = flow.split("- repeat:\n", 1)[1].split("\n- extendedWaitUntil:\n", 1)[0]
+        self.assertIn("    times: 2\n    while:\n      notVisible:\n        id: project-open-${PROJECT_ID}\n", loop)
+        self.assertEqual(loop.count("- tapOn:"), 1)
+        self.assertIn('- tapOn:\n          id: "tab-farm"\n          enabled: true\n', loop)
+        self.assertIn("- extendedWaitUntil:\n          visible:\n            id: project-open-${PROJECT_ID}\n"
+                      "          timeout: 30000\n          optional: true", loop)
+        self.assertLess(loop.index("- tapOn:"), loop.index("- extendedWaitUntil:"))
+        after = flow.split(loop, 1)[1]
+        self.assertTrue(after.startswith("\n- extendedWaitUntil:\n    visible:\n      id: project-open-${PROJECT_ID}\n    timeout: 30000\n"))
+        self.assertNotIn("optional", after.split("- scrollUntilVisible:", 1)[0])
+        # The password-sheet classifier still sees a failed first Farm tap as the
+        # loop's first command: nothing runs before it inside the loop.
+        self.assertEqual(loop.split("commands:\n", 1)[1].lstrip().startswith("- tapOn:"), True)
+
+    def test_upload_is_pressed_once_more_only_while_the_source_is_an_unqueued_draft(self):
+        # Run 49095335340: the system cancelled the upload touch, so the app never
+        # received a press and no document request was made. Queueing is the
+        # press's first step and leaves the draft state at once, so a draft still
+        # shown 15 s later, with the control idle and no error, means nothing was
+        # requested. The server keys the document by the attachment id.
+        flow = self.read("accounting-intake-upload.yaml")
+        self.assertEqual(flow.count("id: '^invoice-upload-[0-9a-f-]+$'\n    enabled: true"), 1)
+        self.assertEqual(flow.count("id: '^invoice-upload-[0-9a-f-]+$'\n          enabled: true"), 1)
+        self.assertEqual(flow.count("- tapOn:"), 2)
+        first, retry = flow.split("- tapOn:\n    id: '^invoice-upload-[0-9a-f-]+$'\n    enabled: true\n", 1)
+        self.assertNotIn("tapOn", first)
+        self.assertIn("- extendedWaitUntil:\n    notVisible:\n      id: '^invoice-local-state-draft$'\n    timeout: 15000\n    optional: true\n", retry)
+        self.assertIn("- runFlow:\n    when:\n      visible:\n        id: '^invoice-local-state-draft$'\n"
+                      "      notVisible:\n        id: '^invoice-(local|upload)-error$'\n    commands:\n"
+                      "      - tapOn:\n          id: '^invoice-upload-[0-9a-f-]+$'\n          enabled: true\n", retry)
+        self.assertLess(retry.index("timeout: 15000"), retry.index("- runFlow:"))
+        self.assertLess(retry.index("- runFlow:"), retry.index("- extendedWaitUntil:\n    notVisible:\n      id: '^invoice-upload-[0-9a-f-]+$'\n    timeout: 45000"))
+        self.assertNotIn("optional", retry.split("- runFlow:", 1)[1])
+        app = (ROOT.parent / "src" / "screens" / "AccountingDocuments.tsx").read_text()
+        self.assertIn("<Text testID={`invoice-local-state-${item.state}`} style={styles.text}>{c(language, item.state)}", app)
+        self.assertIn('<Notice testID="invoice-local-error" error text={errorText(language, new Error(item.lastError))} />', app)
+        self.assertIn('{work.error ? <Notice testID="invoice-upload-error" error text={errorText(language, work.error)} /> : null}', app)
+        self.assertIn("disabled={!work.online} busy={work.busy} onPress={() => { void upload(item.id, item.state === 'draft'); }}", app)
+        self.assertIn("if (draft) await work.repository.queueAccountingDocument(work.farmId, id); await work.reloadLocal(); await work.sync(true);", app)
+
     def test_forum_new_is_brought_into_view_then_awaited_without_scrolling(self):
         flow = self.read("forum-open.yaml")
         tail = flow.split("id: workspace-language", 1)[1]
@@ -189,6 +282,100 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertEqual(flow.count("      - inputText: Native community discussion"), 1)
         self.assertLess(retry.index("forum-search-clear.yaml"), retry.index("text: '(?-i)^Native community discussion$'"))
         self.assertLess(retry.index("text: '(?-i)^Native community discussion$'"), retry.index("forum-search-submit"))
+
+    def test_metro_observer_keeps_request_records_after_the_heartbeat_budget(self):
+        # Run 49034318880: 441 heartbeats exhausted the shared 256 KiB budget at
+        # 37 minutes and the observer stopped, so the launcher's timed-out bundle
+        # probe at 65 minutes left no request record.
+        source = self.read("metro-request-observer.cjs")
+        self.assertIn("const heartbeatByteLimit = 1024 * 1024;", source)
+        self.assertIn("const exactBundle = process.env.ONESA_IOS_ACCEPTANCE_BUNDLE_PATH;", source)
+        self.assertIn("function stopHeartbeat(reason) {", source)
+        self.assertIn("write('heartbeat.stopped', { reason });", source)
+        self.assertIn("if (heartbeatBytes + size > heartbeatByteLimit) {\n          stopHeartbeat('byte-limit');\n          return false;\n        }", source)
+        self.assertIn("} else if (events >= eventLimit || bytes + size > byteLimit) {\n        stop();", source)
+        self.assertIn("const exact = typeof exactBundle === 'string' && request.url === exactBundle;", source)
+        self.assertIn("write('request.start', { id: item.id, method: item.method, path: item.path, exact })", source)
+        # Only the heartbeat ends on its budget; request observation stays subscribed.
+        stop_heartbeat = source.split("function stopHeartbeat(reason) {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertNotIn("unsubscribe", stop_heartbeat)
+        self.assertNotIn("active = false", stop_heartbeat)
+
+    def test_username_keys_are_retyped_at_most_once_after_a_long_exact_readback_wait(self):
+        # Run 49073295518: the first username key took 20 s to appear and the
+        # second never did within the default assertion limit, so sign-in
+        # failed before any password was typed.
+        key = self.read("type-username-key.yaml")
+        # Run 49080830078: header env defaults are applied after the caller's
+        # values, so they turned every readback into '^$'. No defaults.
+        self.assertTrue(key.startswith("appId: eu.onesa.smartfarmer\n---\n"))
+        self.assertNotIn("\nenv:", key)
+        self.assertEqual(key.count("- inputText: ${KEY}\n"), 2)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: auth-username\n      text: '^${EXPECT}$'\n    timeout: 40000\n    optional: true\n", key)
+        self.assertIn("    when:\n      notVisible:\n        id: auth-username\n        text: '^${EXPECT}$'\n    commands:\n      - inputText: ${KEY}\n", key)
+        self.assertTrue(key.rstrip().endswith("- assertVisible:\n    id: auth-username\n    text: '^${EXPECT}$'"))
+        self.assertNotIn("tapOn", key)
+        self.assertNotIn("eraseText", key)
+        self.assertNotIn("auth-password", key)
+        self.assertNotIn("auth-submit", key)
+        credentials = self.read("credentials.yaml")
+        username = "native_owner"
+        expected = "".join(f"- runFlow:\n    file: type-username-key.yaml\n    env:\n      KEY: '{k}'\n      EXPECT: '{username[:i + 1]}'\n"
+                           for i, k in enumerate(username))
+        self.assertIn(expected, credentials)
+        self.assertEqual(credentials.count("type-username-key.yaml"), len(username) + 1)
+        # Only the password is typed directly; the exact full username is still
+        # asserted after the keyboard is dismissed and before the password.
+        self.assertEqual(credentials.count("\n- inputText:"), 1)
+        self.assertIn("- inputText: NativeAcceptanceOnly!2026\n", credentials)
+        self.assertLess(credentials.index(expected), credentials.index("- assertVisible:\n    id: auth-username\n    text: '^native_owner$'\n- scrollUntilVisible:\n    element:\n      id: auth-password"))
+        self.assertEqual(credentials.count("tapOn:\n    id: auth-submit"), 1)
+
+    def test_locked_bundle_resume_dismisses_the_launcher_load_error_at_most_twice(self):
+        # Run 49034318880: Expo's launcher HEAD probe gave up after 10 s while
+        # Metro answered in 10-12 s, leaving "Error loading app" over the home
+        # screen. Only that alert is dismissed, and only the recent local
+        # bundle is opened again, at most twice.
+        flow = self.read("ios-resume-locked-bundle.yaml")
+        url = ("'^http://127\\.0\\.0\\.1:8081/index\\.bundle\\?platform=ios&dev=true&hot=false&lazy=true"
+               "&transform\\.engine=hermes&transform\\.bytecode=1&transform\\.routerRoot=app"
+               "&unstable_transformProfile=hermes-stable$'")
+        self.assertEqual(flow.count("Toggle element inspector|Error loading app)$'"), 2)
+        self.assertIn("    when:\n      visible: '^Enter URL manually$'\n      notVisible: '^Error loading app$'\n", flow)
+        retry = flow.split("- repeat:\n", 1)[1]
+        self.assertTrue(retry.startswith("    times: 2\n    while:\n      visible: '^Error loading app$'\n    commands:\n"))
+        self.assertIn("      - tapOn:\n          text: '^OK$'\n          below: '^Error loading app$'\n", retry)
+        self.assertIn("          notVisible: '^Error loading app$'\n          timeout: 10000\n", retry)
+        self.assertEqual(flow.count("          text: " + url + "\n          optional: true\n"), 2)
+        self.assertEqual(flow.count("- repeat:\n"), 1)
+        self.assertNotIn("stopApp", flow)
+        self.assertNotIn("launchApp", flow)
+        self.assertNotIn("inputText", flow)
+        self.assertIn("timeout: 120000\n          optional: true\n", retry)
+        # The locked workspace itself is still required after any retry.
+        self.assertIn("- extendedWaitUntil:\n    visible: '^(Pinda zvakare paindaneti|Ngena futhi nge-inthanethi|This is the developer menu", retry)
+
+    def test_project_chooser_is_kept_below_the_sheet_header_and_never_centred(self):
+        # Run 48991045057 (main, d74e468): centring the project chooser while
+        # its sheet was still sliding in left it above the fixed header, the tap
+        # missed, and the option scroll moved the sheet contents instead.
+        flow = self.read("open-sheet-choice.yaml")
+        self.assertNotIn("centerElement", flow)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: ${CHOICE_ID}\n      enabled: true\n    timeout: 15000\n    optional: true", flow)
+        self.assertIn("- scrollUntilVisible:\n    element:\n      id: ${CHOICE_ID}\n      below:\n        id: sheet-close\n    direction: UP\n", flow)
+        self.assertEqual(flow.count("- tapOn:\n    id: ${CHOICE_ID}\n    below:\n      id: sheet-close\n"), 1)
+        self.assertIn("visible:\n      id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n    timeout: 15000\n    optional: true", flow)
+        retry = flow.split("- runFlow:\n", 1)[1]
+        self.assertIn("when:\n      visible:\n        id: ${CHOICE_ID}\n      notVisible:\n        id: ${CHOICE_ID}-option-.*\n", retry)
+        self.assertEqual(retry.count("      - tapOn:\n          id: ${CHOICE_ID}\n          below:\n            id: sheet-close\n          enabled: true"), 1)
+        self.assertIn("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n", retry)
+        self.assertTrue(flow.rstrip().endswith("- extendedWaitUntil:\n    notVisible:\n      id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n    timeout: 15000"))
+        project = self.read("product-project.yaml")
+        for option in ("planning", "assessments", "performance", "history", "companion"):
+            self.assertIn(f"file: open-sheet-choice.yaml\n    env:\n      CHOICE_ID: project-workspace\n      CHOICE_OPTION: {option}", project)
+        self.assertNotIn("project-workspace-option-", project)
+        self.assertNotIn('id: "project-workspace"', project)
+        self.assertNotIn("centerElement: true\n    element:\n      id: \"project-workspace\"", project)
 
 
 

@@ -13,10 +13,20 @@ appId: eu.onesa.smartfarmer
       - tapOn:
           id: "tab-farm"
           enabled: true
+      # Run 49086940375 (PR #126): the large-font iPad listed the farm's
+      # projects a few seconds after the tab switch, and one accessibility
+      # fetch of the signed-in workspace there takes up to ten seconds. Await
+      # the entry here, read-only, before deciding whether the second tab tap
+      # is needed at all.
+      - extendedWaitUntil:
+          visible:
+            id: project-open-${PROJECT_ID}
+          timeout: 30000
+          optional: true
 - extendedWaitUntil:
     visible:
       id: project-open-${PROJECT_ID}
-    timeout: 5000
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: workspace-language

@@ -13,6 +13,11 @@ const landmarks = ['auth-onesa','device-reauthenticate','first-farm-invitation',
   'Show roots','Open navigation drawer','Open from','Onesa test issuer','farmer-device-ca.crt',
   'Onesa temporary device fixture','com.google.android.documentsui','com.android.documentsui'];
 console.log('Visible screen landmarks: '+landmarks.filter(s=>text.includes(s)).join(', '));
+// The seeded discussion id arrives only through the environment and is never
+// printed: a fixed word says whether its entry was in the failure hierarchy.
+const seeded = process.env.FORUM_DISCUSSION_ID || '';
+if (/^[0-9a-f-]{36}$/.test(seeded))
+  console.log('Seeded discussion entry in failure hierarchy: '+(text.includes('forum-open-'+seeded) ? 'present' : 'absent'));
 // Android uses separate native/browser/native phases. Only these fixed file
 // names and allowlisted labels can leave the private runner directory.
 for (const phase of ['run','entry','portal','email','browser','complete']) {

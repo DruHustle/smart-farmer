@@ -107,8 +107,8 @@ export function Card({ title, children, style }: { title?: string; children: Rea
   return <View style={[styles.card, style]}>{title ? <Text style={styles.heading} accessibilityRole="header">{title}</Text> : null}{children}</View>;
 }
 
-export function Notice({ text, error = false }: { text: string; error?: boolean }) {
-  return <View style={error ? styles.error : [styles.card, styles.warning]} accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="polite"><Text style={styles.text}>{text}</Text></View>;
+export function Notice({ text, error = false, testID }: { text: string; error?: boolean; testID?: string }) {
+  return <View testID={testID} style={error ? styles.error : [styles.card, styles.warning]} accessibilityRole={error ? 'alert' : 'text'} accessibilityLiveRegion="polite"><Text style={styles.text}>{text}</Text></View>;
 }
 
 export function Sheet({ title, visible, onClose, onDismiss, closeLabel, closeTestID = 'sheet-close', keyboardDismissLabel, children, dismissible = true }: { title: string; visible: boolean; onClose: () => void; onDismiss?: () => void; closeLabel: string; closeTestID?: string; keyboardDismissLabel?: string; children: ReactNode; dismissible?: boolean }) {

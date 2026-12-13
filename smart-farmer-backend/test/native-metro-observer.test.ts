@@ -104,10 +104,11 @@ function send(mode, onRequest, path = '/', method = 'GET') {
 })().catch(() => { process.exitCode = 1; });
 `;
 
-function run(ci: boolean, options: { brokenSink?: boolean; workload?: boolean; nodeEnv?: string } = {}) {
+function run(ci: boolean, options: { brokenSink?: boolean; workload?: boolean; nodeEnv?: string; bundlePath?: string } = {}) {
   const child = spawnSync(process.execPath, ['--expose-gc', '--require', observer, '--input-type=commonjs', '--eval', fixture], {
     env: { ...process.env, CI: ci ? 'true' : 'false', NODE_ENV: options.nodeEnv ?? 'test',
-      OBSERVER_TEST_BROKEN_SINK: options.brokenSink ? '1' : '0', OBSERVER_TEST_WORKLOAD: options.workload ? '1' : '0' },
+      OBSERVER_TEST_BROKEN_SINK: options.brokenSink ? '1' : '0', OBSERVER_TEST_WORKLOAD: options.workload ? '1' : '0',
+      ONESA_IOS_ACCEPTANCE_BUNDLE_PATH: options.bundlePath ?? '' },
     encoding: 'utf8', timeout: 20_000, maxBuffer: 1024 * 1024,
   });
   assert.ifError(child.error);
@@ -131,14 +132,20 @@ function parse(log: string) {
     'intervalStartMs', 'intervalEndMs', 'sampleStartedMs', 'emissionStartedMs', 'collectionDurationMs',
     'cpuUserUs', 'cpuSystemUs', 'threadUserUs', 'threadSystemUs',
     'loopActiveMs', 'loopIdleMs', 'loopUtilization', 'gcDeliveredCount', 'gcObservedDurationSumMs',
-    'gcSamples', 'gcOmittedCount', 'gcFirstStartMs', 'gcLastEndMs', 'gcOmittedStartMs', 'gcOmittedEndMs']);
+    'gcSamples', 'gcOmittedCount', 'gcFirstStartMs', 'gcLastEndMs', 'gcOmittedStartMs', 'gcOmittedEndMs',
+    'exact', 'reason']);
   assert.ok(events.every(event => Object.keys(event).every(key => allowed.has(key))));
+  // `exact` is only a boolean on request.start (is this the warmed bundle URL,
+  // never the URL itself); `reason` is only the fixed heartbeat budget marker.
+  assert.ok(events.every(event => (event.event === 'request.start') === (typeof event.exact === 'boolean')));
+  assert.ok(events.every(event => ('reason' in event) === (event.event === 'heartbeat.stopped')));
+  assert.ok(events.every(event => event.event !== 'heartbeat.stopped' || event.reason === 'byte-limit'));
   return events;
 }
 
 test('Metro observations preserve real HTTP, abort, body, lifetime and broken-sink behavior', () => {
   const baseline = run(false);
-  const observed = run(true);
+  const observed = run(true, { bundlePath: '/index.bundle?mode=held&private=query-secret-sentinel' });
   const broken = run(true, { brokenSink: true });
   const nonTest = run(true, { nodeEnv: 'production' });
   assert.deepEqual(observed.result, baseline.result);
@@ -155,6 +162,8 @@ test('Metro observations preserve real HTTP, abort, body, lifetime and broken-si
   const starts = events.filter(event => event.event === 'request.start');
   assert.equal(starts.length, 64, 'later requests still work after bounded observation ends');
   assert.ok(starts.every(event => ['/', '/status', '/index.bundle'].includes(event.path) && ['GET', 'HEAD'].includes(event.method)));
+  assert.deepEqual(starts.filter(event => event.exact).map(event => event.path), ['/index.bundle'],
+    'only the exact warmed bundle URL is marked, and only as a boolean');
   assert.ok(events.some(event => event.id === 2 && event.event === 'response.finish' && event.status === 418));
   assert.ok(events.some(event => event.id === 4 && event.event === 'response.close' && !event.headersSent && !event.finished));
   assert.ok(events.some(event => event.event === 'heartbeat' && event.pending.includes(5)));
@@ -266,4 +275,59 @@ test('heartbeat timing distinguishes delayed collection from delayed callback en
   assert.equal(callback.delayMs, 1250);
   assert.equal(callback.sampleStartedMs, callback.emissionStartedMs);
   assert.equal(callback.collectionDurationMs, 0);
+});
+
+test('spending the heartbeat budget stops only the heartbeat and keeps request records', () => {
+  // Run 49034318880: 441 heartbeats filled the shared budget after 37 minutes
+  // and the observer stopped, so the launcher's timed-out bundle probe at 65
+  // minutes left no request record.
+  let mono = 100;
+  let tick: (() => void) | undefined;
+  let cleared = 0;
+  const subscribers = new Map<string, (event: unknown) => void>();
+  const lines: string[] = [];
+  runInNewContext(readFileSync(observer, 'utf8'), {
+    require(name: string) {
+      if (name === 'node:diagnostics_channel') return {
+        subscribe: (channel: string, handler: (event: unknown) => void) => subscribers.set(channel, handler),
+        unsubscribe: (channel: string) => subscribers.delete(channel),
+      };
+      if (name === 'node:fs') return { writeSync: (_fd: number, line: string) => lines.push(line) };
+      if (name === 'node:perf_hooks') return {
+        performance: { now: () => mono, timeOrigin: 0, eventLoopUtilization: () => ({ active: 0, idle: 5000, utilization: 0 }) },
+        PerformanceObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+      };
+      throw Error('unexpected-observer-dependency');
+    },
+    process: { env: { CI: 'true', NODE_ENV: 'test', ONESA_IOS_ACCEPTANCE_BUNDLE_PATH: '/index.bundle?platform=ios' }, pid: 123,
+      cpuUsage: () => ({ user: 10, system: 5 }), threadCpuUsage: () => ({ user: 5, system: 1 }) },
+    Date: class extends Date { constructor() { super(mono); } },
+    Buffer,
+    setInterval(callback: () => void) { tick = callback; return { unref() { return this; } }; },
+    clearInterval() { cleared++; },
+  });
+  const start = subscribers.get('http.server.request.start')!;
+  const response = { once() {}, removeListener() {} };
+  const server = { address: () => ({ port: 8081 }) };
+  start({ request: { method: 'HEAD', url: '/index.bundle?platform=ios' }, response, server });
+  assert.ok(tick);
+  let beats = 0;
+  while (!lines.some(line => line.includes('"heartbeat.stopped"'))) {
+    assert.ok(beats < 5000, 'the heartbeat budget must be finite');
+    mono += 5000;
+    tick();
+    beats++;
+  }
+  assert.ok(beats > 441, 'the budget must outlast the 37 minutes that stopped run 49034318880');
+  assert.equal(cleared, 1, 'the budget clears only the heartbeat timer');
+  assert.ok(subscribers.has('http.server.request.start'), 'request observation must stay subscribed');
+  const before = lines.length;
+  start({ request: { method: 'GET', url: '/index.bundle?platform=ios&dev=true' }, response, server });
+  assert.equal(lines.length, before + 1, 'a request after the heartbeat budget is still recorded');
+  const events = lines.map(line => JSON.parse(line.slice(prefix.length)));
+  assert.deepEqual(events.filter(event => event.event === 'request.start').map(event => [event.path, event.exact]),
+    [['/index.bundle', true], ['/index.bundle', false]]);
+  assert.deepEqual(events.filter(event => event.event === 'heartbeat.stopped').map(event => event.reason), ['byte-limit']);
+  assert.equal(events.filter(event => event.event === 'heartbeat').length, beats - 1);
+  assert.ok(Buffer.byteLength(lines.filter(line => line.includes('"heartbeat"')).join('')) <= 1024 * 1024);
 });

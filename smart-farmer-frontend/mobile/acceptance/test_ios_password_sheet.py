@@ -144,6 +144,46 @@ class SubmittedLogin(unittest.TestCase):
         tap["command"]["tapOnElement"]["selector"]["idRegex"] = "other-tab"
         self.assertIsNone(self.checkpoint(failure, [visible, tap]))
 
+    def test_navigation_scroll_covered_by_a_late_sheet_after_the_record_taps(self):
+        # Run 49106641811: the sheet arrived after the two read-only Record taps.
+        record = {"idRegex": "tab-record", "optional": False}
+        tap = {"idRegex": "tab-record", "enabled": True, "optional": False}
+        def step(status, kind, data):
+            return {"metadata": {"status": status}, "command": {kind: data}}
+        visible = step("COMPLETED", "assertConditionCommand", {"condition": {"visible": record}, "timeout": "45000"})
+        loop = step("COMPLETED", "repeatCommand", {"times": "2", "condition": {"notVisible": {"idRegex": "record-project", "optional": False}}})
+        taps = [step("COMPLETED", "tapOnElement", {"selector": tap, "optional": False})] * 2
+        tail = [step("COMPLETED", "runFlowCommand", {"sourceDescription": "dismiss-password-save.yaml"}),
+                step("COMPLETED", "applyConfigurationCommand", {"config": {"appId": "eu.onesa.smartfarmer"}}),
+                step("WARNED", "tapOnElement", {"selector": dict(sheet.DECLINE), "optional": True}),
+                step("COMPLETED", "assertConditionCommand", {"condition": {"notVisible": {"textRegex": r"^Save Password\?$", "optional": False}}}),
+                step("FAILED", "scrollUntilVisible", {"selector": {"idRegex": "workspace-language", "optional": False}, "direction": "UP", "optional": False})]
+        events = [visible, loop, *taps, *tail]
+        self.assertEqual(self.checkpoint(sheet.NAVIGATION_FAILURE, events), "record-navigation-covered")
+        self.assertEqual(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, taps[0], *tail]), "record-navigation-covered")
+        # Sign-in must have shown the tab, the taps must be the loop's only
+        # commands and complete, the decline lookup must have missed, and the
+        # header scroll must be the last command. Any other shape is unrecognized.
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [loop, *taps, *tail]))
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, *tail]))
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, *taps, taps[0], *tail]))
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, *taps, *tail, visible]))
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, *taps, *tail[:-1]]))
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, events, "reconcile-signin"))
+        self.assertIsNone(self.checkpoint("No visible element found: id: record-project", events))
+        failed_tap = dict(taps[0], metadata={"status": "FAILED"})
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, failed_tap, *tail]))
+        completed_decline = dict(tail[2], metadata={"status": "COMPLETED"})
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, *taps, tail[0], tail[1], completed_decline, *tail[3:]]))
+        down = dict(tail[4], command={"scrollUntilVisible": dict(tail[4]["command"]["scrollUntilVisible"], direction="DOWN")})
+        self.assertIsNone(self.checkpoint(sheet.NAVIGATION_FAILURE, [visible, loop, *taps, *tail[:4], down]))
+        flow = (Path(__file__).parent / "select-record-tab.yaml").read_text()
+        self.assertIn("- scrollUntilVisible:\n    element:\n      id: workspace-language\n    direction: UP\n", flow)
+        script = (Path(__file__).parent / "ios.sh").read_text()
+        self.assertIn('if [[ "$checkpoint" == record-navigation-covered ]]; then', script)
+        self.assertIn('step-*-scrollUntilVisible-workspace-language.png', script)
+        self.assertIn('"$checkpoint" == password-sheet-visible || "$checkpoint" == record-navigation-covered ||', script)
+
     def test_previous_record_failures_still_require_frame_check(self):
         for failure in sheet.RECORD_CHECKPOINTS:
             self.assertEqual(self.checkpoint(failure, []), "record-assertion")

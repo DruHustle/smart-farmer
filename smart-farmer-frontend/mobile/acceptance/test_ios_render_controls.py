@@ -181,6 +181,31 @@ class SimulatorControls(unittest.TestCase):
             result = screen([(1, 1, 350, 30, f'“{name}” Wants to Use “localhost” to Sign In'), *buttons])
             self.assertEqual("systemConsentTitle" in {row["text"] for row in result["rows"]}, expected, name)
 
+    def test_store_display_name_is_onesa_farmer_on_both_platforms(self):
+        # The store listing, launcher and consent prompt read Onesa Farmer. The
+        # Expo name stays Smart Farmer: prebuild derives the native project name
+        # from it (ios/SmartFarmer.xcworkspace, scheme and product SmartFarmer),
+        # and PR #126's first run lost every iOS job to an OnesaFarmer project.
+        acceptance = Path(__file__).resolve().parent
+        mobile = acceptance.parent
+        app = json.loads((mobile / "app.json").read_text())["expo"]
+        self.assertEqual(app["name"], "Smart Farmer")
+        self.assertEqual(app["ios"]["infoPlist"]["CFBundleDisplayName"], "Onesa Farmer")
+        self.assertEqual(app["ios"]["bundleIdentifier"], "eu.onesa.smartfarmer")
+        self.assertEqual(app["android"]["package"], "eu.onesa.smartfarmer")
+        self.assertIn("./plugins/with-store-display-name.js", app["plugins"])
+        plugin = (mobile / "plugins" / "with-store-display-name.js").read_text()
+        self.assertIn("const STORE_DISPLAY_NAME = 'Onesa Farmer';", plugin)
+        self.assertIn("withStringsXml(config", plugin)
+        self.assertIn("buildResourceItem({ name: 'app_name', value: STORE_DISPLAY_NAME })", plugin)
+        self.assertIn("<key>CFBundleDisplayName</key>\n    <string>Onesa Farmer</string>",
+                      (mobile / "ios" / "SmartFarmer" / "Info.plist").read_text())
+        self.assertIn('<string name="app_name">Onesa Farmer</string>',
+                      (mobile / "android" / "app" / "src" / "main" / "res" / "values" / "strings.xml").read_text())
+        self.assertTrue((mobile / "ios" / "SmartFarmer.xcodeproj").is_dir())
+        self.assertFalse((mobile / "ios" / "OnesaFarmer.xcodeproj").exists())
+        self.assertIn("“(Smart|Onesa) ?Farmer” Wants to Use “localhost” to Sign In", (acceptance / "onesa" / "open.yaml").read_text())
+
     def test_portal_unavailable_page_is_recognized_without_its_free_text(self):
         # OCR places the two heading lines in separate blocks, as on the real frame.
         result = screen([(1, 1, 80, 160, "localhost"), (2, 1, 230, 35, "Onesa Account is"),

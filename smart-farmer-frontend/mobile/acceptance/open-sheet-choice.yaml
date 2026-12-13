@@ -1,0 +1,55 @@
+appId: eu.onesa.smartfarmer
+---
+# A Choice that sits at the top of an already open sheet. Its options and the
+# enclosing sheet share the same close control, so a closed chooser is known
+# by its own button being back on screen with none of its options shown.
+# Run 48991045057 (main, d74e468): Maestro centred the project chooser while
+# the project sheet was still sliding in, left it above the sheet header
+# (75% visible, treated as 100%), and tapped outside it. No option opened, and
+# the scroll for the option moved the sheet contents instead. Never centre the
+# chooser: wait for it, bring it fully into view below the fixed header, and
+# open it once more only when it is on screen again with no option visible.
+# Opening a chooser shows local options and changes no data.
+- extendedWaitUntil:
+    visible:
+      id: ${CHOICE_ID}
+      enabled: true
+    timeout: 15000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: ${CHOICE_ID}
+      below:
+        id: sheet-close
+    direction: UP
+    timeout: 30000
+    visibilityPercentage: 100
+- tapOn:
+    id: ${CHOICE_ID}
+    below:
+      id: sheet-close
+- extendedWaitUntil:
+    visible:
+      id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: ${CHOICE_ID}
+      notVisible:
+        id: ${CHOICE_ID}-option-.*
+    commands:
+      - tapOn:
+          id: ${CHOICE_ID}
+          below:
+            id: sheet-close
+          enabled: true
+- tapOn:
+    id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+# The chosen option's sheet slides out. Let it close before the caller looks
+# for the panel beneath it.
+- extendedWaitUntil:
+    notVisible:
+      id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+    timeout: 15000
