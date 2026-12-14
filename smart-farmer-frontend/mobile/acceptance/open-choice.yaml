@@ -6,11 +6,16 @@ appId: eu.onesa.smartfarmer
 # also take more than 5 s to show its options. Wait for the requested option,
 # and open the same control once more only when the sheet is closed: its close
 # button is absent and the control itself is on screen again.
+# The screen disables every option while it reloads (run 49219748939, attempt
+# 2: the forum feed reloaded 11 s after the topic sheet opened, and the tap on
+# the disabled option changed nothing, so the sheet stayed open). Wait for an
+# enabled option and tap only an enabled one; the selection itself is local.
 - tapOn:
     id: ${CHOICE_ID}
 - extendedWaitUntil:
     visible:
       id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+      enabled: true
     timeout: 15000
     optional: true
 - runFlow:
@@ -25,3 +30,4 @@ appId: eu.onesa.smartfarmer
           enabled: true
 - tapOn:
     id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+    enabled: true

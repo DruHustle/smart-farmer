@@ -9,7 +9,9 @@ appId: eu.onesa.smartfarmer
 # the scroll for the option moved the sheet contents instead. Never centre the
 # chooser: wait for it, bring it fully into view below the fixed header, and
 # open it once more only when it is on screen again with no option visible.
-# Opening a chooser shows local options and changes no data.
+# Opening a chooser shows local options and changes no data. Options are
+# disabled while the screen reloads (run 49219748939, attempt 2, forum topic
+# sheet), so only an enabled option is awaited and tapped.
 - extendedWaitUntil:
     visible:
       id: ${CHOICE_ID}
@@ -31,6 +33,7 @@ appId: eu.onesa.smartfarmer
 - extendedWaitUntil:
     visible:
       id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+      enabled: true
     timeout: 15000
     optional: true
 - runFlow:
@@ -47,6 +50,7 @@ appId: eu.onesa.smartfarmer
           enabled: true
 - tapOn:
     id: ${CHOICE_ID}-option-${CHOICE_OPTION}
+    enabled: true
 # The chosen option's sheet slides out. Let it close before the caller looks
 # for the panel beneath it.
 - extendedWaitUntil:
