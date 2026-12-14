@@ -54,13 +54,19 @@ async function fixture() {
   return {db,owner,manager,project,stock,template,balance,send,post,snapshot,close};
 }
 
-async function waitForBlocked(db: pg.Pool, blockerPid: number, count = 1) {
+// pg_stat_activity reads each backend's activity text from one snapshot but its
+// wait event and pg_blocking_pids() live, so a backend that blocked in the
+// statement it had just started can still report its previous text (run
+// 49252418841 saw a lock wait whose text was 'BEGIN'). The wait therefore ends
+// only once every blocked backend reports the statement under test.
+async function waitForBlocked(db: pg.Pool, blockerPid: number, count = 1, statement = /./) {
   for (let attempt=0;attempt<150;attempt++) {
     const r = await db.query(
       "WITH RECURSIVE waiting(pid) AS (SELECT pid FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON w.pid=ANY(pg_blocking_pids(a.pid))) SELECT a.query FROM pg_stat_activity a JOIN waiting w USING(pid) WHERE a.pid<>pg_backend_pid() AND a.wait_event_type='Lock'",
       [blockerPid],
     );
-    if (r.rowCount===count) return r.rows.map(row=>row.query as string);
+    const queries = r.rows.map(row=>row.query as string);
+    if (r.rowCount===count && queries.every(query=>statement.test(query))) return queries;
     await new Promise(resolve=>setTimeout(resolve,20));
   }
   assert.fail('Each request must reach a real lock wait on the exact controlled transaction');
@@ -85,8 +91,9 @@ for (const kind of ['stock','template','opening balance'] as const) {
         await blocker.query(change==='demotion'?"UPDATE memberships SET role='worker' WHERE farm_id=$1 AND user_id=$2":'DELETE FROM memberships WHERE farm_id=$1 AND user_id=$2',[f.owner.farmId,f.manager.userId]);
         await blocker.query('SELECT id FROM '+resource.table+' WHERE id=$1 FOR UPDATE',[resource.id]);
         pending = f.send('PATCH',resource.path,body,f.manager);
-        const [waited] = await waitForBlocked(f.db,pid);
-        assert.match(waited,/memberships.*FOR SHARE|(?:stock_items|task_templates|opening_financial_balances).*FOR (?:NO KEY )?UPDATE/);
+        const guarded = /memberships.*FOR SHARE|(?:stock_items|task_templates|opening_financial_balances).*FOR (?:NO KEY )?UPDATE/;
+        const [waited] = await waitForBlocked(f.db,pid,1,guarded);
+        assert.match(waited,guarded);
         await blocker.query('COMMIT');open = false;
         const response = await pending, after = await f.snapshot();
         t.diagnostic(JSON.stringify({kind,change,waitedAt:waited.includes('memberships')?'membership':'resource',status:response.statusCode,
@@ -133,7 +140,7 @@ for (const replay of [false,true]) {
       await blocker.query("UPDATE memberships SET role='adviser' WHERE farm_id=$1 AND user_id=$2",[f.owner.farmId,f.manager.userId]);
       await blocker.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['product:'+body.id]);
       pending = f.send('POST',path,body,f.manager);
-      const [waited] = await waitForBlocked(f.db,pid);assert.match(waited,/pg_advisory_xact_lock/);
+      const [waited] = await waitForBlocked(f.db,pid,1,/pg_advisory_xact_lock/);assert.match(waited,/pg_advisory_xact_lock/);
       await blocker.query('COMMIT');open = false;
       const response = await pending, after = await f.snapshot();
       t.diagnostic(JSON.stringify({kind:'record',replay,change:'manager_to_adviser',waitedAt:'product_advisory',status:response.statusCode,
@@ -195,8 +202,9 @@ test('simultaneous saved searches cannot exceed thirty or hide an older saved se
     // count 29. Correct serialization waits on this user's row before the count.
     await blocker.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[f.manager.userId]);
     pending = [0,1].map(i=>f.send('POST','/v1/market/saved-searches',{id:randomUUID(),query:'Competing search '+i},f.manager));
-    const waits = await waitForBlocked(f.db,pid,2);
-    for(const query of waits)assert.match(query,/INSERT INTO market_saved_searches|SELECT id FROM users.*FOR NO KEY UPDATE/);
+    const serialized = /INSERT INTO market_saved_searches|SELECT id FROM users.*FOR NO KEY UPDATE/;
+    const waits = await waitForBlocked(f.db,pid,2,serialized);
+    for(const query of waits)assert.match(query,serialized);
     const independent = await f.send('POST','/v1/market/saved-searches',{id:randomUUID(),query:'Independent user'},f.owner);
     assert.equal(independent.statusCode,201,independent.body);
     await blocker.query('COMMIT');open = false;
