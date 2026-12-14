@@ -21,12 +21,12 @@ export interface ApiClient {
   upload<T>(path: string, body: unknown, onProgress?: (percent: number) => void): Promise<T>;
 }
 
-// A read that stalls is reported after 20 seconds. A submitted write waits a
-// full minute, as uploads already do: the server may still be completing it,
-// and giving up early leaves a sign-in or farm join accepted on the server
-// while the app shows a failure. A hosted acceptance run on 12 December 2026
-// answered a sign-in after 22 seconds and a farm join after 20.
-export function requestTimeoutMs(method: string): number {
+// A read that stalls is reported after 20 seconds. Submitted writes normally
+// wait a full minute, as uploads already do. Invitation acceptance gets two
+// minutes because a hosted iPhone run observed the server commit after the
+// generic write deadline. The app must never replay that consequential POST.
+export function requestTimeoutMs(method: string, path?: string): number {
+  if (method === 'POST' && path === '/v1/invitations/accept') return 120_000;
   return method === 'GET' || method === 'HEAD' ? 20_000 : 60_000;
 }
 
@@ -37,7 +37,7 @@ export function createApi(origin: string, token?: string): ApiClient {
     async request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
       checkPath(path);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), requestTimeoutMs(method));
+      const timer = setTimeout(() => controller.abort(), requestTimeoutMs(method, path));
       try {
         const response = await fetch(origin + path, { method, headers: headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal, redirect: 'error' });
         if (response.status === 204) return undefined as T;
