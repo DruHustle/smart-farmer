@@ -288,6 +288,28 @@ class LocalFlowRecovery(unittest.TestCase):
             # Each publication is still submitted exactly once.
             self.assertEqual(flow.count("- tapOn:\n    id: forum-compose-submit"), submits, name)
 
+    def test_simulator_observation_is_renewed_once_before_each_equipment_command(self):
+        # Run 49190582387: the pump seeded at job start (staleAfterSeconds 3600)
+        # was refused as telemetry_stale when the equipment command came 64
+        # minutes later. The renewal is harness seeding of the same reading and
+        # never a second command press.
+        smoke = self.read("product-smoke.sh")
+        ios = smoke.split('if [[ "$NATIVE_PLATFORM" == ios ]]; then', 1)[1].split("else\n", 1)[0]
+        android = smoke.split("else\n", 1)[1].split("fi\n", 1)[0]
+        for platform, section in (("ios", ios), ("android", android)):
+            renew = section.index('node "$NATIVE_DIR/acceptance/fixture.mjs" simulate > "$EVIDENCE/' + platform + '-simulator-refresh.txt"')
+            flow = section.index("run_product_flow products-workspace-basics" if platform == "ios" else "run_product_flow products")
+            self.assertLess(renew, flow)
+            self.assertEqual(section.count("fixture.mjs\" simulate"), 1)
+        fixture = self.read("fixture.mjs")
+        command = fixture.split("process.argv[2] === 'simulate'", 1)[1].split("} else if", 1)[0]
+        self.assertIn("/simulate`, { running: false, interlockOk: true }", command)
+        self.assertNotIn("/commands", command)
+        self.assertIn("assert.equal(result.status, 'simulated');", command)
+        seed = fixture.split("process.argv[2] === 'seed'", 1)[1].split("} else if", 1)[0]
+        self.assertIn("staleAfterSeconds: 3600", seed)
+        self.assertIn("/simulate`, { running: false, interlockOk: true }", seed)
+
     def test_fixture_servers_outlast_ios_connection_reuse(self):
         portal = (ROOT.parent.parent.parent / "scripts" / "portal-device-fixture.mjs").read_text()
         self.assertIn("const DEVICE_KEEP_ALIVE_MS = 600_000;", portal)

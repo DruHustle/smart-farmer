@@ -28,6 +28,10 @@ if [[ "$NATIVE_PLATFORM" == ios ]]; then
   # a moderation submit. Use short groups and an app-scoped native driver
   # for the two single writes, with exact server readback between them.
   test -n "${2:-}" || { echo 'iOS simulator UDID required' >&2; exit 2; }
+  # The seeded pump observation goes stale after 3600 s; renew it just before
+  # the equipment command so a slow simulator boot cannot make the server
+  # refuse the one real command press as telemetry_stale (run 49190582387).
+  node "$NATIVE_DIR/acceptance/fixture.mjs" simulate > "$EVIDENCE/ios-simulator-refresh.txt"
   run_product_flow products-workspace-basics
   run_product_flow products-workspace-forum-report
   bash "$NATIVE_DIR/acceptance/onesa/ios-xctest/browser.sh" prepare "$2"
@@ -39,6 +43,7 @@ if [[ "$NATIVE_PLATFORM" == ios ]]; then
   node "$NATIVE_DIR/acceptance/fixture.mjs" verify-forum-moderation restore > "$EVIDENCE/ios-forum-restore-state.txt"
   run_product_flow products-workspace-forum-author
 else
+  node "$NATIVE_DIR/acceptance/fixture.mjs" simulate > "$EVIDENCE/android-simulator-refresh.txt"
   run_product_flow products
 fi
 node "$NATIVE_DIR/acceptance/fixture.mjs" verify-products > "$EVIDENCE/$NATIVE_PLATFORM-product-records.txt"
