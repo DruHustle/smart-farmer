@@ -75,6 +75,13 @@ class FarmerIdentity(unittest.TestCase):
             self.assertEqual((output / (key + ".yaml")).read_text().splitlines()[0], "appId: onesa.farmer")
         self.assertEqual((source / "login.yaml").read_text().splitlines()[0], "appId: onesa.smartfarmer")
 
+    def test_ios_native_suites_are_serialized_for_hosted_runner_capacity(self):
+        workflow = (release.ROOT / ".github/workflows/native-acceptance.yml").read_text()
+        self.assertIn("max-parallel: 1", workflow)
+        self.assertNotIn("max-parallel: 2", workflow)
+        for suite in ('farm', 'onesa', 'invoice', 'tablet'):
+            self.assertIn(f'"{suite}"', workflow)
+
     def test_android_gradle_mirror_covers_locked_transitives(self):
         script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
         mirror = script.split("name = 'FarmerCentralMirror'", 1)[1]
