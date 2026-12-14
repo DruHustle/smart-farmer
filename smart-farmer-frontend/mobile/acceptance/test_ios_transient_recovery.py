@@ -404,6 +404,26 @@ class LocalFlowRecovery(unittest.TestCase):
         # The locked workspace itself is still required after any retry.
         self.assertIn("- extendedWaitUntil:\n    visible: '^(Pinda zvakare paindaneti|Ngena futhi nge-inthanethi|This is the developer menu", retry)
 
+    def test_reauthenticate_retry_waits_for_sign_out_and_is_skipped_once_the_control_left(self):
+        # Run 49219748939 (attempt 3): the first reauthenticate tap registered,
+        # the signed-out page replaced the locked sheet 2 s later, and the retry
+        # guard had already seen the still-enabled control, so the retry tap
+        # failed on a control that had left. The retry waits for the transition
+        # first and is optional; the first tap and the guard are unchanged.
+        flow = self.read("reconcile-signin.yaml")
+        first = "- tapOn:\n    id: device-reauthenticate\n    enabled: true\n"
+        self.assertEqual(flow.count(first), 1)
+        self.assertNotIn(first + "    optional: true", flow)
+        after_first = flow.split(first, 1)[1]
+        wait = "- extendedWaitUntil:\n    notVisible:\n      id: device-reauthenticate\n    timeout: 10000\n    optional: true\n"
+        self.assertEqual(after_first.count(wait), 1)
+        retry = after_first.split(wait, 1)[1]
+        self.assertTrue(retry.startswith("# "))
+        self.assertIn("when:\n      visible:\n        id: device-reauthenticate\n        enabled: true\n", retry)
+        self.assertEqual(retry.count("      - tapOn:\n          id: device-reauthenticate\n          enabled: true\n          optional: true\n"), 1)
+        self.assertEqual(retry.count("device-reauthenticate"), 2)
+        self.assertIn("- extendedWaitUntil:\n    visible:\n      id: auth-username\n", retry)
+
     def test_project_chooser_is_kept_below_the_sheet_header_and_never_centred(self):
         # Run 48991045057 (main, d74e468): centring the project chooser while
         # its sheet was still sliding in left it above the fixed header, the tap

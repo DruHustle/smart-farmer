@@ -15,9 +15,19 @@ appId: eu.onesa.smartfarmer
 - tapOn:
     id: device-reauthenticate
     enabled: true
+# The press starts sign-out, and the signed-out page replaced the locked sheet
+# about 2 s after the tap in run 49219748939 (attempt 3). Give that transition
+# up to 10 s before judging the touch dropped; this is a read-only wait.
+- extendedWaitUntil:
+    notVisible:
+      id: device-reauthenticate
+    timeout: 10000
+    optional: true
 # XCTest can acknowledge a tap that never activates the React Native control.
 # Retry only while the same original locked-sheet action remains enabled;
 # the application serializes sign-out and no credential/record action is replayed.
+# The retry is skipped, not failed, when the control leaves between the check
+# and the tap (run 49219748939, attempt 3).
 - runFlow:
     label: Recover one dropped reauthenticate touch on the locked sheet
     when:
@@ -28,6 +38,7 @@ appId: eu.onesa.smartfarmer
       - tapOn:
           id: device-reauthenticate
           enabled: true
+          optional: true
 - extendedWaitUntil:
     visible:
       id: auth-username
