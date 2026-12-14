@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,11 @@ class FarmerIdentity(unittest.TestCase):
     def setUp(self):
         self.config = release.load_config()
         self.mobile = release.ROOT / self.config["mobilePath"]
+
+    def test_ios_plist_already_declares_react_native_architecture(self):
+        # React Native 0.88 rewrites the stamped plist during pod install unless this is true.
+        path = self.mobile / "ios" / self.config["scheme"] / "Info.plist"
+        self.assertIs(plistlib.loads(path.read_bytes()).get("RCTNewArchEnabled"), True)
 
     def test_android_sources_and_preview(self):
         self.assertEqual(self.config["androidPackage"], "onesa.farmer")

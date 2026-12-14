@@ -74,6 +74,8 @@
     <string>Choose a photo to attach to a farm record.</string>
     <key>RCTMetroPort</key>
     <string>$(RCT_METRO_PORT)</string>
+    <key>RCTNewArchEnabled</key>
+    <true/>
     <key>UIApplicationSceneManifest</key>
     <dict>
       <key>UIApplicationSupportsMultipleScenes</key>
