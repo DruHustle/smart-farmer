@@ -39,6 +39,32 @@ appId: eu.onesa.smartfarmer
           visible:
             id: PXGGridLayout-Info
           timeout: 60000
+          optional: true
+      # Run 49165351520 (main, ios invoice): the picker stayed on Apple's own
+      # PUPickerUnavailableView ("Loading...") for the whole minute. Closing
+      # that sheet with its Cancel control and opening the library once more
+      # selects nothing and changes no data. Do it only while that exact view
+      # is shown with no grid item, then require the grid before the one tap.
+      - runFlow:
+          when:
+            visible:
+              id: PUPickerUnavailableView
+            notVisible:
+              id: PXGGridLayout-Info
+          commands:
+            - tapOn:
+                text: '^Cancel$'
+            - extendedWaitUntil:
+                notVisible:
+                  id: PUPickerUnavailableView
+                timeout: 15000
+            - tapOn:
+                id: invoice-library
+                enabled: true
+      - extendedWaitUntil:
+          visible:
+            id: PXGGridLayout-Info
+          timeout: 90000
       - tapOn:
           id: PXGGridLayout-Info
           index: 0
