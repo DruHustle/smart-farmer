@@ -40,18 +40,36 @@ class ForumHandoffTests(unittest.TestCase):
         self.assertIn("forum-restore-verify.yaml", self.read("products-workspace-forum-author.yaml"))
         self.assertIn("forum-author.yaml", self.read("products-workspace-forum-author.yaml"))
 
-    def test_native_submit_is_app_scoped_and_single_tap(self):
+    def test_native_submit_is_app_scoped_and_presses_once_more_only_with_an_idle_prepared_form(self):
+        # Run 49268998909 (PR #144): the first XCTest touch after the Maestro
+        # handoff never activated the submit; no request reached the proxy and
+        # the prepared sheet stayed open. The control is pressed once more only
+        # when, 25 s later, the same prepared form is still open with the button
+        # enabled, idle and hittable and no forum-action-error shown.
         source = self.read("onesa/ios-xctest/PortalColdTests.swift")
         method = source.split("private func submitPreparedForumModeration(", 1)[1].split("@MainActor func testSubmitForumHide", 1)[0]
-        self.assertEqual(method.count("submit.tap()"), 1)
+        self.assertEqual(method.count("submit.tap()"), 2)
+        first, retry = method.split("submit.tap()", 2)[:2]
+        self.assertIn('print("FARMER_FORUM_MODERATION prepared")', first)
+        self.assertIn('print("FARMER_FORUM_MODERATION tapped")', retry)
+        self.assertIn('["forum-action-error"]', retry)
+        self.assertIn("submit.exists && submit.isEnabled && submit.isHittable && !error.exists", retry)
+        self.assertIn("(reason.value as? String) == expectedReason", retry)
+        self.assertIn('(consent.value as? String) == "1"', retry)
+        self.assertIn("if !waitFor({ !prepared() }, seconds: 25), prepared() {", retry)
+        self.assertIn('print("FARMER_FORUM_MODERATION retried")', retry)
         self.assertIn("reason.value as? String", method)
         self.assertIn("consent.value as? String", method)
         self.assertIn("submit.isHittable", method)
-        self.assertIn("submit.waitForNonExistence", method)
+        self.assertEqual(method.count("submit.waitForNonExistence"), 1)
         self.assertNotIn("springboard", method)
+        screen = (ROOT.parent / "src" / "screens" / "ForumScreen.tsx").read_text()
+        decision = screen.split("function Decision(", 1)[1]
+        self.assertIn('<Notice testID="forum-action-error" error', decision)
         helper = self.read("submit-ios-forum-moderation.sh")
         self.assertEqual(helper.count("xcodebuild test-without-building"), 1)
         self.assertIn("do not replay", helper)
+        self.assertIn("(prepared|tapped|retried|closed)", helper)
         self.assertIn("s.passedTests !== 1", helper)
 
 if __name__ == "__main__":

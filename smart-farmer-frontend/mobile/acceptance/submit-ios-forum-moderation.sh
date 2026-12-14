@@ -20,7 +20,7 @@ xcodebuild test-without-building -xctestrun "${runs[0]}" \
   -maximum-test-execution-time-allowance 120 \
   -resultBundlePath "$result" \
   -only-testing:FarmerBrowserTests/PortalColdTests/"$test_name" > "$log" 2>&1 || status=$?
-awk '/^FARMER_FORUM_MODERATION (prepared|tapped|closed)$/ {print}' "$log" > "$evidence/ios-forum-$phase-native.txt"
+awk '/^FARMER_FORUM_MODERATION (prepared|tapped|retried|closed)$/ {print}' "$log" > "$evidence/ios-forum-$phase-native.txt"
 if (( status != 0 )); then echo 'Native moderation did not qualify; do not replay a write' >&2; exit "$status"; fi
 xcrun xcresulttool get test-results summary --path "$result" | node -e '
 let raw="";

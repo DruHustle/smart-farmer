@@ -175,7 +175,7 @@ function Decision({action,language,disabled,error,onSubmit}:{action:ForumAction;
   const [target,setTarget]=useState<'content'|'author'>('content');
   const moderation=['hide','restore','dismiss'].includes(action.kind),title={delete:f.remove,report:f.reportTitle,block:f.block,hide:f.hide,restore:f.restore,dismiss:f.dismiss}[action.kind];
   return <>
-    {error?<Notice error text={errorText(language,error)}/>:null}
+    {error?<Notice testID="forum-action-error" error text={errorText(language,error)}/>:null}
     <Text style={styles.text}>{action.kind==='block'?f.blockHint:action.kind==='delete'?f.removeHint:action.kind==='report'?f.reportHint:f.moderationHint}</Text>
     {action.kind==='report'?<><Choice label={f.reportTarget} value={target} onChange={setTarget} closeLabel={t.close} options={[{value:'content',label:f.content},{value:'author',label:f.author}]}/><Choice testID="forum-report-reason" disabled={disabled} label={f.reason} value={category} onChange={setCategory} closeLabel={t.close} options={reportReasons.map(value=>({value,label:f[value]}))}/><Field testID="forum-report-details" label={f.details} value={details} onChangeText={setDetails} maxLength={1000} multiline editable={!disabled}/></>:null}
     {moderation?<Field testID="forum-moderation-reason" label={f.moderationReason} value={reason} onChangeText={setReason} maxLength={1000} multiline editable={!disabled}/>:null}

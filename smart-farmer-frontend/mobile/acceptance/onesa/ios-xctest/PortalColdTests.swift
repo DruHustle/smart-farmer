@@ -1382,7 +1382,26 @@ final class PortalColdTests: XCTestCase {
         print("FARMER_FORUM_MODERATION prepared")
         submit.tap()
         print("FARMER_FORUM_MODERATION tapped")
-        XCTAssertTrue(submit.waitForNonExistence(timeout: 20), "Moderation sheet must close after the single real tap")
+        // Run 49268998909 (PR #144): this first XCTest touch after the Maestro
+        // handoff never activated the control. No request reached the proxy and
+        // the sheet stayed open with the same reason, consent and enabled button.
+        // A started request disables the button while it runs (the client bounds
+        // it at 20 s), a finished one closes the sheet, a failed one shows
+        // forum-action-error. Only when, 25 s after the tap, the same prepared
+        // form is still open with the button enabled, idle and hittable and no
+        // error shown was nothing requested: press the same control once more.
+        // This cannot send a second moderation write.
+        let error = app.descendants(matching: .any)["forum-action-error"].firstMatch
+        let prepared = {
+            submit.exists && submit.isEnabled && submit.isHittable && !error.exists &&
+            reason.exists && (reason.value as? String) == expectedReason &&
+            consent.exists && (consent.value as? String) == "1"
+        }
+        if !waitFor({ !prepared() }, seconds: 25), prepared() {
+            print("FARMER_FORUM_MODERATION retried")
+            submit.tap()
+        }
+        XCTAssertTrue(submit.waitForNonExistence(timeout: 20), "Moderation sheet must close after the real tap")
         print("FARMER_FORUM_MODERATION closed")
     }
 
