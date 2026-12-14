@@ -19,7 +19,7 @@ def trace():
         ("runFlowCommand", "RUNNING", {"condition": {"platform": "IOS"}}),
         ("assertConditionCommand", "COMPLETED", {"condition": {"notVisible": submit}, "optional": False}),
         ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml"}),
-        ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "eu.onesa.smartfarmer"}}),
+        ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "onesa.smartfarmer"}}),
         ("tapOnElement", "RUNNING", {"selector": decline, "optional": True}),
     ]
     return [{"command": {kind: data}, "metadata": {"status": status}} for kind, status, data in events]
@@ -63,8 +63,8 @@ class SubmittedLogin(unittest.TestCase):
             ("tapOnElement", "COMPLETED", {"selector": {"idRegex": "auth-submit", "optional": False}, "optional": False}),
             ("runFlowCommand", "RUNNING", {"condition": {"platform": "IOS"}, "optional": False}),
             ("assertConditionCommand", "COMPLETED", {"condition": {"notVisible": {"idRegex": "auth-submit", "optional": False}}, "timeout": "120000", "optional": False}),
-            ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml", "config": {"appId": "eu.onesa.smartfarmer"}, "optional": False}),
-            ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "eu.onesa.smartfarmer"}, "optional": False}),
+            ("runFlowCommand", "RUNNING", {"sourceDescription": "dismiss-password-save.yaml", "config": {"appId": "onesa.smartfarmer"}, "optional": False}),
+            ("applyConfigurationCommand", "COMPLETED", {"config": {"appId": "onesa.smartfarmer"}, "optional": False}),
             ("tapOnElement", "RUNNING", {"selector": {"textRegex": "^Not Now$", "optional": True}, "retryIfNoChange": False, "optional": True}),
         ]
         commands = [{"command": {kind: data}, "metadata": {"status": status}} for kind, status, data in observed]
@@ -73,6 +73,15 @@ class SubmittedLogin(unittest.TestCase):
         # Only the decline the flow actually records is accepted.
         commands[-1]["command"]["tapOnElement"]["selector"]["below"] = {"textRegex": "^Other$", "optional": False}
         self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, commands, "reconcile-signin"))
+
+    def test_reconcile_static_disconnect_requires_post_submit_decline(self):
+        failure = sheet.STATIC_LOSS + "\n  at driver"
+        self.assertEqual(self.checkpoint(failure, trace(), "reconcile-signin"), "submitted-driver-lost")
+        self.assertIsNone(self.checkpoint(failure, trace(), "login"))
+        self.assertIsNone(self.checkpoint(failure, trace()[:-1], "reconcile-signin"))
+        incomplete = trace()
+        incomplete[0]["metadata"]["status"] = "RUNNING"
+        self.assertIsNone(self.checkpoint(failure, incomplete, "reconcile-signin"))
 
     def test_observed_login_and_reauthentication(self):
         for flow in ("login", "reconcile-signin"):
@@ -154,7 +163,7 @@ class SubmittedLogin(unittest.TestCase):
         loop = step("COMPLETED", "repeatCommand", {"times": "2", "condition": {"notVisible": {"idRegex": "record-project", "optional": False}}})
         taps = [step("COMPLETED", "tapOnElement", {"selector": tap, "optional": False})] * 2
         tail = [step("COMPLETED", "runFlowCommand", {"sourceDescription": "dismiss-password-save.yaml"}),
-                step("COMPLETED", "applyConfigurationCommand", {"config": {"appId": "eu.onesa.smartfarmer"}}),
+                step("COMPLETED", "applyConfigurationCommand", {"config": {"appId": "onesa.smartfarmer"}}),
                 step("WARNED", "tapOnElement", {"selector": dict(sheet.DECLINE), "optional": True}),
                 step("COMPLETED", "assertConditionCommand", {"condition": {"notVisible": {"textRegex": r"^Save Password\?$", "optional": False}}}),
                 step("FAILED", "scrollUntilVisible", {"selector": {"idRegex": "workspace-language", "optional": False}, "direction": "UP", "optional": False})]

@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # This separate XCTest session follows a real locked restart. Give the existing
 # process focus without restarting it or changing the denied camera permission.

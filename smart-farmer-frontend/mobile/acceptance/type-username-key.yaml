@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # KEY and EXPECT come only from the calling runFlow. Run 49080830078 (PR
 # #126): header defaults for them were applied after the caller's values, so

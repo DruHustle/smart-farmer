@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # A fresh XCTest driver session does not establish the app's input focus.
 # Bring the existing process forward without resetting its SQLCipher state,

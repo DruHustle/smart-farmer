@@ -84,7 +84,7 @@ def lost_after_submit(trace):
             and platform["condition"] == {"platform": "IOS"}
             and hidden["condition"] == {"notVisible": control} and hidden["optional"] is False
             and sheet["sourceDescription"] == "dismiss-password-save.yaml"
-            and config["config"] == {"appId": "eu.onesa.smartfarmer"}
+            and config["config"] == {"appId": "onesa.smartfarmer"}
             and decline["optional"] is True and decline["selector"] == DECLINE)
 
 
@@ -125,7 +125,7 @@ def covered_after_record_navigation(trace):
     sheet, config, decline, hidden, scroll = [next(iter(step["command"].values())) for step in tail]
     target = {"textRegex": r"^Save Password\?$", "optional": False}
     return (sheet.get("sourceDescription") == "dismiss-password-save.yaml"
-            and config.get("config") == {"appId": "eu.onesa.smartfarmer"}
+            and config.get("config") == {"appId": "onesa.smartfarmer"}
             and decline.get("selector") == DECLINE and decline.get("optional") is True
             and hidden.get("condition") == {"notVisible": target}
             and scroll.get("selector") == {"idRegex": "workspace-language", "optional": False}
@@ -256,7 +256,10 @@ def checkpoint(report, commands, proxy=None):
         with open(commands, encoding="utf-8") as stream:
             if covered_after_record_navigation(json.load(stream)):
                 return "record-navigation-covered"
-    if failure.splitlines()[0] == DEVICE_LOSS:
+    # Reconciliation can lose XCTest during the static-screen check on
+    # the password prompt. Require the same completed submit and decline trace.
+    if failure.splitlines()[0] == DEVICE_LOSS or (
+            failure.splitlines()[0] == STATIC_LOSS and tests[0].get("file", "").endswith("/reconcile-signin.yaml")):
         with open(commands, encoding="utf-8") as stream:
             trace = json.load(stream)
         if lost_after_submit(trace):

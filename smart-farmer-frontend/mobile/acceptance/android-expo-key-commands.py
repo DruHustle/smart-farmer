@@ -13,7 +13,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-PACKAGE = "eu.onesa.smartfarmer"
+PACKAGE = "onesa.farmer"
 PREFERENCE = "keyCommandsEnabled"
 PREF_FILE = "shared_prefs/expo.modules.devmenu.sharedpreferences.xml"
 TEMP_FILE = PREF_FILE + ".farmer-acceptance.tmp"

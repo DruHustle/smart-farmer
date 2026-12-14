@@ -91,7 +91,7 @@ async function run(){
   await link.click({noWaitAfter:true});
   const until=Date.now()+20000;let activated=false;
   while(Date.now()<until){
-    if(/topResumedActivity=.*eu\.onesa\.smartfarmer\/\.MainActivity/.test(adb('shell','dumpsys activity activities | sed -n "/topResumedActivity=/p"'))){activated=true;break;}
+    if(/topResumedActivity=.*\sonesa\.farmer\/\.MainActivity/.test(adb('shell','dumpsys activity activities | sed -n "/topResumedActivity=/p"'))){activated=true;break;}
     await pause(250);
   }
   assert(activated,'Actual browser link must activate the registered Farmer app');

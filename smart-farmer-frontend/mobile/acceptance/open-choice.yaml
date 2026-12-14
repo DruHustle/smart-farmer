@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # Opening a Choice sheet only shows local options and changes no data. Right
 # after a native XCTest handoff iOS can cancel that touch (a system gesture
