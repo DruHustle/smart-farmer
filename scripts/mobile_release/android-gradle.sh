@@ -65,11 +65,8 @@ gradle.beforeSettings { settings ->
         url = 'https://maven-central.storage-download.googleapis.com/maven2/'
         content {
             includeVersion('org.jetbrains.kotlin.jvm', 'org.jetbrains.kotlin.jvm.gradle.plugin', '2.2.0')
-            includeVersion('org.jetbrains.kotlin', 'kotlin-gradle-plugin', '2.2.0')
-            includeVersion('org.jetbrains.kotlin', 'kotlin-gradle-plugins-bom', '2.2.0')
-            includeVersion('org.jetbrains.kotlin', 'kotlin-stdlib', '2.1.10')
-            includeVersion('org.jetbrains.kotlin', 'kotlin-stdlib', '2.3.0')
-            includeVersion('io.github.java-diff-utils', 'java-diff-utils', '4.15')
+            includeGroup('org.jetbrains.kotlin')
+            includeGroup('io.github.java-diff-utils')
         }
     }
 }

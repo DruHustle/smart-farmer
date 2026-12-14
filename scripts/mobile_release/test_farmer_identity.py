@@ -74,3 +74,15 @@ class FarmerIdentity(unittest.TestCase):
         for key in ("login", "onesa/entry", "onesa/android-complete", "accounting-intake-pick", "products"):
             self.assertEqual((output / (key + ".yaml")).read_text().splitlines()[0], "appId: onesa.farmer")
         self.assertEqual((source / "login.yaml").read_text().splitlines()[0], "appId: onesa.smartfarmer")
+
+    def test_android_gradle_mirror_covers_locked_transitives(self):
+        script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        mirror = script.split("name = 'FarmerCentralMirror'", 1)[1]
+        self.assertEqual(mirror.count("includeGroup('org.jetbrains.kotlin')"), 1)
+        self.assertEqual(mirror.count("includeGroup('io.github.java-diff-utils')"), 1)
+        self.assertIn(
+            "includeVersion('org.jetbrains.kotlin.jvm', "
+            "'org.jetbrains.kotlin.jvm.gradle.plugin', '2.2.0')",
+            mirror,
+        )
+        self.assertNotIn("includeGroup('org.gradle.toolchains')", mirror)
