@@ -15,6 +15,7 @@ appId: onesa.smartfarmer
     element:
       id: invoice-local-source-image
     direction: DOWN
+    visibilityPercentage: 50
     timeout: 30000
 - assertVisible:
     id: invoice-local-source-image
