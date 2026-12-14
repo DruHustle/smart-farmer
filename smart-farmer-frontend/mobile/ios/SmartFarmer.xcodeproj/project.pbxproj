@@ -12,9 +12,10 @@
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		F11748442D0307B40044C1D9 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748432D0307B40044C1D9 /* SceneDelegate.swift */; };
-		F6C159959D794017AE538750 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = E6ACC02771B04270AD5C6A2F /* InfoPlist.strings */; };
-		B148C8D1057F4B49A24A003C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2353AE455F9A4EF3922C1E24 /* InfoPlist.strings */; };
-		F0ABC406A0304E499ABC1435 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB2366AF515841C9A83F1B02 /* PrivacyInfo.xcprivacy */; };
+		F888D58FD6D0422AB873ABDD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D4D79E4F66704CA09A85C0AB /* PrivacyInfo.xcprivacy */; };
+		5AA648391E6F492E9AEF2BBC /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 46199CD61D3B485AA4BDCFA5 /* InfoPlist.strings */; };
+		9A1BF30F65A94BE28FAB95AD /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0063137C2AE8400DB4CFD9FE /* InfoPlist.strings */; };
+		D9F09D5F03EE4BFCBF5CB0F0 /* LeagueSpartan-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 53FD504BBABD41949B74F738 /* LeagueSpartan-Bold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,9 +28,10 @@
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = SmartFarmer/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748432D0307B40044C1D9 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = SmartFarmer/SceneDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* SmartFarmer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "SmartFarmer-Bridging-Header.h"; path = "SmartFarmer/SmartFarmer-Bridging-Header.h"; sourceTree = "<group>"; };
-		E6ACC02771B04270AD5C6A2F /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "sn.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		2353AE455F9A4EF3922C1E24 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "nd.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
-		BB2366AF515841C9A83F1B02 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; name = "PrivacyInfo.xcprivacy"; path = "SmartFarmer/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		D4D79E4F66704CA09A85C0AB /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; name = "PrivacyInfo.xcprivacy"; path = "SmartFarmer/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		46199CD61D3B485AA4BDCFA5 /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "sn.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
+		0063137C2AE8400DB4CFD9FE /* InfoPlist.strings */ = {isa = PBXFileReference; name = "InfoPlist.strings"; path = "nd.lproj/InfoPlist.strings"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.strings; explicitFileType = undefined; includeInIndex = 0; };
+		53FD504BBABD41949B74F738 /* LeagueSpartan-Bold.ttf */ = {isa = PBXFileReference; name = "LeagueSpartan-Bold.ttf"; path = "../assets/fonts/LeagueSpartan-Bold.ttf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -53,7 +55,7 @@
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */,
-				BB2366AF515841C9A83F1B02 /* PrivacyInfo.xcprivacy */,
+				D4D79E4F66704CA09A85C0AB /* PrivacyInfo.xcprivacy */,
 			);
 			name = SmartFarmer;
 			sourceTree = "<group>";
@@ -80,6 +82,7 @@
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
+				461CCC448E7547F2A3095F90 /* Resources */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -98,28 +101,37 @@
 			isa = PBXGroup;
 			children = (
 				BB2F792C24A3F905000567C9 /* Expo.plist */,
-				CB9FE12FED1E4F2099F05D73 /* sn.lproj */,
-				201FFB7BA12E4C779AFE2EFA /* nd.lproj */,
+				BE199E8EF755479EA7F2A708 /* sn.lproj */,
+				CFBBABAA98734E7BAF3236BF /* nd.lproj */,
 			);
 			name = Supporting;
 			path = SmartFarmer/Supporting;
 			sourceTree = "<group>";
 		};
-		CB9FE12FED1E4F2099F05D73 /* sn.lproj */ = {
+		BE199E8EF755479EA7F2A708 /* sn.lproj */ = {
 			isa = "PBXGroup";
 			children = (
-				E6ACC02771B04270AD5C6A2F /* InfoPlist.strings */,
+				46199CD61D3B485AA4BDCFA5 /* InfoPlist.strings */,
 			);
 			name = sn.lproj;
 			sourceTree = "<group>";
 			path = "";
 		};
-		201FFB7BA12E4C779AFE2EFA /* nd.lproj */ = {
+		CFBBABAA98734E7BAF3236BF /* nd.lproj */ = {
 			isa = "PBXGroup";
 			children = (
-				2353AE455F9A4EF3922C1E24 /* InfoPlist.strings */,
+				0063137C2AE8400DB4CFD9FE /* InfoPlist.strings */,
 			);
 			name = nd.lproj;
+			sourceTree = "<group>";
+			path = "";
+		};
+		461CCC448E7547F2A3095F90 /* Resources */ = {
+			isa = "PBXGroup";
+			children = (
+				53FD504BBABD41949B74F738 /* LeagueSpartan-Bold.ttf */,
+			);
+			name = Resources;
 			sourceTree = "<group>";
 			path = "";
 		};
@@ -136,7 +148,7 @@
 				13B07F8E1A680F5B00A75B9A /* Resources */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
-				65FA12A9AC8E44CD8062C5F5 /* [Expo Dev Launcher] Strip Local Network Keys for Release */,
+				474FE180234D4086B46B6D5D /* [Expo Dev Launcher] Strip Local Network Keys for Release */,
 			);
 			buildRules = (
 			);
@@ -186,9 +198,10 @@
 				BB2F792D24A3F905000567C9 /* Expo.plist in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
-				F0ABC406A0304E499ABC1435 /* PrivacyInfo.xcprivacy in Resources */,
-				F6C159959D794017AE538750 /* InfoPlist.strings in Resources */,
-				B148C8D1057F4B49A24A003C /* InfoPlist.strings in Resources */,
+				F888D58FD6D0422AB873ABDD /* PrivacyInfo.xcprivacy in Resources */,
+				5AA648391E6F492E9AEF2BBC /* InfoPlist.strings in Resources */,
+				9A1BF30F65A94BE28FAB95AD /* InfoPlist.strings in Resources */,
+				D9F09D5F03EE4BFCBF5CB0F0 /* LeagueSpartan-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -256,7 +269,7 @@
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-SmartFarmer/Pods-SmartFarmer-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
-		65FA12A9AC8E44CD8062C5F5 /* [Expo Dev Launcher] Strip Local Network Keys for Release */ = {
+		474FE180234D4086B46B6D5D /* [Expo Dev Launcher] Strip Local Network Keys for Release */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (

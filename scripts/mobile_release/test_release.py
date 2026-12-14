@@ -474,3 +474,34 @@ class PlayTransactionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildScriptTests(unittest.TestCase):
+    script = (Path(__file__).resolve().parent / "build.sh").read_text()
+
+    def init_script(self):
+        start = self.script.index("<<'GRADLE'\n") + len("<<'GRADLE'\n")
+        return self.script[start:self.script.index("\nGRADLE\n", start)]
+
+    def test_release_init_script_checks_the_app_only_in_the_root_build(self):
+        # Gradle applies init scripts to the included React Native and Expo
+        # plugin builds as well; run 49186662605 failed their evaluation with
+        # "Expected one Android app project" before the root build was reached.
+        script = self.init_script()
+        guard = script.index("if (gradle.parent != null) { return }")
+        lookup = script.index("rootProject.findProject(':app')")
+        self.assertLess(guard, lookup)
+        self.assertIn("hasPlugin('com.android.application')", script)
+        self.assertIn("throw new GradleException('Expected one Android app project')", script)
+        self.assertIn("app.android.buildTypes.release.signingConfig = null", script)
+        self.assertEqual(script.count("gradle.projectsEvaluated {"), 1)
+        self.assertNotIn("signingConfigs", script)
+
+    def test_release_build_uses_the_tracked_native_projects_without_prebuild(self):
+        # Native sync is reviewed source: only Capacitor, or a product that
+        # declares generatedNative, regenerates during the release preparation.
+        prepare = self.script[self.script.index("  prepare)"):self.script.index("  android)")]
+        self.assertIn('elif [[ "$(cd "$root" && field generatedNative)" == True ]]; then', prepare)
+        self.assertIn("npx --no-install expo prebuild", prepare)
+        self.assertLess(prepare.index("release.py stamp"), prepare.index("pod install --project-directory=ios"))
+        self.assertLess(prepare.index("pod install --project-directory=ios"), prepare.index("checkpoint pods"))

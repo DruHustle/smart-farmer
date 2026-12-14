@@ -72,6 +72,9 @@ case "$action" in
     # generated release task and independently reject any signed input later.
     cat > "$work/unsigned.gradle" <<'GRADLE'
 gradle.projectsEvaluated {
+  // Init scripts also run inside the included React Native and Expo Gradle
+  // plugin builds, which carry no app project. Only the root build is checked.
+  if (gradle.parent != null) { return }
   def app = rootProject.findProject(':app')
   if (app == null || !app.plugins.hasPlugin('com.android.application')) {
     throw new GradleException('Expected one Android app project')
