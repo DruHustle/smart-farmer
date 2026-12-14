@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: smart-farmer-frontend/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          key: native-android-debug-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('smart-farmer-frontend/mobile/package-lock.json', 'smart-farmer-frontend/mobile/app.json', 'smart-farmer-frontend/mobile/plugins/**', 'smart-farmer-frontend/mobile/android/**', 'smart-farmer-frontend/mobile/ios/**') }}
+          key: native-android-debug-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/mobile_release/android-gradle.sh', 'smart-farmer-frontend/mobile/package-lock.json', 'smart-farmer-frontend/mobile/app.json', 'smart-farmer-frontend/mobile/plugins/**', 'smart-farmer-frontend/mobile/android/**', 'smart-farmer-frontend/mobile/ios/**') }}
       - name: Compile native SQLCipher Android debug application
         if: steps.android-binary.outputs.cache-hit != 'true'
         working-directory: smart-farmer-frontend/mobile
@@ -98,7 +98,7 @@ jobs:
           fi
           npx expo prebuild --no-install --platform android
           cd android
-          ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 2>&1 | tee "$RUNNER_TEMP/native-evidence/android-build.log"
+          bash "$GITHUB_WORKSPACE/scripts/mobile_release/android-gradle.sh" ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 2>&1 | tee "$RUNNER_TEMP/native-evidence/android-build.log"
       - name: Save successful Android compilation before UI journeys
         if: steps.android-binary.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
