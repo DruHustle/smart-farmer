@@ -86,6 +86,17 @@ if (process.argv[2] === 'seed') {
     throw error;
   }
   console.log('Verified exactly one offline record after native restart and reconciliation.');
+} else if (process.argv[2] === 'simulate') {
+  // The seeded pump observation is accepted for staleAfterSeconds (3600) only.
+  // Run 49190582387 reached the equipment command 64 minutes after seeding
+  // and the server refused it as telemetry_stale, so the same harness-only
+  // simulator reading (off, interlock closed) is appended right before the
+  // equipment flow. This is fixture seeding, not a replay of the command.
+  const ids = fixture();
+  const session = await api('/v1/sessions', credentials);
+  const result = await api(`/v1/farms/${ids.farmId}/assets/${ids.assetId}/simulate`, { running: false, interlockOk: true }, session.token);
+  assert.equal(result.status, 'simulated');
+  console.log('Simulator pump observation refreshed: off, interlock closed.');
 } else if (process.argv[2] === 'ids') {
   const ids = fixture();
   const values = ['projectId', 'planId', 'assetId', 'cameraId', 'cameraEventId', 'listingId', 'serviceId', 'purchaseInvoiceId'].map(key => ids[key]);
