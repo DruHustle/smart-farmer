@@ -256,7 +256,10 @@ def checkpoint(report, commands, proxy=None):
         with open(commands, encoding="utf-8") as stream:
             if covered_after_record_navigation(json.load(stream)):
                 return "record-navigation-covered"
-    if failure.splitlines()[0] == DEVICE_LOSS:
+    # Reconciliation can lose XCTest during the static-screen check on
+    # the password prompt. Require the same completed submit and decline trace.
+    if failure.splitlines()[0] == DEVICE_LOSS or (
+            failure.splitlines()[0] == STATIC_LOSS and tests[0].get("file", "").endswith("/reconcile-signin.yaml")):
         with open(commands, encoding="utf-8") as stream:
             trace = json.load(stream)
         if lost_after_submit(trace):

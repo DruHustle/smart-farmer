@@ -74,6 +74,15 @@ class SubmittedLogin(unittest.TestCase):
         commands[-1]["command"]["tapOnElement"]["selector"]["below"] = {"textRegex": "^Other$", "optional": False}
         self.assertIsNone(self.checkpoint(sheet.DEVICE_LOSS, commands, "reconcile-signin"))
 
+    def test_reconcile_static_disconnect_requires_post_submit_decline(self):
+        failure = sheet.STATIC_LOSS + "\n  at driver"
+        self.assertEqual(self.checkpoint(failure, trace(), "reconcile-signin"), "submitted-driver-lost")
+        self.assertIsNone(self.checkpoint(failure, trace(), "login"))
+        self.assertIsNone(self.checkpoint(failure, trace()[:-1], "reconcile-signin"))
+        incomplete = trace()
+        incomplete[0]["metadata"]["status"] = "RUNNING"
+        self.assertIsNone(self.checkpoint(failure, incomplete, "reconcile-signin"))
+
     def test_observed_login_and_reauthentication(self):
         for flow in ("login", "reconcile-signin"):
             self.assertEqual(self.checkpoint(sheet.DEVICE_LOSS + "\n  at driver", trace(), flow),
