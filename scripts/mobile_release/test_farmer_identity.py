@@ -82,6 +82,27 @@ class FarmerIdentity(unittest.TestCase):
         for suite in ('farm', 'onesa', 'invoice', 'tablet'):
             self.assertIn(f'"{suite}"', workflow)
 
+    def test_tablet_waits_for_project_destination_before_retry(self):
+        flow = (self.mobile / "acceptance/tablet.yaml").read_text()
+        initial_tap = flow.index("- tapOn:\n    id: project-open-${PROJECT_ID}")
+        optional_destination = flow.index(
+            "- extendedWaitUntil:\n    visible:\n      id: project-workspace",
+            initial_tap,
+        )
+        retry = flow.index(
+            "- runFlow:\n    when:\n      notVisible:\n        id: project-workspace",
+            optional_destination,
+        )
+        mandatory_destination = flow.index(
+            "- extendedWaitUntil:\n    visible:\n      id: project-workspace",
+            optional_destination + 1,
+        )
+        self.assertLess(initial_tap, optional_destination)
+        self.assertLess(optional_destination, retry)
+        self.assertLess(retry, mandatory_destination)
+        self.assertIn("    optional: true", flow[optional_destination:retry])
+        self.assertIn("        id: project-open-${PROJECT_ID}", flow[retry:mandatory_destination])
+
     def test_android_gradle_mirror_covers_locked_transitives(self):
         script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
         mirror = script.split("name = 'FarmerCentralMirror'", 1)[1]
