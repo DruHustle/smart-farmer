@@ -182,8 +182,8 @@
       ],
       "versionCode": 1,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#145A32"
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#12452B"
       }
     },
     "locales": {

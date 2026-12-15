@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Onesa Farmer</title>
+  <rect width="128" height="128" fill="#12452B"/>
+  <g fill="#C3F687">
+  <path d="M62 67C63 46 74 33 98 32Q99 62 69 67L87 44Q73 54 62 67Z"/>
+  <path d="M56 66Q31 64 31 42Q54 41 56 66Z"/>
+  <path d="M29 77Q49 66 69 75Q63 78 57 83Q43 77 29 81Z"/>
+  <path d="M34 87Q44 85 52 88L45 96Z"/>
+  <path d="M52 97Q68 73 99 70L97 78Q76 82 63 97Z"/>
+  <path d="M72 97Q82 87 95 85L85 97Z"/>
+  </g>
+</svg>
