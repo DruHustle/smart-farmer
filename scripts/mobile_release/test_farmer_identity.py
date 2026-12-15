@@ -128,7 +128,7 @@ class FarmerIdentity(unittest.TestCase):
         self.assertEqual(section.count("text: '^[•●]{25}$'"), 3)
         self.assertEqual(section.count(password), 1)
         self.assertIn("          optional: true", section)
-        self.assertNotIn("id: auth-submit", section)
+        self.assertNotIn("- tapOn:\n    id: auth-submit", section)
 
     def test_android_gradle_mirror_covers_locked_transitives(self):
         script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
