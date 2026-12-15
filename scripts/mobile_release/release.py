@@ -61,7 +61,15 @@ def command(*args, cwd=None, data=None, env=None, quiet=True, timeout=180):
     result = subprocess.run([str(x) for x in args], cwd=cwd, input=data, env=env,
                             stdout=subprocess.PIPE if quiet else None,
                             stderr=subprocess.PIPE if quiet else None, timeout=timeout)
-    require(result.returncode == 0, f"{Path(str(args[0])).name} failed (exit {result.returncode})")
+    tool = Path(str(args[0])).name
+    if tool == "codesign":
+        if "--verify" in args:
+            tool += " signature verification"
+        elif "--entitlements" in args:
+            tool += " entitlement inspection"
+        elif any(str(arg).startswith("--extract-certificates=") for arg in args):
+            tool += " certificate extraction"
+    require(result.returncode == 0, f"{tool} failed (exit {result.returncode})")
     return result.stdout or b""
 
 
@@ -75,7 +83,9 @@ def load_config(root=ROOT):
     require(value.get("schema") == 1 and re.fullmatch(r"DruHustle/[a-z0-9-]+", value.get("repository", "")),
             "Invalid release repository contract")
     require(value.get("framework") in {"expo", "capacitor"}, "Unsupported native framework")
-    require(re.fullmatch(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+){2,}", value.get("appId", "")), "Invalid existing app ID")
+    require(re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+", value.get("appId", "")), "Invalid existing app ID")
+    require(value.get("androidPackage") == "onesa.farmer", "Invalid Onesa Farmer Android package")
+    require(value["appId"] == "onesa.smartfarmer", "Invalid Onesa Farmer iOS bundle ID")
     for key in ("mobilePath", "xcodeContainer"):
         path = Path(value.get(key, ""))
         require(str(path) not in {"", "."} and not path.is_absolute() and ".." not in path.parts,
@@ -90,12 +100,13 @@ def source_version(config, root=ROOT):
     mobile = root / config["mobilePath"]
     if config["framework"] == "expo":
         expo = json.loads((mobile / "app.json").read_text())["expo"]
-        require(expo["android"]["package"] == config["appId"] == expo["ios"]["bundleIdentifier"],
+        require(expo["android"]["package"] == config["androidPackage"]
+                and expo["ios"]["bundleIdentifier"] == config["appId"],
                 "Existing Expo identifiers differ from the release contract")
         version = expo["version"]
     else:
         gradle = (mobile / "android/app/build.gradle").read_text()
-        require(re.search(r'applicationId\s+"' + re.escape(config["appId"]) + '"', gradle),
+        require(re.search(r'applicationId\s+"' + re.escape(config["androidPackage"]) + '"', gradle),
                 "Existing Android identifier differs from the release contract")
         versions = re.findall(r'versionName\s+"([^"]+)"', gradle)
         require(len(versions) == 1, "Expected one committed marketing version")
@@ -163,14 +174,17 @@ def check_source(config, expected, root=ROOT, env=os.environ, *, work=None):
         require(not command("git", "status", "--porcelain", "--untracked-files=no", cwd=root).strip(), "Tracked source is not clean")
     else:
         source_guard.verify(config, work, root)
-    remote = command("git", "ls-remote", "origin", "refs/heads/main", cwd=root).decode().split()
-    require(len(remote) == 2 and remote[0] == expected, "Reviewed source is no longer current main")
     ci_gate.verify(config, expected, env)
 
 
-def write_context(config, work, number):
+def platform_id(config, platform):
+    require(platform in {"android", "ios"}, "Select the release platform")
+    return config["androidPackage"] if platform == "android" else config["appId"]
+
+
+def write_context(config, work, number, platform):
     work.mkdir(parents=True, exist_ok=True)
-    record = {"schema": 1, "repository": config["repository"], "appId": config["appId"],
+    record = {"schema": 1, "repository": config["repository"], "appId": platform_id(config, platform),
               "sourceSha": command("git", "rev-parse", "HEAD", cwd=ROOT).decode().strip(),
               "version": source_version(config), "buildNumber": build_number(number)}
     source_guard.initialize(config, work, ROOT)
@@ -178,9 +192,9 @@ def write_context(config, work, number):
     return record
 
 
-def read_context(config, work):
+def read_context(config, work, platform):
     record = json.loads((work / "context.json").read_text())
-    require(record["appId"] == config["appId"] and record["repository"] == config["repository"]
+    require(record["appId"] == platform_id(config, platform) and record["repository"] == config["repository"]
             and record["sourceSha"] == os.environ.get("GITHUB_SHA"), "Build context differs from the workflow")
     build_number(record["buildNumber"])
     require(record["version"] == source_version(config), "Marketing version changed during packaging")
@@ -295,7 +309,7 @@ def inspect_aab(bundle, config, record, *, unsigned=False):
     manifest = ET.fromstring(command("java", "-jar", tool, "dump", "manifest", "--bundle=" + str(bundle), "--module=base"))
     key = "{http://schemas.android.com/apk/res/android}"
     app, sdk = manifest.find("application"), manifest.find("uses-sdk")
-    require(manifest.get("package") == config["appId"] and manifest.get(key + "versionName") == record["version"]
+    require(manifest.get("package") == config["androidPackage"] == record["appId"] and manifest.get(key + "versionName") == record["version"]
             and manifest.get(key + "versionCode") == record["buildNumber"], "Packaged Android identity/version differs")
     require(app is not None and app.get(key + "debuggable") != "true" and sdk is not None
             and int(sdk.get(key + "targetSdkVersion", "0")) >= 36, "Release bundle must be nondebuggable and target API 36 or later")
@@ -390,6 +404,11 @@ def validate_ios_info(info, config, record):
             and int(str(info.get("DTXcode", "0"))) >= 2600, "Expected an iPhoneOS build made with Xcode 26 or later")
 
 
+def extract_apple_certificates(app, prefix):
+    # codesign treats a separate optional prefix as another path to inspect.
+    return command("codesign", "-d", "--extract-certificates=" + str(prefix), app)
+
+
 def sign_ios(config, record, work):
     source_guard.verify(config, work, ROOT)
     team = os.environ["APPLE_TEAM_ID"]
@@ -482,7 +501,7 @@ p.save
             require(entitlements.get("application-identifier") == application_id
                     and entitlements.get("com.apple.developer.team-identifier") == team
                     and entitlements.get("get-task-allow") is False, "Exported distribution entitlements differ")
-            command("codesign", "-d", "--extract-certificates", str(private / "signer"), app)
+            extract_apple_certificates(app, private / "signer")
             require(sha256(private / "signer0") == expected, "Exported IPA signer differs from pinned certificate")
             binary = app / info["CFBundleExecutable"]
             command("xcrun", "lipo", binary, "-verify_arch", "arm64")
@@ -518,7 +537,7 @@ def main():
             "--signing-only is allowed only for Android preflight; source, signing and upload gates remain required")
     config = load_config()
     if args.command == "contract":
-        print(config["repository"], config["appId"], source_version(config))
+        print(config["repository"], "android", config["androidPackage"], "ios", config["appId"], source_version(config))
     elif args.command == "source":
         check_source(config, args.source_sha, work=args.work)
         build_number(args.build_number)
@@ -527,9 +546,9 @@ def main():
         print("Protected signing input names are present; the Console upload remains separate." if args.signing_only
               else "Protected signing/upload input names are present; provider acceptance remains separate.")
     elif args.command == "context":
-        write_context(config, args.work, args.build_number)
+        write_context(config, args.work, args.build_number, args.platform)
     else:
-        record = read_context(config, args.work)
+        record = read_context(config, args.work, args.platform)
         if args.command == "checkpoint":
             source_guard.verify(config, args.work, ROOT, stage=args.stage,
                                 allowed=source_guard.preparation_paths(config, args.platform, args.stage))

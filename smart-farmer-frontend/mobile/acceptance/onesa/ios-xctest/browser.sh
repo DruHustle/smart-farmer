@@ -81,11 +81,10 @@ if not root.is_dir(): sys.exit(1)
 print(root)' "$device") || report_failure simulator-data
     fixture_log="$RUNNER_TEMP/onesa-device/fixture.log"
     allowance=330
-    # The administrator has a second issuer form, native keyboard and MFA
-    # verification. On shared Intel runners it can reach the final assertion
-    # before XCTest reports an execution timeout. Still require a passing
-    # XCTest result and the complete issuer receipt sequence.
-    if [[ "$role-$phase" == admin-cold ]]; then allowance=540; fi
+    # Cold sign-in includes the browser handoff and native farm join.
+    # Run 49305368107 reached the member's final checkpoint after 402 s.
+    # Require a passing XCTest result and all issuer receipts for both roles.
+    if [[ "$phase" == cold ]]; then allowance=540; fi
     # Publish only fixed recovery names and OCR timing counts, never frames,
     # labels, inputs or XCTest messages, for passing and failing attempts.
     publish_recovery() {

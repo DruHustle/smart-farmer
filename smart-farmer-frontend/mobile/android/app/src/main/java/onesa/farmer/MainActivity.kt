@@ -1,4 +1,4 @@
-package eu.onesa.smartfarmer
+package onesa.farmer
 
 import android.os.Build
 import android.os.Bundle

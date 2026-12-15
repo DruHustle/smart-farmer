@@ -11,7 +11,7 @@
     "orientation": "default",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "eu.onesa.smartfarmer",
+      "bundleIdentifier": "onesa.smartfarmer",
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDisplayName": "Onesa Farmer",
@@ -168,7 +168,7 @@
       }
     },
     "android": {
-      "package": "eu.onesa.smartfarmer",
+      "package": "onesa.farmer",
       "allowBackup": false,
       "permissions": [
         "android.permission.CAMERA",

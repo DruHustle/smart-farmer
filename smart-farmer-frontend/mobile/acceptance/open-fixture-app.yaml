@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # Keep Expo's debug-only floating touch target away from real app controls.
 # The offline restart supplies this URI again before interacting with app controls.

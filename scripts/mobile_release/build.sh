@@ -28,7 +28,7 @@ case "$action" in
     ;;
   prepare)
     test -n "$work" && test -n "${RELEASE_BUILD_NUMBER:-}"
-    python3 scripts/mobile_release/release.py context --work "$work" --build-number "$RELEASE_BUILD_NUMBER"
+    python3 scripts/mobile_release/release.py context --platform "$platform" --work "$work" --build-number "$RELEASE_BUILD_NUMBER"
     cd "$mobile"
     npm ci --no-audit --no-fund
     checkpoint
@@ -71,19 +71,26 @@ case "$action" in
     # Expo templates may contain a debug signing stanza. Disable it for the
     # generated release task and independently reject any signed input later.
     cat > "$work/unsigned.gradle" <<'GRADLE'
-gradle.projectsEvaluated {
-  // Init scripts also run inside the included React Native and Expo Gradle
-  // plugin builds, which carry no app project. Only the root build is checked.
-  if (gradle.parent != null) { return }
-  def app = rootProject.findProject(':app')
-  if (app == null || !app.plugins.hasPlugin('com.android.application')) {
-    throw new GradleException('Expected one Android app project')
+// Register before AGP locks the signing DSL. Skip included plugin builds.
+if (gradle.parent == null) {
+  gradle.beforeProject { project ->
+    if (project.path == ':app') {
+      project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+          dsl.buildTypes.getByName('release').signingConfig = null
+        }
+      }
+    }
   }
-  app.android.buildTypes.release.signingConfig = null
+  gradle.projectsEvaluated {
+    if (!gradle.rootProject.findProject(':app')?.plugins?.hasPlugin('com.android.application')) {
+      throw new GradleException('Expected one Android app project')
+    }
+  }
 }
 GRADLE
     cd "$mobile"
-    bash android/gradlew -p android --no-daemon --max-workers=2 --no-parallel \
+    bash "$root/scripts/mobile_release/android-gradle.sh" android/gradlew -p android --no-daemon --max-workers=2 --no-parallel \
       -Dorg.gradle.jvmargs=-Xmx4g --init-script "$work/unsigned.gradle" \
       -PreactNativeArchitectures=arm64-v8a,x86_64 :app:bundleRelease
     checkpoint

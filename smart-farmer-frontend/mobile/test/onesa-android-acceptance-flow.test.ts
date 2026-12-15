@@ -67,3 +67,19 @@ test('remembered sign-in verifies the exact seeded discussion without another ce
   assert.ok(active.indexOf('id: tab-forum, selected: true') < active.indexOf(item));
   assert.doesNotMatch(active, /tapOn|inputText/);
 });
+
+test('Chrome return and completion checks recognize only the configured Android activity', () => {
+  const app = JSON.parse(readFileSync(fileURLToPath(new URL('../app.json', import.meta.url).href), 'utf8'));
+  const pkg = app.expo.android.package;
+  assert.equal(pkg, 'onesa.farmer');
+  for (const file of ['chrome-browser.mjs', 'chrome-complete.mjs']) {
+    const source = readFileSync(fileURLToPath(new URL('../acceptance/onesa/' + file, import.meta.url).href), 'utf8');
+    const pattern = source.match(/\/(topResumedActivity=.*?)\/\.test\(/)?.[1];
+    assert.ok(pattern, file);
+    const activity = new RegExp(pattern);
+    assert.ok(activity.test('topResumedActivity=ActivityRecord{a u0 ' + pkg + '/.MainActivity t1}'));
+    for (const other of ['onesa.smartfarmer', 'eu.onesa.smartfarmer', 'onesaXfarmer']) {
+      assert.equal(activity.test('topResumedActivity=ActivityRecord{a u0 ' + other + '/.MainActivity t1}'), false);
+    }
+  }
+});

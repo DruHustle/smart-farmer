@@ -9,7 +9,7 @@ grant_android_debug_network() {
   # API 37 gates Expo's localhost bundle behind this runtime grant.
   # Clearing the disposable debug app removes it; older images lack the permission.
   if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 37 ]]; then
-    adb shell pm grant eu.onesa.smartfarmer android.permission.ACCESS_LOCAL_NETWORK
+    adb shell pm grant onesa.farmer android.permission.ACCESS_LOCAL_NETWORK
   fi
 }
 case "$platform" in
@@ -18,6 +18,8 @@ case "$platform" in
     bash "$dir/ios-xctest/browser.sh" prepare "$device" || exit 1
     ;;
   android)
+    flows=$(python3 "$dir/../android-flows.py")
+    trap 'rm -rf "$flows"' EXIT
     # Exercise the dedicated Portal run at a 360x640dp compact phone viewport.
     # Both commands operate on this fresh CI emulator. Record what it applied.
     adb shell wm size 720x1280
@@ -36,8 +38,8 @@ case "$platform" in
     # its signed-out screenshot can survive a separate OS trust failure.
     private="$RUNNER_TEMP/onesa-device/before-trust"
     mkdir -p "$private"
-    adb shell am start -n eu.onesa.smartfarmer/.MainActivity
-    if maestro --device "$device" test --test-output-dir "$private" --debug-output "$private" "$dir/entry.yaml" > "$private/run.log" 2>&1; then
+    adb shell am start -n onesa.farmer/.MainActivity
+    if maestro --device "$device" test --test-output-dir "$private" --debug-output "$private" "$flows/onesa/entry.yaml" > "$private/run.log" 2>&1; then
       screenshot=$(find "$private" -type f -iname '*signed-out-smart-farmer*.png' -print -quit)
       if [[ -n "$screenshot" ]]; then cp "$screenshot" "$evidence/android-signed-out.png"; fi
       echo 'Native sign-in entry shown before credential input' | tee "$evidence/android-entry.txt"
@@ -108,9 +110,9 @@ run_identity_flow() {
     # One UI driver at a time. Chrome DOM interaction uses the already-open OS
     # browser and its real cookies; it never extracts or injects a callback.
     mkdir -p "$phase_dir/entry" "$phase_dir/complete"
-    maestro --device "$device" test "$@" -e FLOW_STATE="$phase_state" --test-output-dir "$phase_dir/entry" --debug-output "$phase_dir/entry" "$dir/android-entry.yaml" > "$phase_dir/entry.log" 2>&1 &&
+    maestro --device "$device" test "$@" -e FLOW_STATE="$phase_state" --test-output-dir "$phase_dir/entry" --debug-output "$phase_dir/entry" "$flows/onesa/android-entry.yaml" > "$phase_dir/entry.log" 2>&1 &&
       node "$dir/chrome-browser.mjs" "$phase_role" "$phase_state" "$fixture" "$device" "$phase_dir/browser-target.json" > "$phase_dir/browser.log" 2>&1 &&
-      maestro --device "$device" test "$@" -e FLOW_STATE="$phase_state" --test-output-dir "$phase_dir/complete" --debug-output "$phase_dir/complete" "$dir/android-complete.yaml" > "$phase_dir/complete.log" 2>&1
+      maestro --device "$device" test "$@" -e FLOW_STATE="$phase_state" --test-output-dir "$phase_dir/complete" --debug-output "$phase_dir/complete" "$flows/onesa/android-complete.yaml" > "$phase_dir/complete.log" 2>&1
   else
     # Keep the installed app and its hosted Safari sheet under one UI driver
     # for cold, remembered-account and denial flows. Preserve the device and
@@ -152,9 +154,9 @@ for role in cancel member admin; do
     for reset_attempt in 1 2 3; do
       if adb get-state >/dev/null 2>&1 &&
          adb shell pm clear com.android.chrome &&
-         adb shell pm clear eu.onesa.smartfarmer &&
+         adb shell pm clear onesa.farmer &&
          grant_android_debug_network &&
-         adb shell am start -n eu.onesa.smartfarmer/.MainActivity; then
+         adb shell am start -n onesa.farmer/.MainActivity; then
         reset_ok=true
         break
       fi

@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/android-preview-apk.yml'
       - 'scripts/android-delivery.py'
+      - 'scripts/mobile_release/android-gradle.sh'
       - 'scripts/android-store-bundle.sh'
       - 'smart-farmer-frontend/mobile/App.tsx'
       - 'smart-farmer-frontend/mobile/index.js'
@@ -32,7 +33,7 @@ concurrency:
 env:
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
-  APP_ID: eu.onesa.smartfarmer
+  APP_ID: onesa.farmer
   APK_NAME: SmartFarmerPreview-64bit.apk
   MOBILE: smart-farmer-frontend/mobile
   EXPO_PUBLIC_PRIVACY_POLICY_URL: ${{ inputs.play_upload_input && 'https://farmer.onesa.eu/privacy' || '' }}
@@ -77,7 +78,7 @@ jobs:
           NODE_ENV: production
         run: |
           cd "$MOBILE"
-          ./android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --console=plain
+          bash ../../scripts/mobile_release/android-gradle.sh android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --console=plain
           test -s android/app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Exercise binary signing, package identity and signer rejection using a disposable certificate
         env:

@@ -33,7 +33,7 @@
         <key>CFBundleURLSchemes</key>
         <array>
           <string>smartfarmer</string>
-          <string>eu.onesa.smartfarmer</string>
+          <string>onesa.smartfarmer</string>
         </array>
       </dict>
       <dict>

@@ -4,6 +4,10 @@ NATIVE_DIR="$PWD/smart-farmer-frontend/mobile"
 EVIDENCE="$RUNNER_TEMP/native-evidence"
 NATIVE_PLATFORM="${1:?Pass android or ios}"
 case "$NATIVE_PLATFORM" in android|ios) ;; *) exit 2 ;; esac
+flows="$NATIVE_DIR/acceptance"
+if [[ "$NATIVE_PLATFORM" == android ]]; then
+  flows=$(python3 "$NATIVE_DIR/acceptance/android-flows.py")
+fi
 NATIVE_DEVICE_ARGS=()
 if [[ -n "${2:-}" ]]; then NATIVE_DEVICE_ARGS=(--device "$2"); fi
 export MEDIA_ROOT="$RUNNER_TEMP/native-private-media"
@@ -11,6 +15,7 @@ export NATIVE_INTAKE_STATE="$RUNNER_TEMP/native-intake-state.json"
 NATIVE_INTAKE_PRIVATE="$RUNNER_TEMP/native-intake-private"
 NATIVE_WORKER_PID=''
 cleanup_intake() {
+  if [[ "$NATIVE_PLATFORM" == android ]]; then rm -rf "$flows"; fi
   if [ -n "$NATIVE_WORKER_PID" ]; then
     kill "$NATIVE_WORKER_PID" 2>/dev/null || true
     wait "$NATIVE_WORKER_PID" 2>/dev/null || true
@@ -28,7 +33,7 @@ intake_flow() {
     --output "$EVIDENCE/$NATIVE_PLATFORM-intake-$phase.xml" \
     --debug-output "$EVIDENCE/$NATIVE_PLATFORM-intake-$phase" \
     --test-output-dir "$EVIDENCE/$NATIVE_PLATFORM-intake-$phase" \
-    "$NATIVE_DIR/acceptance/accounting-intake-$phase.yaml"
+    "$flows/accounting-intake-$phase.yaml"
 }
 
 # iOS Photos is seeded before sign-in so fixture setup cannot background and
@@ -38,7 +43,7 @@ if [[ "$NATIVE_PLATFORM" == android ]]; then
 fi
 node "$NATIVE_DIR/acceptance/accounting-intake-fixture.mjs" baseline > "$EVIDENCE/$NATIVE_PLATFORM-intake-checks.txt"
 if [[ "$NATIVE_PLATFORM" == ios ]]; then
-  NATIVE_CONTAINER=$(xcrun simctl get_app_container "${2:?Pass the iOS simulator}" eu.onesa.smartfarmer data)
+  NATIVE_CONTAINER=$(xcrun simctl get_app_container "${2:?Pass the iOS simulator}" onesa.smartfarmer data)
   NATIVE_PICK_SINCE=$(python3 -c 'import time; print(time.time_ns())')
   intake_flow pick --no-reinstall-driver
   # Read only a cache-directory timestamp while Photos and Farmer process the
@@ -70,7 +75,7 @@ node "$NATIVE_DIR/acceptance/accounting-intake-fixture.mjs" local >> "$EVIDENCE/
 # Verify the actual restarted app's encrypted store while the image is still local.
 if [ "$NATIVE_PLATFORM" = android ]; then
   mkdir -p "$NATIVE_INTAKE_PRIVATE"
-  adb exec-out run-as eu.onesa.smartfarmer tar -cf - files > "$NATIVE_INTAKE_PRIVATE/cache.tar"
+  adb exec-out run-as onesa.farmer tar -cf - files > "$NATIVE_INTAKE_PRIVATE/cache.tar"
   tar -xf "$NATIVE_INTAKE_PRIVATE/cache.tar" -C "$NATIVE_INTAKE_PRIVATE"
   python3 "$NATIVE_DIR/acceptance/assert-encrypted.py" "$NATIVE_INTAKE_PRIVATE" > "$EVIDENCE/$NATIVE_PLATFORM-intake-encryption.txt"
 else

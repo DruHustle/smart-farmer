@@ -76,9 +76,9 @@ jobs:
           xcodebuild -workspace ios/SmartFarmer.xcworkspace -scheme SmartFarmer -configuration Release -destination "id=$phone" -derivedDataPath "$RUNNER_TEMP/farmer-build" build
           app="$RUNNER_TEMP/farmer-build/Build/Products/Release-iphonesimulator/SmartFarmer.app"
           test -s "$app/main.jsbundle"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = eu.onesa.smartfarmer
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = onesa.smartfarmer
           xcrun simctl install "$phone" "$app"
-          xcrun simctl launch "$phone" eu.onesa.smartfarmer
+          xcrun simctl launch "$phone" onesa.smartfarmer
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/SmartFarmer-simulator.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

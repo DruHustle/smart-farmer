@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # The system picker has returned. A draft and explicit upload consent are
 # required in the installed app, both before and after the encrypted restart.
@@ -15,6 +15,9 @@ appId: eu.onesa.smartfarmer
     element:
       id: invoice-local-source-image
     direction: DOWN
+    # The persisted preview is larger than the remaining phone viewport.
+    # Require a visible preview, then keep the exact assertion below.
+    visibilityPercentage: 50
     timeout: 30000
 - assertVisible:
     id: invoice-local-source-image

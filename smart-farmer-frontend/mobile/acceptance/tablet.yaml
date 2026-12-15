@@ -1,4 +1,4 @@
-appId: eu.onesa.smartfarmer
+appId: onesa.smartfarmer
 ---
 # XCTest can report the Farm tab selected while Maestro's selected-state
 # matcher returns false. Require the actual farm-specific project entry instead
