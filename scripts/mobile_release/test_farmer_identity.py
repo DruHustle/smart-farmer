@@ -103,6 +103,43 @@ class FarmerIdentity(unittest.TestCase):
         self.assertIn("    optional: true", flow[optional_destination:retry])
         self.assertIn("        id: project-open-${PROJECT_ID}", flow[retry:mandatory_destination])
 
+    def test_ios_secure_password_is_read_back_before_any_submit(self):
+        flow = (self.mobile / "acceptance/credentials.yaml").read_text()
+        password = "- inputText: NativeAcceptanceOnly!2026"
+        first_input = flow.index(password)
+        optional_readback = flow.index(
+            "- extendedWaitUntil:\n          visible:\n            id: auth-password",
+            first_input,
+        )
+        retry = flow.index(
+            "- runFlow:\n          label: Retype the synthetic password once",
+            optional_readback,
+        )
+        final_readback = flow.index(
+            "- assertVisible:\n          id: auth-password",
+            retry,
+        )
+        submit = flow.index("- tapOn:\n    id: auth-submit", final_readback)
+        self.assertLess(first_input, optional_readback)
+        self.assertLess(optional_readback, retry)
+        self.assertLess(retry, final_readback)
+        self.assertLess(final_readback, submit)
+        section = flow[optional_readback:submit]
+        self.assertEqual(section.count("text: '^[•●]{25}        script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        mirror = script.split("name = 'FarmerCentralMirror'", 1)[1]
+        self.assertEqual(mirror.count("includeGroup('org.jetbrains.kotlin')"), 1)
+        self.assertEqual(mirror.count("includeGroup('io.github.java-diff-utils')"), 1)
+        self.assertIn(
+            "includeVersion('org.jetbrains.kotlin.jvm', "
+            "'org.jetbrains.kotlin.jvm.gradle.plugin', '2.2.0')",
+            mirror,
+        )
+        self.assertNotIn("includeGroup('org.gradle.toolchains')", mirror)
+"), 3)
+        self.assertEqual(section.count(password), 1)
+        self.assertIn("          optional: true", section)
+        self.assertNotIn("id: auth-submit", section)
+
     def test_android_gradle_mirror_covers_locked_transitives(self):
         script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
         mirror = script.split("name = 'FarmerCentralMirror'", 1)[1]
