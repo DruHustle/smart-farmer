@@ -174,6 +174,24 @@ def apple_token(private):
     return token, key
 
 
+def fetch_farmer_profile(work, *, call=request):
+    profile_id = "MVS9788835"
+    with tempfile.TemporaryDirectory(prefix="profile-key-", dir=work) as directory:
+        token, _ = apple_token(Path(directory))
+        data = call("GET", APPLE + "/v1/profiles/" + profile_id, token).get("data", {})
+    attrs = data.get("attributes", {})
+    require(data.get("id") == profile_id and data.get("type") == "profiles"
+            and attrs.get("profileState") == "ACTIVE" and attrs.get("profileType") == "IOS_APP_STORE",
+            "Expected the active Farmer App Store distribution profile")
+    try:
+        content = base64.b64decode(attrs["profileContent"], validate=True)
+    except (ValueError, TypeError, KeyError):
+        raise ValueError("Invalid Apple profile content") from None
+    require(content, "Empty Apple profile")
+    with open(work / "farmer.mobileprovision", "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
+        out.write(content)
+
+
 def verify_apple_destination(record, token, *, call=request):
     app_id, group_id = os.environ["APP_STORE_CONNECT_APP_ID"], os.environ["APP_STORE_CONNECT_INTERNAL_GROUP_ID"]
     app = call("GET", APPLE + "/v1/apps/" + app_id, token).get("data", {})

@@ -36,7 +36,7 @@ SECRET_NAMES = {
     "android": ("ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64", "ANDROID_PLAY_UPLOAD_STORE_PASSWORD",
                 "ANDROID_PLAY_UPLOAD_KEY_PASSWORD", "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "GOOGLE_PLAY_ACCESS_TOKEN"),
     "ios": ("APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD",
-            "APPLE_PROVISIONING_PROFILE_BASE64", "APP_STORE_CONNECT_PRIVATE_KEY"),
+            "APP_STORE_CONNECT_PRIVATE_KEY"),
 }
 GOOGLE_PLAY_JSON = "service_account_json"
 GOOGLE_PLAY_WIF = "workload_identity_federation"
@@ -391,6 +391,7 @@ def validate_profile(profile, config, team, expected_cert, now=None):
             "Provisioning profile must name the exact existing app")
     require(not profile.get("ProvisionedDevices") and not profile.get("ProvisionsAllDevices")
             and entitlements.get("get-task-allow") is False, "App Store distribution profile required")
+    require(entitlements.get("aps-environment") == "production", "Production Push Notifications required")
     require(expected_cert in {hashlib.sha256(cert).hexdigest() for cert in profile.get("DeveloperCertificates", [])},
             "Profile does not contain the pinned distribution certificate")
     require(re.fullmatch(r"[0-9a-fA-F-]{36}", profile.get("UUID", "")), "Invalid profile UUID")
@@ -426,7 +427,7 @@ def sign_ios(config, record, work):
         try:
             p12, profile_file = private / "identity.p12", private / "profile.mobileprovision"
             decode_secret("APPLE_DISTRIBUTION_P12_BASE64", p12)
-            decode_secret("APPLE_PROVISIONING_PROFILE_BASE64", profile_file)
+            (work / "farmer.mobileprovision").rename(profile_file)
             profile = plistlib.loads(command("security", "cms", "-D", "-i", profile_file))
             application_id = validate_profile(profile, config, team, expected)
             password = secrets.token_urlsafe(32)
@@ -525,7 +526,7 @@ p.save
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("contract", "source", "preflight", "context", "checkpoint", "stamp", "sign", "upload"))
+    parser.add_argument("command", choices=("contract", "source", "preflight", "context", "checkpoint", "stamp", "profile", "sign", "upload"))
     parser.add_argument("--platform", choices=("android", "ios"))
     parser.add_argument("--work", type=Path)
     parser.add_argument("--build-number")
@@ -554,6 +555,11 @@ def main():
                                 allowed=source_guard.preparation_paths(config, args.platform, args.stage))
         elif args.command == "stamp":
             stamp_native(config, record, args.platform, work=args.work)
+        elif args.command == "profile":
+            from upload import fetch_farmer_profile
+            require(args.platform == "ios" and record["appId"] == "onesa.smartfarmer", "Expected Farmer iOS")
+            source_guard.verify(config, args.work, ROOT)
+            fetch_farmer_profile(args.work)
         elif args.command == "sign":
             (sign_android if args.platform == "android" else sign_ios)(config, record, args.work)
         else:
