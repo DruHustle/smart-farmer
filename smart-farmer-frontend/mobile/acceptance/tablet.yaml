@@ -45,15 +45,22 @@ appId: onesa.smartfarmer
     id: project-open-${PROJECT_ID}
     enabled: true
     waitToSettleTimeoutMs: 1500
-# The large-font iPad driver acknowledged the tap but left the same project
-# button active. Only retry this read-only action from that original screen.
+# Run 49357526298: the first tap removed the project row while the destination
+# sheet was still animating. Wait for the real destination before deciding that
+# the original enabled row still needs one read-only retry.
+- extendedWaitUntil:
+    visible:
+      id: project-workspace
+      enabled: true
+    timeout: 15000
+    optional: true
 - runFlow:
     when:
+      notVisible:
+        id: project-workspace
       visible:
         id: project-open-${PROJECT_ID}
         enabled: true
-      notVisible:
-        id: sheet-close
     commands:
       - tapOn:
           id: project-open-${PROJECT_ID}
