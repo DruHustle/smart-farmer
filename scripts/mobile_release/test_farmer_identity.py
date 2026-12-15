@@ -125,17 +125,7 @@ class FarmerIdentity(unittest.TestCase):
         self.assertLess(retry, final_readback)
         self.assertLess(final_readback, submit)
         section = flow[optional_readback:submit]
-        self.assertEqual(section.count("text: '^[•●]{25}        script = (release.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
-        mirror = script.split("name = 'FarmerCentralMirror'", 1)[1]
-        self.assertEqual(mirror.count("includeGroup('org.jetbrains.kotlin')"), 1)
-        self.assertEqual(mirror.count("includeGroup('io.github.java-diff-utils')"), 1)
-        self.assertIn(
-            "includeVersion('org.jetbrains.kotlin.jvm', "
-            "'org.jetbrains.kotlin.jvm.gradle.plugin', '2.2.0')",
-            mirror,
-        )
-        self.assertNotIn("includeGroup('org.gradle.toolchains')", mirror)
-"), 3)
+        self.assertEqual(section.count("text: '^[•●]{25}$'"), 3)
         self.assertEqual(section.count(password), 1)
         self.assertIn("          optional: true", section)
         self.assertNotIn("id: auth-submit", section)
