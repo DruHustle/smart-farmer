@@ -425,7 +425,7 @@ class SimulatorControls(unittest.TestCase):
             (folder / "request").write_text("cold-form " + request)
             def after_response(_seconds):
                 (folder / "request").write_text(request)
-            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 2, 601]), \
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 2, 841]), \
                     patch.object(controls.time, "sleep", side_effect=after_response), \
                     patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
                     redirect_stdout(io.StringIO()):
@@ -442,7 +442,7 @@ class SimulatorControls(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "request").write_text("unknown 11111111-2222-3333-4444-555555555555")
             # Without a valid request no window opens; the observer ends with its owner.
-            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 601]), \
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 841]), \
                     patch.object(controls.os, "getppid", side_effect=[100, 100, 100, 1]), \
                     patch.object(controls.time, "sleep"), patch.object(controls, "recognize_frame") as recognize, \
                     redirect_stdout(io.StringIO()):
@@ -464,8 +464,8 @@ class SimulatorControls(unittest.TestCase):
             # Run 48810091208 launched its runner 11 minutes after the observer
             # started. The first real frame request here arrives at host time
             # 700s; its next frame must still work, while a third request
-            # cannot renew the single 600s window that the first one opened.
-            with patch.object(controls.time, "monotonic", side_effect=[0, 700, 1299, 1300]), \
+            # cannot renew the single 840s window that the first one opened.
+            with patch.object(controls.time, "monotonic", side_effect=[0, 700, 1539, 1540]), \
                     patch.object(controls.time, "sleep", side_effect=after_response), \
                     patch.object(controls, "recognize_frame", return_value=safe_cold_form()) as recognize, \
                     redirect_stdout(io.StringIO()):
@@ -491,7 +491,7 @@ class SimulatorControls(unittest.TestCase):
                     raise outcome
                 return outcome
             output = io.StringIO()
-            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 2, 601]), \
+            with patch.object(controls.time, "monotonic", side_effect=[0, 1, 2, 841]), \
                     patch.object(controls.time, "perf_counter", side_effect=[10.0, 10.25, 20.0, 51.5]), \
                     patch.object(controls.time, "sleep", side_effect=after_response), \
                     patch.object(controls, "recognize_frame", side_effect=recognize), \
