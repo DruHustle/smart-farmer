@@ -84,7 +84,10 @@ print(root)' "$device") || report_failure simulator-data
     # Cold sign-in includes the browser handoff and native farm join.
     # Run 49305368107 reached the member's final checkpoint after 402 s.
     # Require a passing XCTest result and all issuer receipts for both roles.
-    if [[ "$phase" == cold ]]; then allowance=540; fi
+    # Bound the full test separately from the app's own network deadlines.
+    # A slow OCR frame can exhaust the cancellation or admin handoff budget.
+    if [[ "$phase" == cancel ]]; then allowance=540; fi
+    if [[ "$phase" == cold ]]; then allowance=780; fi
     # Publish only fixed recovery names and OCR timing counts, never frames,
     # labels, inputs or XCTest messages, for passing and failing attempts.
     publish_recovery() {

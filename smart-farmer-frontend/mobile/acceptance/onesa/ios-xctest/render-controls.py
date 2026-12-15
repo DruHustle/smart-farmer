@@ -307,10 +307,10 @@ def _observe(data_path, session, log_name, timing):
         parsed = parse_request(request)
         if parsed is not None and parsed[0] != last:
             if deadline is None:
-                # Give the actual test its 600s observation window from its
+                # Give the actual test its 840s observation window from its
                 # first valid frame request. Only this first request sets the
                 # deadline; later/duplicate requests cannot extend it.
-                deadline = now + 600
+                deadline = now + 840
             request_id, purpose = parsed
             last = request_id
             stage("received-request")

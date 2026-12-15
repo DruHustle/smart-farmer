@@ -908,17 +908,15 @@ final class PortalColdTests: XCTestCase {
         checkpoint(.returnLink)
         var action: BrowserAction?
         var declinedPasswordSheet = false
-        // The OCR observer permits two 20-second segmentation passes per
-        // compositor frame. A 40-second return-link deadline therefore allows
-        // only one worst-case frame and can fail although the real callback
-        // page has already loaded. Permit a second observation, without
-        // resubmitting credentials or fabricating the browser return link.
+        // Each frame can require two 30s OCR passes plus capture and host
+        // scheduling. One frame took 102s in job 152511318942. Allow another
+        // observation of the browser without repeating a submission or tap.
         let found = waitFor({
             action = self.callbackAction(issuerOwner: issuerOwner, checkPasswordSheet: !afterCancellation) { point in
                 if !declinedPasswordSheet { declinedPasswordSheet = true; point.tap() }
             }
             return action != nil
-        }, seconds: afterCancellation ? 100 : 85)
+        }, seconds: 210)
         try XCTUnwrap(found ? action : nil, "Real browser return link").tap()
     }
 
