@@ -141,7 +141,35 @@ class ReleaseContractTests(unittest.TestCase):
         return {"UUID": "00000000-0000-4000-8000-000000000000", "TeamIdentifier": ["ABCDEFGHIJ"],
                 "ExpirationDate": dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1),
                 "DeveloperCertificates": [cert], "Entitlements": {"application-identifier": "OLDPREFIX.eu.onesa.fixture",
-                "com.apple.developer.team-identifier": "ABCDEFGHIJ", "get-task-allow": False}}, hashlib.sha256(cert).hexdigest()
+                "com.apple.developer.team-identifier": "ABCDEFGHIJ", "get-task-allow": False, "aps-environment": "production"}}, hashlib.sha256(cert).hexdigest()
+
+    def test_production_push_required(self):
+        for value in (None, "development"):
+            profile, pin = self.profile()
+            profile["Entitlements"]["aps-environment"] = value
+            with self.assertRaisesRegex(ValueError, "Push Notifications"):
+                release.validate_profile(profile, self.config, "ABCDEFGHIJ", pin)
+
+    def test_profile_download_is_pinned_private_and_fails_closed(self):
+        attrs = dict(profileContent="YWJj", profileType="IOS_APP_STORE", profileState="ACTIVE")
+        data = dict(type="profiles", id="MVS9788835", attributes=attrs)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(upload, "apple_token", return_value=("test", None)):
+            work = Path(tmp)
+            for invalid in (dict(data, id="another"), *(dict(data, attributes=dict(attrs, **v)) for v in
+                            (dict(profileState="INVALID"), dict(profileType="IOS_APP_ADHOC"), dict(profileContent="!")))):
+                with self.assertRaises(ValueError):
+                    upload.fetch_farmer_profile(work, call=lambda *args: {"data": invalid})
+                self.assertEqual(list(work.iterdir()), [])
+
+            def read(method, url, token):
+                self.assertEqual((method, url, token), ("GET", upload.APPLE + "/v1/profiles/MVS9788835", "test"))
+                return {"data": data}
+
+            upload.fetch_farmer_profile(work, call=read)
+            path = work / "farmer.mobileprovision"
+            self.assertEqual(path.read_bytes(), b"abc")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(list(work.iterdir()), [path])
 
     def test_profile_preserves_legacy_prefix_separate_from_team(self):
         profile, pin = self.profile()

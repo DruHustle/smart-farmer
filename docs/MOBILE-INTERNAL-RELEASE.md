@@ -272,7 +272,6 @@ nonempty standalone JavaScript bundle.
 | --- | --- |
 | `APPLE_DISTRIBUTION_P12_BASE64` | Existing Apple Distribution certificate with its private key |
 | `APPLE_DISTRIBUTION_P12_PASSWORD` | Password protecting that P12 |
-| `APPLE_PROVISIONING_PROFILE_BASE64` | Existing exact-app App Store distribution profile |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | Existing App Store Connect API private key in PEM/P8 form |
 
 | Apple variable | Purpose |
@@ -284,7 +283,7 @@ nonempty standalone JavaScript bundle.
 | `APP_STORE_CONNECT_APP_ID` | Existing numeric app record ID |
 | `APP_STORE_CONNECT_INTERNAL_GROUP_ID` | Existing internal TestFlight group for that app |
 
-The Apple profile must be unexpired, name the exact bundle ID, contain the pinned
+The protected iOS job reads profile `MVS9788835` through the existing App Store Connect key after preparation. It requires active App Store distribution and production Push Notifications. An unavailable profile blocks signing. The Apple profile must be unexpired, name the exact bundle ID, contain the pinned
 certificate, forbid development debugging and have no device/ad-hoc or enterprise
 scope. App ID prefixes can differ from team IDs. Manual signing applies only to the
 app target; Pods retain their own build configuration. No automatic provisioning,
