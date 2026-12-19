@@ -90,7 +90,10 @@ print(root)' "$device") || report_failure simulator-data
     publish_recovery() {
       awk '/^FARMER_OCR_TIMING frames [0-9]+ max-ms [0-9]+ timeouts [0-9]+$/ {line=$0} END {if (line) print line}' \
         "$run/observer-$1.log" | tee -a "$evidence/ios-results.txt"
-      awk '/^FARMER_RENDER (frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|browserLoadFailed|cancelRevealed|cancelRevealRetried|keyboardDismissRetried|joinTapRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$/ && !seen[$2]++ {print "FARMER_XCUI_RECOVERY " $2}' \
+      awk '/^FARMER_RENDER (frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|browserLoadFailed|cancelRevealed|cancelRevealRetried|keyboardDismissRetried|joinTapRetried|issuerSubmitRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$/ && !seen[$2]++ {print "FARMER_XCUI_RECOVERY " $2}' \
+        "$run/xcode-$1.log" | tee -a "$evidence/ios-results.txt"
+      # Fixed screen facts recorded when no signed-in Farmer screen appeared.
+      awk '/^FARMER_XCUI_CALLBACK (farmer-(foreground|background)|browser-(foreground|background)|return-link-(visible|absent)|sign-in-(enabled|disabled|absent)|workspace-(present|absent)|auth-error-(absent|cancelled|unavailable|denied|unauthorized|network|request|other))$/ && !seen[$2]++ {print}' \
         "$run/xcode-$1.log" | tee -a "$evidence/ios-results.txt"
     }
     for attempt in 1 2; do

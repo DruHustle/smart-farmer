@@ -2,7 +2,8 @@ import * as Crypto from 'expo-crypto';
 import { Linking, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import {openAuthSessionAsync} from 'expo-web-browser';
-import {createApi} from './api';
+import {ApiError, createApi} from './api';
+import {traceSession} from './session-transition';
 import {
   awaitNativeCallbackAfterDismissal, PendingOnesaTransactions, SingleNativeRedemption,
   isOwnedNativeCallback, ownsRegistration, requireOwnedOnesaSession, type PendingOnesa,
@@ -41,11 +42,15 @@ export async function openOnesa(origin:string, config:OnesaConfig, language:Lang
   });
   const callbackSubscription = Linking.addEventListener('url', ({url}) => {
     if (!isOwnedNativeCallback(url,state)) return;
+    traceSession('onesa_callback','received');
     void redemption.once(() => redeemOnesa(url,origin,reauthentication)).then(resolveOS,rejectOS);
   });
   try {
+    traceSession('onesa_browser','start');
     const browser = openAuthSessionAsync(target, 'smartfarmer://onesa/callback')
       .then(response => {
+        traceSession('onesa_browser', response.type === 'success' ? 'complete'
+          : response.type === 'cancel' || response.type === 'dismiss' ? 'cancelled' : 'failed');
         if (response.type === 'cancel' || response.type === 'dismiss') {
           const accepted = redemption.current();
           if (accepted) return accepted;
@@ -69,10 +74,22 @@ export async function openOnesa(origin:string, config:OnesaConfig, language:Lang
 
 export async function redeemOnesa(incoming:string,origin:string,reauthentication?:AccountBinding):Promise<Session | null> {
   const claim = await transactions.claim(incoming, origin, reauthentication);
+  // Fixed acceptance categories only: never the callback, code, state or error.
+  traceSession('onesa_claim', claim ? 'complete' : 'blocked');
   if (!claim) return null;
   const {pending, code} = claim;
-  const reply=await createApi(origin).request<Omit<Session,'origin'>>('/v1/onesa/sessions','POST',
-    {code,verifier:pending.verifier,nonce:pending.nonce,native:pending.nonce ? true : undefined,language:pending.language});
+  traceSession('onesa_exchange','start');
+  let reply:Omit<Session,'origin'>;
+  try {
+    reply=await createApi(origin).request<Omit<Session,'origin'>>('/v1/onesa/sessions','POST',
+      {code,verifier:pending.verifier,nonce:pending.nonce,native:pending.nonce ? true : undefined,language:pending.language});
+    traceSession('onesa_exchange','complete');
+  } catch (error) {
+    traceSession('onesa_exchange','failed');
+    // Provider unavailability stays retryable by a new sign-in; record only that class.
+    if (!(error instanceof ApiError) || [0, 502, 503, 504].includes(error.status)) traceSession('onesa_exchange_retryable','failed');
+    throw error;
+  }
   // Native storage supplies its own account-bound database key.
   const session = {origin,portalAccountUrl:accountManagementUrl(pending.issuer, Boolean(pending.nonce)),token:reply.token,userId:reply.userId,username:reply.username,language:reply.language,expiresAt:reply.expiresAt};
   if (reauthentication) {

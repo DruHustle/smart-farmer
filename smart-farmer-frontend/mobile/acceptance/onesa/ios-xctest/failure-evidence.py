@@ -27,6 +27,12 @@ INPUT_MISMATCH = re.compile(
     r"^FARMER_XCUI_INPUT mfa (missing-or-empty|masked|length-mismatch|case-only|other)$",
     re.MULTILINE,
 )
+CALLBACK_FACT = re.compile(
+    r"^FARMER_XCUI_CALLBACK (farmer-(?:foreground|background)|browser-(?:foreground|background)|"
+    r"return-link-(?:visible|absent)|sign-in-(?:enabled|disabled|absent)|workspace-(?:present|absent)|"
+    r"auth-error-(?:absent|cancelled|unavailable|denied|unauthorized|network|request|other))$",
+    re.MULTILINE,
+)
 INVITATION_READBACK = re.compile(
     r"^FARMER_XCUI_INPUT invitation (exact|masked-length|mismatch|unavailable)$",
     re.MULTILINE,
@@ -101,13 +107,16 @@ def classify(log, role, checkpoint):
         "checkpoint": checkpoint,
         "signals": [name for name, pattern in PATTERNS.items() if re.search(pattern, log, re.IGNORECASE)],
         "renderObservations": sorted(set(re.findall(
-            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady|frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|browserLoadFailed|cancelRevealed|cancelRevealRetried|keyboardDismissRetried|joinTapRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$",
+            r"^FARMER_RENDER (systemConsent|consentTapped|browserVisible|frameRequested|frameWritten|requestWriteFailed|responseTimedOut|screenshotUnavailable|displayMismatch|noForegroundOwner|recognitionUnavailable|chromeMissing|landmarksMissing|callbackPage|rememberedAccountPage|ambiguousAction|outsideOwner|actionReady|frameCaptureFailed|consentLookupFailed|consentTapFailed|ownerSnapshotFailed|issuerUnavailable|issuerReloaded|issuerReloadFailed|browserLoadFailed|cancelRevealed|cancelRevealRetried|keyboardDismissRetried|joinTapRetried|issuerSubmitRetried|configRetried|keyTypingFailed|fieldReadbackFailed)$",
             log, re.MULTILINE))),
         "sourceLines": sorted({int(line) for line in re.findall(r"PortalColdTests\.swift:(\d{1,5})(?::\d+)?:", log) if 0 < int(line) < 10000})[:20],
         "controls": [dict(zip(("phase", "owner", "control", "fact"), fact))
                      for fact in list(dict.fromkeys(CONTROL_FACT.findall(log)))[:64]],
         "boundaries": boundary_facts(log),
     }
+    callback = list(dict.fromkeys(CALLBACK_FACT.findall(log)))[:6]
+    if callback:
+        receipt["callbackOutcome"] = callback
     if role == "admin" and checkpoint == "mfa":
         categories = set(INPUT_MISMATCH.findall(log))
         # Only an unambiguous, fixed category belongs to this failed field.

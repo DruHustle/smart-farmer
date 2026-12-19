@@ -81,6 +81,54 @@ class TransientAutomationGuard(unittest.TestCase):
         # The Retry control only bumps the public discovery attempt.
         self.assertIn('testID="auth-onesa-retry" secondary title={t.retry} onPress={() => setConfigAttempt(value => value + 1)}', app)
 
+    def test_first_issuer_submit_is_pressed_again_only_on_an_unchanged_idle_form(self):
+        # Run 49537695329 attempt 2: the first issuer submit reached no Portal
+        # login response and the factor field never appeared. Portal disables
+        # the form and relabels Continue "Please wait…" while a login runs, and
+        # any answer shows the factor field, a notice or leaves the page.
+        submit = body("@MainActor private func submit(_ web: XCUIElement", "private enum BrowserAction")
+        self.assertEqual(submit.count("control.tap()"), 1)
+        self.assertEqual(submit.count("button.tap()"), 1)
+        self.assertIn("guard firstSubmit else { return }", submit)
+        self.assertLess(submit.index("control.tap()"), submit.index("guard firstSubmit else { return }"))
+        self.assertIn("let texts = web.staticTexts.allElementsBoundByIndex.map { $0.label }", submit)
+        self.assertIn("button.exists && button.isEnabled && button.isHittable && !advanced() &&\n"
+                      "                web.staticTexts.allElementsBoundByIndex.map { $0.label } == texts", submit)
+        self.assertIn("if !waitFor({ !unstarted() }, seconds: 20), unstarted() {\n"
+                      "            renderObserved(.issuerSubmitRetried)\n            button.tap()\n        }", submit)
+        self.assertNotIn("print(", submit)
+        self.assertEqual(SOURCE.count("renderObserved(.issuerSubmitRetried)"), 1)
+        # Only the first submit of the cold form may be pressed again; the
+        # factor submit, which follows a shown notice, never is.
+        self.assertEqual(SOURCE.count("firstSubmit: true"), 1)
+        self.assertIn('try submit(web, firstSubmit: true) { self.field("Authenticator or recovery code", in: web).exists }', SOURCE)
+        self.assertIn("checkpoint(.secondSubmit)\n                try submit(web)\n", SOURCE)
+
+    def test_callback_outcome_is_read_only_and_records_fixed_categories(self):
+        outcome = body("@MainActor private func recordCallbackOutcome() {", "@MainActor private func returnToFarmer(")
+        self.assertNotIn(".tap()", outcome)
+        self.assertNotIn("typeText", outcome)
+        self.assertEqual(outcome.count("print("), 1)
+        self.assertIn('for fact in facts { print("FARMER_XCUI_CALLBACK " + fact) }', outcome)
+        self.assertIn('error = "auth-error-" + (known[text] ?? "other")', outcome)
+        self.assertIn("returnLink(checkPasswordSheet: false)", outcome)
+        cold = body("checkpoint(.nativeInvitation)", "checkpoint(.joinFarm)")
+        self.assertIn("if !waitFor(invitationVisible, seconds: 25) {\n            recordCallbackOutcome()", cold)
+        active = body("@MainActor func testActivePortal()", "@MainActor private func submitPreparedForumModeration")
+        self.assertIn("if !restored { recordCallbackOutcome() }", active)
+        self.assertEqual(SOURCE.count("recordCallbackOutcome()"), 3)
+        auth = (ROOT.parent / "src" / "screens" / "AuthScreen.tsx").read_text()
+        self.assertIn('{error ? <Notice testID="auth-error" text={errorText(language, error)} error /> : null}', auth)
+        english = (ROOT.parent / "src" / "english.ts").read_text()
+        for key, text in [("onesa_cancelled", "Onesa sign-in was cancelled. You can try again."),
+                          ("onesa_unavailable", "Sign-in is temporarily unavailable."),
+                          ("onesa_denied", "Onesa did not grant access to Onesa Farmer."),
+                          ("unauthorized", "Sign in again to continue."),
+                          ("network_error", "Could not connect to the server. Your saved records are still on this device."),
+                          ("request_failed", "The action could not be completed. Check your entries and connection.")]:
+            self.assertIn(f'"{key}": "{text}"', english)
+            self.assertIn(f'"{text}":', outcome)
+
     def test_joined_farm_wait_is_read_only_and_never_replays_the_join(self):
         workspace = body("checkpoint(.farmWorkspace)", "boundary(.englishWorkspace, .begin")
         self.assertIn("seconds: 180)", workspace)

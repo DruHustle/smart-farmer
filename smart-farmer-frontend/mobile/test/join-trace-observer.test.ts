@@ -136,3 +136,18 @@ test('actual shell handoff preserves native success/failure after its observer e
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('Onesa callback handoff stages pass the observer with fixed phases only', () => {
+  const accepted: [string, string][] = [
+    ['onesa_browser', 'start'], ['onesa_browser', 'complete'], ['onesa_browser', 'cancelled'], ['onesa_browser', 'failed'],
+    ['onesa_callback', 'received'], ['onesa_callback', 'fallback'], ['onesa_claim', 'complete'], ['onesa_claim', 'blocked'],
+    ['onesa_exchange', 'start'], ['onesa_exchange', 'complete'], ['onesa_exchange', 'failed'], ['onesa_exchange_retryable', 'failed'],
+  ];
+  const lines: string[] = [];
+  const trace = createSessionTrace({ enabled: true, now: () => Date.parse(record.at), sink: line => lines.push(line) });
+  for (const [stage, phase] of accepted) trace(stage as SessionStage, phase as never);
+  assert.equal(lines.length, accepted.length);
+  assert.deepEqual(lines.map(value => { const parsed = parseTrace(value); return [parsed?.stage, parsed?.phase]; }), accepted);
+  for (const [stage, phase] of <[string, string][]>[['onesa_claim', 'received'], ['onesa_exchange_retryable', 'complete'], ['onesa_callback', 'start'], ['onesa_code', 'received']])
+    assert.equal(parseTrace(line({ ...record, stage, phase })), undefined);
+});
