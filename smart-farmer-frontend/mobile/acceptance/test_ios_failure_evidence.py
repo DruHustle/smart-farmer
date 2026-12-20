@@ -267,7 +267,7 @@ class FailureEvidence(unittest.TestCase):
         secret = "synthetic-private-element-description"
         names = ["frameCaptureFailed", "consentLookupFailed", "consentTapFailed", "ownerSnapshotFailed",
                  "issuerUnavailable", "issuerReloaded", "issuerReloadFailed", "browserLoadFailed", "cancelRevealed", "cancelRevealRetried",
-                 "keyboardDismissRetried", "joinTapRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
+                 "keyboardDismissRetried", "joinTapRetried", "issuerSubmitRetried", "configRetried", "keyTypingFailed", "fieldReadbackFailed"]
         log = "\n".join([f"FARMER_RENDER {name}" for name in names] +
                         [f"FARMER_RENDER consentTapFailed {secret}", f"FARMER_RENDER {secret}",
                          f"Failed to take screenshot of {secret}"])
@@ -275,6 +275,22 @@ class FailureEvidence(unittest.TestCase):
         self.assertEqual(receipt["renderObservations"], sorted(names))
         self.assertEqual(receipt["signals"], ["snapshot-failure"])
         self.assertNotIn(secret, json.dumps(receipt))
+
+    def test_callback_outcome_keeps_only_fixed_screen_facts_in_order(self):
+        secret = "synthetic-private-callback-code-and-label"
+        facts = ["farmer-foreground", "browser-background", "return-link-absent", "sign-in-enabled",
+                 "workspace-absent", "auth-error-unauthorized"]
+        log = "\n".join([f"FARMER_XCUI_CALLBACK {fact}" for fact in facts] + [
+            f"FARMER_XCUI_CALLBACK {secret}", f"FARMER_XCUI_CALLBACK auth-error-{secret}",
+            f"FARMER_XCUI_CALLBACK farmer-foreground {secret}", f"prefix FARMER_XCUI_CALLBACK sign-in-absent",
+            "FARMER_XCUI_CALLBACK farmer-foreground", "FARMER_XCUI_CALLBACK auth-error-network"])
+        receipt = evidence.classify(log, "admin", "nativeInvitation")
+        self.assertEqual(receipt["callbackOutcome"], facts)
+        self.assertNotIn(secret, json.dumps(receipt))
+        self.assertNotIn("callbackOutcome", evidence.classify("FARMER_XCUI_CALLBACK " + secret, "admin", "nativeInvitation"))
+        browser = (Path(__file__).parent / "onesa/ios-xctest/browser.sh").read_text()
+        self.assertIn("awk '/^FARMER_XCUI_CALLBACK (farmer-(foreground|background)|", browser)
+        self.assertIn("&& !seen[$2]++ {print}' \\\n        \"$run/xcode-$1.log\"", browser)
 
     def test_a_pending_join_after_the_farm_wait_is_a_fixed_boundary_fact(self):
         secret = "synthetic-private-farm-name"

@@ -15,6 +15,12 @@ const allowed = {
   join_request: ['start', 'complete', 'failed'],
   // Existing workspace effect proves console delivery before a missing Join.
   tab_today: ['committed'],
+  // Onesa callback handoff: which step stopped before a signed-in screen.
+  onesa_browser: ['start', 'complete', 'cancelled', 'failed'],
+  onesa_callback: ['received', 'fallback'],
+  onesa_claim: ['complete', 'blocked'],
+  onesa_exchange: ['start', 'complete', 'failed'],
+  onesa_exchange_retryable: ['failed'],
   trace: ['limit'],
 };
 

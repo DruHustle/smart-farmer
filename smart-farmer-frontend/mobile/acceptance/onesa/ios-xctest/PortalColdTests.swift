@@ -576,10 +576,30 @@ final class PortalColdTests: XCTestCase {
         try XCTUnwrap(control.value as? String == "1" ? true : nil, "Remember control is checked")
     }
 
-    @MainActor private func submit(_ web: XCUIElement) throws {
+    @MainActor private func submit(_ web: XCUIElement, firstSubmit: Bool = false,
+                                   advanced: @escaping () -> Bool = { false }) throws {
         let button = web.buttons["Continue"].firstMatch
         let ready = waitFor({ button.exists && button.isEnabled && button.isHittable }, seconds: 15)
-        try XCTUnwrap(ready ? button : nil, "Portal Continue is enabled").tap()
+        let control = try XCTUnwrap(ready ? button : nil, "Portal Continue is enabled")
+        // Compared in memory only; issuer texts never leave the runner.
+        let texts = web.staticTexts.allElementsBoundByIndex.map { $0.label }
+        control.tap()
+        guard firstSubmit else { return }
+        // Run 49537695329 attempt 2: the first issuer submit reached no Portal
+        // login response, and the factor field never appeared. While a login
+        // runs, Portal disables the form and relabels Continue "Please wait…";
+        // any answer shows the factor field, a notice, or leaves the page. So
+        // an enabled Continue on the same unchanged form 20 s later means the
+        // touch started no request. Press the same control once more, never a
+        // second time, and never after a request could have started.
+        let unstarted = {
+            button.exists && button.isEnabled && button.isHittable && !advanced() &&
+                web.staticTexts.allElementsBoundByIndex.map { $0.label } == texts
+        }
+        if !waitFor({ !unstarted() }, seconds: 20), unstarted() {
+            renderObserved(.issuerSubmitRetried)
+            button.tap()
+        }
     }
 
     private enum BrowserAction {
@@ -636,7 +656,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, joinTapRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, joinTapRetried, issuerSubmitRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -904,6 +924,38 @@ final class PortalColdTests: XCTestCase {
                               landmarks: ["Onesa Farmer"], onPasswordSheet: checkPasswordSheet ? onPasswordSheet : nil)
     }
 
+    // Fixed facts only, recorded when no signed-in Farmer screen appeared after
+    // the return link. Runs 49252418920 and 49537695329 reached the callback
+    // page without a session exchange and left no screen evidence. The error
+    // notice is compared in memory with Farmer's English catalogue; only its
+    // category leaves the runner, never a label, URL, input or field value.
+    @MainActor private func recordCallbackOutcome() {
+        let notice = app.descendants(matching: .any)["auth-error"].firstMatch
+        let signIn = app.descendants(matching: .any)["auth-onesa"].firstMatch
+        var error = "auth-error-absent"
+        if notice.exists {
+            let text = notice.label.isEmpty ? notice.staticTexts.firstMatch.label : notice.label
+            let known = [
+                "Onesa sign-in was cancelled. You can try again.": "cancelled",
+                "Sign-in is temporarily unavailable.": "unavailable",
+                "Onesa did not grant access to Onesa Farmer.": "denied",
+                "Sign in again to continue.": "unauthorized",
+                "Could not connect to the server. Your saved records are still on this device.": "network",
+                "The action could not be completed. Check your entries and connection.": "request",
+            ]
+            error = "auth-error-" + (known[text] ?? "other")
+        }
+        let facts = [
+            app.state == .runningForeground ? "farmer-foreground" : "farmer-background",
+            browserOwners.contains { $0.state == .runningForeground } ? "browser-foreground" : "browser-background",
+            returnLink(checkPasswordSheet: false) != nil ? "return-link-visible" : "return-link-absent",
+            signIn.exists ? (signIn.isEnabled ? "sign-in-enabled" : "sign-in-disabled") : "sign-in-absent",
+            app.descendants(matching: .any)["workspace-language"].firstMatch.exists ? "workspace-present" : "workspace-absent",
+            error,
+        ]
+        for fact in facts { print("FARMER_XCUI_CALLBACK " + fact) }
+    }
+
     @MainActor private func returnToFarmer(issuerOwner: XCUIApplication? = nil, afterCancellation: Bool = false) throws {
         checkpoint(.returnLink)
         var action: BrowserAction?
@@ -1152,7 +1204,7 @@ final class PortalColdTests: XCTestCase {
             checkpoint(.remember)
             try remember(web)
             checkpoint(.firstSubmit)
-            try submit(web)
+            try submit(web, firstSubmit: true) { self.field("Authenticator or recovery code", in: web).exists }
             if role == "admin" {
                 checkpoint(.mfa)
                 let code = field("Authenticator or recovery code", in: web)
@@ -1184,6 +1236,7 @@ final class PortalColdTests: XCTestCase {
             invitationVisible() || self.observe(.unjoinedWorkspace, owner: .farmer) { workspace.exists }
         }, seconds: 75)
         if !waitFor(invitationVisible, seconds: 25) {
+            recordCallbackOutcome()
             // Only retry membership discovery in the signed-in, unjoined workspace.
             // Never replay sign-in, token exchange, or farm invitation acceptance.
             XCTAssertEqual(app.state, .runningForeground, "Callback did not return to Farmer")
@@ -1359,10 +1412,12 @@ final class PortalColdTests: XCTestCase {
         let forum = app.descendants(matching: .any)["tab-forum"].firstMatch
         let composer = app.descendants(matching: .any)["forum-new"].firstMatch
         let farm = app.staticTexts[farmName].firstMatch
-        XCTAssertTrue(waitFor({
+        let restored = waitFor({
             self.app.state == .runningForeground && forum.exists && forum.isSelected &&
                 composer.exists && farm.exists
-        }), "Same farm and previously selected Forum restored after reauthentication")
+        })
+        if !restored { recordCallbackOutcome() }
+        XCTAssertTrue(restored, "Same farm and previously selected Forum restored after reauthentication")
         assertEnglishWorkspace()
         try assertSeededDiscussion()
         checkpoint(.completed)

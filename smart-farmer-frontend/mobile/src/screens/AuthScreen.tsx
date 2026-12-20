@@ -5,6 +5,7 @@ import { openOnesa, redeemOnesa, registerOnesa, registrationReturn, resumeRegist
 import { PolicyLink } from '../PolicyLink';
 import { createApi, isLocalApiHost } from '../api';
 import {readPublicOnesaConfig} from '../onesa-config';
+import {traceSession} from '../session-transition';
 import { errorText, textFor } from '../i18n';
 import { accountLanguage, languageOptions } from '../language';
 import type { Language, Session } from '../types';
@@ -54,6 +55,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
         return;
       }
       if (!url?.startsWith('smartfarmer://onesa/callback?') || returning) return;
+      traceSession('onesa_callback','fallback');
       returning = true;
       setBusy(true);
       try {const session = await redeemOnesa(url,origin); if (mounted && session) await onSessionRef.current(session);}
@@ -144,7 +146,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
       } catch (err) { setError(err); }
       finally { submitting.current = false; setBusy(false); }
     }}/>}
-    {error ? <Notice text={errorText(language, error)} error /> : null}
+    {error ? <Notice testID="auth-error" text={errorText(language, error)} error /> : null}
     {allowLocal && (receipt ? <Card title={t.recoveryCode}><Text style={styles.text}>{t.recoveryCreated}</Text><Text selectable style={[styles.heading, { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}>{receipt.code}</Text><Button testID="auth-continue" title={t.submit} busy={busy} onPress={() => { void submit(); }} /></Card> : <Card title={t[mode]}>
       <Choice label={t.choose} value={mode} onChange={value => { setMode(value); setError(null); setCode(''); setRecoveringUsername(''); }} closeLabel={t.close} options={(['signIn', 'register', 'join', 'recover'] as const).map(value => ({ value, label: t[value] }))} />
       {/* A rapid iOS simulator input event can race React's controlled-value
