@@ -30,7 +30,7 @@ export const phrases = {
   today: ['Nhasi', 'Lamuhla'], farm: ['Purazi rangu', 'Ipulazi lami'], market: ['Musika', 'Imakethe'], services: ['Mabasa nemichina', 'Imisebenzi lemishini'], more: ['Zvimwe', 'Okunye'],
   // Homepage positioning: English approved; these Shona/Ndebele drafts await fluent review.
   footerLine: ['Onesa Farmer · Yakadyarwa nehanya', 'Onesa Farmer · Kuhlanyelwe ngokunakekela'],
-  welcome: ['Kubva pamvura yekutanga kusvika kumusika.', 'Kusukela ezulwini lokuqala kusiya emakethe.'],
+  welcome: ['Kubva mambakwedza kusvika kumusika.', 'Kusukela ekuseni kusiya emakethe.'],
   intro: ['Mabasa, goho nemari panzvimbo imwe.', 'Imisebenzi, isivuno lemali endaweni eyodwa.'],
   heroAdvice: ['Mazano neAI', 'Izeluleko le-AI'],
   heroWeather: ['Mamiriro ekunze nezviziviso', 'Umkhathi lezaziso'],

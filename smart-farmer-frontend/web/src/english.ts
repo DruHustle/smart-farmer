@@ -1267,7 +1267,7 @@ export const english: Words = {
   market: "Market",
   services: "Equipment and services",
   more: "More",
-  welcome: "From first rains to market day.",
+  welcome: "From first light to market day.",
   intro: "Tasks, harvests and money in one place.",
   harvestExample: "Every kilo counts.",
   harvestExampleDetail: "Sample record: the field and its kilos, saved together.",
