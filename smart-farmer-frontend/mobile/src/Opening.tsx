@@ -11,9 +11,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export type OpeningTheme = { ink: string; accent: string; onAccent: string; text: string; soft: string };
 
-const fade = (ink: string, wide: boolean) => wide
+// `bar` is where the logo ends, in percent of the artwork, so the top stays dark behind it at every text size.
+const fade = (ink: string, wide: boolean, bar: number) => wide
   ? `linear-gradient(90deg, ${ink}00 55%, ${ink} 100%)`
-  : `linear-gradient(180deg, ${ink}F0 0%, ${ink}C4 18%, ${ink}00 38%, ${ink}00 46%, ${ink} 96%)`;
+  : `linear-gradient(180deg, ${ink}F0 0%, ${ink}C4 ${bar}%, ${ink}00 ${bar + 20}%, ${ink}00 ${Math.max(46, bar + 20)}%, ${ink} 96%)`;
 
 type ActionProps = { children: ReactNode; onPress?: () => void; theme: OpeningTheme; disabled?: boolean; testID?: string };
 
@@ -78,6 +79,7 @@ export default function Opening({ art, theme, lockup, title, lead, note, childre
   const column = wide ? width * 0.5 : width;
   const size = Math.round(Math.max(34, Math.min(column * 0.118, 60)));
   const artHeight = wide ? height : Math.min(width * 1.25, height * (fontScale > 1.4 ? 0.42 : 0.62));
+  const bar = Math.min(40, Math.max(18, Math.round(((insets.top + 56) / artHeight) * 100)));
   const scale = settle.interpolate({ inputRange: [0, 1], outputRange: [1.07, 1] });
   return (
     <View style={[styles.root, { backgroundColor: theme.ink }]}>
@@ -89,7 +91,7 @@ export default function Opening({ art, theme, lockup, title, lead, note, childre
         style={[styles.art, { width: wide ? width * 0.54 : width, height: artHeight }]}
       >
         <Animated.Image source={art} resizeMode="cover" style={[styles.fill, { transform: [{ scale }] }]} />
-        <View style={[StyleSheet.absoluteFill, { experimental_backgroundImage: fade(theme.ink, wide) } as ViewStyle]} />
+        <View style={[StyleSheet.absoluteFill, { experimental_backgroundImage: fade(theme.ink, wide, bar) } as ViewStyle]} />
       </View>
       <ScrollView
         style={wide && { marginLeft: width * 0.5 }}
