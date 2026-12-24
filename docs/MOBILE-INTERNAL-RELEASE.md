@@ -335,6 +335,12 @@ Verify installation with an eligible tester. It creates no groups/testers/invita
 submission. Apple export-compliance/account-policy requirements may still block
 processing or assignment and must be resolved in the owner's account.
 
+The app declares `usesNonExemptEncryption: false`: it uses only the encryption built into
+iOS: HTTPS, Keychain, the system hash and random functions, and Apple's CommonCrypto,
+which Expo selects for the SQLCipher farm database (`SQLCIPHER_CRYPTO_CC`). The helper
+checks the exported app for that answer before uploading, because Apple refuses a build
+without it to every tester group. Review it again when a dependency adds its own encryption.
+
 A group with TestFlight's **automatic distribution** already receives every processed
 build. The helper reads that setting, sends no assignment for such a group and records
 `internal-testflight-automatic`. For other groups it sends the assignment once and
