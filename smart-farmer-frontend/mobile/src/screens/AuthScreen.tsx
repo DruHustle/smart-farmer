@@ -160,7 +160,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
     <OpeningButton kind="secondary" theme={openingTheme} disabled={busy} onPress={() => { void createAccount(); }}>{t.createOnesaAccount}</OpeningButton>
   </Opening>;
 
-  return <SafeAreaView style={styles.page}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
+  return <SafeAreaView style={styles.page}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
     <View style={styles.between}><FarmerBrand /><Choice compact icon="language" testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
     <Text style={styles.title} accessibilityRole="header">{t.welcome}</Text><Text style={styles.muted}>{t.intro}</Text>
     {onesa && <Button testID="auth-onesa" title={t.signIn} disabled={busy} onPress={signIn}/>}
