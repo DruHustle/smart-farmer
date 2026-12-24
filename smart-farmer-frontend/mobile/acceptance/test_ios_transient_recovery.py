@@ -79,7 +79,7 @@ class TransientAutomationGuard(unittest.TestCase):
         self.assertIn('XCTAssertEqual(button.label, "Sign in"', start)
         app = (ROOT.parent / "src" / "screens" / "AuthScreen.tsx").read_text()
         # The Retry control only bumps the public discovery attempt.
-        self.assertIn('testID="auth-onesa-retry" secondary title={t.retry} onPress={() => setConfigAttempt(value => value + 1)}', app)
+        self.assertIn('testID="auth-onesa-retry" theme={openingTheme} onPress={() => setConfigAttempt(value => value + 1)}>{t.retry}<', app)
 
     def test_first_issuer_submit_is_pressed_again_only_on_an_unchanged_idle_form(self):
         # Run 49537695329 attempt 2: the first issuer submit reached no Portal

@@ -57,10 +57,10 @@ export function Field({label: title, hint, children, className = ''}: {label: st
   return <label className={`field ${className}`}><span id={`${id}-label`}>{title}</span>{control}{hint && <small id={`${id}-hint`}>{hint}</small>}</label>;
 }
 export function Section({title, children, action, className = ''}: {title: string; children: ReactNode; action?: ReactNode; className?: string}) {
-  // A card that only holds a disclosure with the same words becomes one compact action, not a repeated heading.
+  // A card that opens with a disclosure of the same words becomes one compact action, not a repeated heading.
   const items = Children.toArray(children);
-  const only = items.length === 1 && isValidElement<{title?: string; heading?: boolean}>(items[0]) && items[0].type === ExpandForm ? items[0] : null;
-  if (!action && only?.props.title === title) return <section className={`panel action-panel ${className}`}>{cloneElement(only, {heading: true})}</section>;
+  const first = isValidElement<{title?: string; heading?: boolean}>(items[0]) && items[0].type === ExpandForm ? items[0] : null;
+  if (!action && first?.props.title === title) return <section className={`panel action-panel ${className}`}>{cloneElement(first, {heading: true})}{items.slice(1)}</section>;
   return <section className={`panel ${className}`}><div className="section-head"><h2>{title}</h2>{action}</div>{children}</section>;
 }
 export function ExpandForm({title, children, open = false, heading = false}: {title: string; children: ReactNode; open?: boolean; heading?: boolean}) {return <details className="form-disclosure" open={open || undefined}><summary><Icon name={title === useContext(Context)?.t.edit ? 'record' : 'plus'}/>{heading ? <h2>{title}</h2> : <span>{title}</span>}</summary><div className="form-body">{children}</div></details>;}

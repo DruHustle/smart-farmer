@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ScreenCapture from 'expo-screen-capture';
+import Opening, { OpeningButton } from '../Opening';
+import { openingTheme } from '../palette';
 import { openOnesa, redeemOnesa, registerOnesa, registrationReturn, resumeRegistration, type OnesaConfig } from '../onesa';
 import { PolicyLink } from '../PolicyLink';
 import { createApi, isLocalApiHost } from '../api';
@@ -125,29 +128,44 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
     } catch (value) { setError(value); } finally { submitting.current = false; setBusy(false); }
   }
 
-  return <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
-    <View style={styles.between}><FarmerBrand /><Choice testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
-    <Text style={styles.title} accessibilityRole="header">{t.welcome}</Text><Text style={styles.muted}>{t.intro}</Text>
-    {!configFailed && !onesa && !allowLocal && <Text style={styles.muted} accessibilityRole="text">{t.loading}</Text>}
-    {configFailed && <Card>
-      <Notice error text={t.onesa_unavailable}/>
-      <Button testID="auth-onesa-retry" secondary title={t.retry} onPress={() => setConfigAttempt(value => value + 1)}/>
-    </Card>}
-    {onesa && <Button testID="auth-onesa" title={t.signIn} disabled={busy} onPress={() => {
-      if (submitting.current) return;
-      submitting.current=true; setBusy(true); setError(null);
-      void openOnesa(origin,onesa,language).then(async session => { if (session) await onSessionRef.current(session); }).catch(setError).finally(() => {submitting.current=false;setBusy(false);});
-    }}/>}
-    {!allowLocal && <Button secondary title={t.createOnesaAccount} disabled={busy} onPress={async () => {
-      if (submitting.current) return;
-      submitting.current = true; setBusy(true); setError(null);
-      try {
-        if (await registerOnesa(origin, 'user')) setRegistrationReturned(true);
-      } catch (err) { setError(err); }
-      finally { submitting.current = false; setBusy(false); }
-    }}/>}
+  async function createAccount() {
+    if (submitting.current) return;
+    submitting.current = true; setBusy(true); setError(null);
+    try {
+      if (await registerOnesa(origin, 'user')) setRegistrationReturned(true);
+    } catch (err) { setError(err); }
+    finally { submitting.current = false; setBusy(false); }
+  }
+
+  function signIn() {
+    if (!onesa || submitting.current) return;
+    submitting.current=true; setBusy(true); setError(null);
+    void openOnesa(origin,onesa,language).then(async session => { if (session) await onSessionRef.current(session); }).catch(setError).finally(() => {submitting.current=false;setBusy(false);});
+  }
+
+  // Customers always meet the opening screen. Only a development build pointed at a local API that
+  // offers its own accounts continues to the form below.
+  if (!allowLocal) return <Opening art={require('../../assets/opening.jpg')} theme={openingTheme} title={t.welcome} lead={t.intro} note={t.translations}
+    lockup={<View style={{ alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+      <FarmerBrand tone={{ text: openingTheme.text, product: openingTheme.accent }} />
+      <Choice compact icon="language" tone={{ text: openingTheme.text, background: `${openingTheme.ink}B3` }} testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} />
+    </View>}
+    links={<PolicyLink language={language} theme={openingTheme}/>}>
     {error ? <Notice testID="auth-error" text={errorText(language, error)} error /> : null}
-    {allowLocal && (receipt ? <Card title={t.recoveryCode}><Text style={styles.text}>{t.recoveryCreated}</Text><Text selectable style={[styles.heading, { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}>{receipt.code}</Text><Button testID="auth-continue" title={t.submit} busy={busy} onPress={() => { void submit(); }} /></Card> : <Card title={t[mode]}>
+    {configFailed ? <>
+      <Notice error text={t.onesa_unavailable}/>
+      <OpeningButton testID="auth-onesa-retry" theme={openingTheme} onPress={() => setConfigAttempt(value => value + 1)}>{t.retry}</OpeningButton>
+    </> : onesa ? <OpeningButton testID="auth-onesa" theme={openingTheme} disabled={busy} busy={busy} onPress={signIn}>{t.signIn}</OpeningButton>
+      : <OpeningButton theme={openingTheme} disabled busy>{t.loading}</OpeningButton>}
+    <OpeningButton kind="secondary" theme={openingTheme} disabled={busy} onPress={() => { void createAccount(); }}>{t.createOnesaAccount}</OpeningButton>
+  </Opening>;
+
+  return <SafeAreaView style={styles.page}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>
+    <View style={styles.between}><FarmerBrand /><Choice compact icon="language" testID="auth-language" label={t.language} value={language} onChange={onLanguage} closeLabel={t.close} options={languageOptions} /></View>
+    <Text style={styles.title} accessibilityRole="header">{t.welcome}</Text><Text style={styles.muted}>{t.intro}</Text>
+    {onesa && <Button testID="auth-onesa" title={t.signIn} disabled={busy} onPress={signIn}/>}
+    {error ? <Notice testID="auth-error" text={errorText(language, error)} error /> : null}
+    {receipt ? <Card title={t.recoveryCode}><Text style={styles.text}>{t.recoveryCreated}</Text><Text selectable style={[styles.heading, { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]}>{receipt.code}</Text><Button testID="auth-continue" title={t.submit} busy={busy} onPress={() => { void submit(); }} /></Card> : <Card title={t[mode]}>
       <Choice label={t.choose} value={mode} onChange={value => { setMode(value); setError(null); setCode(''); setRecoveringUsername(''); }} closeLabel={t.close} options={(['signIn', 'register', 'join', 'recover'] as const).map(value => ({ value, label: t[value] }))} />
       {/* A rapid iOS simulator input event can race React's controlled-value
           reconciliation and revert the native username to its first character.
@@ -167,6 +185,6 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
       {mode === 'register' ? <Field label={t.farmName} value={farmName} onChangeText={setFarmName} maxLength={100} /> : null}
       {mode === 'join' || mode === 'recover' ? <Field label={mode === 'join' ? t.invitationCode : t.recoveryCode} value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} secureTextEntry /> : null}
       <Button testID="auth-submit" title={t.submit} busy={busy} onPress={() => { void submit(); }} />
-    </Card>)}<Text style={styles.caption}>{t.translations}</Text><PolicyLink language={language}/>
-  </ScrollView>{allowLocal && <KeyboardDismissButton label={t.hideKeyboard} />}</KeyboardAvoidingView>;
+    </Card>}<Text style={styles.caption}>{t.translations}</Text><PolicyLink language={language}/>
+  </ScrollView><KeyboardDismissButton label={t.hideKeyboard} /></KeyboardAvoidingView></SafeAreaView>;
 }

@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { errorText, label, textFor } from '../i18n';
 import { recentRecords, tasksByDueDate } from '../today';
 import { farmNow, farmTimeToIso, formatFarmTime } from '../time';
+import { decimalText } from '../product';
 import type { Language, Task, TaskStatus } from '../types';
 import { Button, Card, Choice, Field, Notice, Sheet, styles } from '../ui';
 import type { Workspace } from '../use-workspace';
@@ -39,7 +40,7 @@ export function TodayScreen({ work, language, onRecord }: { work: Workspace; lan
 
 
   return <>
-    <View style={styles.between}><View><Text accessibilityRole="header" style={styles.title}>{t.today}</Text><Text style={styles.muted}>{farmNow(snapshot.farm.timezone).slice(0, 10)} · {snapshot.farm.timezone}</Text></View><Button title={t.record} onPress={onRecord} testID="today-record" /></View>
+    <View style={styles.between}><View style={{ flexShrink: 1 }}><Text accessibilityRole="header" style={styles.title}>{t.today}</Text><Text style={styles.muted}>{farmNow(snapshot.farm.timezone).slice(0, 10)} · {snapshot.farm.timezone}</Text></View><Button title={t.record} onPress={onRecord} testID="today-record" /></View>
     <View style={styles.grid}>
       <Card title={t.tasks} style={column}><Button secondary title={c(language, showAll ? 'open' : 'history')} onPress={() => setShowAll(!showAll)} />
         {tasks.length ? tasks.map(item => {
@@ -52,12 +53,12 @@ export function TodayScreen({ work, language, onRecord }: { work: Workspace; lan
         {work.canManage ? <Button secondary title={t.newTask} onPress={() => setNewTask(true)} /> : null}
       </Card>
       <Card title={t.recent} style={column}>
-        {records.map(({ activity, state }) => <View key={activity.id} style={styles.item}>
+        {records.map(({ activity, state }, index) => <View key={activity.id} style={[styles.item, index === records.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 }]}>
           <Text style={styles.label}>{label(language, activity.kind)} · {snapshot.projects.find(project => project.id === activity.project_id)?.name || t.project}</Text>
           <Text style={styles.caption}>{formatFarmTime(activity.observed_at, snapshot.farm.timezone, language)} · {t[state]}</Text>
           {activity.kind === 'cost' && activity.amount != null && activity.currency
-            ? <Text style={styles.text}>{activity.amount} {activity.currency}</Text>
-            : activity.quantity != null && activity.unit ? <Text style={styles.text}>{activity.quantity} {activity.unit}</Text> : null}
+            ? <Text style={styles.text}>{decimalText(activity.amount, language)} {activity.currency}</Text>
+            : activity.quantity != null && activity.unit ? <Text style={styles.text}>{decimalText(activity.quantity, language)} {activity.unit}</Text> : null}
           {activity.note ? <Text style={styles.text}>{activity.note}</Text> : null}
         </View>)}
         {!records.length ? <Text style={styles.muted}>{t.empty}</Text> : null}

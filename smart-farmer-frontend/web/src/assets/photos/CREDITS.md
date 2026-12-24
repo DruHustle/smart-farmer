@@ -11,3 +11,5 @@ The Unsplash photos listed below are used under the [Unsplash License](https://u
 | `cattle.webp` | Herd of cattle on a dirt road, Senegal | Carlos Torres | https://unsplash.com/photos/QS_0VPaTpco |
 | `irrigation.webp` | Sprinklers irrigating a field | Being Organic in EU | https://unsplash.com/photos/ZYiOik4jels |
 | `market.webp` | Outdoor market with woven baskets and produce, Arusha, Tanzania | Omar | https://unsplash.com/photos/0q2ffrZ6FKU |
+
+`../farmer-portrait.webp`, shown behind the welcome text on phones, is an original Onesa Farmer illustration made for this product. It is not a photograph of a real farm.

@@ -111,7 +111,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
         <Text style={styles.label}>{entry.displayName}</Text><Text style={styles.caption}>{entry.topic?`${f[entry.topic]} · `:''}{formatFarmTime(entry.createdAt,work.selectedFarm?.timezone||'Africa/Harare',language)}{entry.version>1?` · ${f.edited}`:''}</Text>
         {entry.status==='hidden'?<Notice text={`${f.hidden}${entry.moderationReason?` ${entry.moderationReason}`:''}`}/>:null}
         <Text selectable style={styles.text}>{preview&&entry.body.length>280?`${entry.body.slice(0,280)}…`:entry.body}</Text>
-        {preview?<Text style={styles.caption}>{entry.replyCount} {f.replies}</Text>:null}{controls(entry)}
+        {preview?<Text style={styles.caption}>{f.replies}: {entry.replyCount}</Text>:null}{controls(entry)}
       </>}
     </Card></View>;
   }

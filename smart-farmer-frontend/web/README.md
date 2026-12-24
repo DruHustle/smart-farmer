@@ -69,7 +69,7 @@ Serve `dist/` using HTTPS in production. Localhost is supported for development.
 
 ### Signed-out visitors and guests
 
-The homepage opens with “From first rains to market day.” and one short line,
+The homepage opens with “From first light to market day.” and one short line,
 “Tasks, harvests and money in one place.” Headings stay short (2–6 words), every
 card or section carries one short line, and detail lives inside the app. Sign-in, account creation and offline
 unlock remain beside the concise introduction. Two short header links, **Features**

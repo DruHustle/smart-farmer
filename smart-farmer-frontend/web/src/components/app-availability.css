@@ -4,9 +4,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px 32px;
-  width: calc(100% - 64px);
-  max-width: 1006px;
-  margin: 36px auto 16px;
+  width: calc(100% - 112px);
+  max-width: 1208px;
+  margin: 40px auto 24px;
   padding: 24px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -15,14 +15,14 @@
 }
 .app-availability-heading { min-width: 0; }
 .app-availability h2 { margin: 0; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
-.app-availability p { margin: 8px 0 0; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.app-availability p { margin: 8px 0 0; color: var(--muted); font-size: var(--text-md); line-height: 1.6; }
 .app-availability ul { display: flex; flex-wrap: wrap; gap: 16px 28px; margin: 0; padding: 0; list-style: none; }
 .app-availability li { min-width: 0; }
 .app-availability a,.app-platform { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--green); }
 .app-availability svg { flex: 0 0 auto; }
 .app-availability strong,.app-availability small { display: block; line-height: 1.4; }
-.app-availability strong { font-size: .95rem; }
-.app-availability small { margin-top: 3px; color: var(--muted); font-size: .75rem; }
+.app-availability strong { font-size: 1rem; }
+.app-availability small { margin-top: 3px; color: var(--muted); font-size: var(--text-sm); }
 @media(max-width:780px) {
-  .app-availability { width: calc(100% - 44px); max-width: 456px; padding: 20px; margin-top: 24px; }
+  .app-availability { width: calc(100% - 40px); max-width: none; padding: 20px; margin-top: 28px; }
 }

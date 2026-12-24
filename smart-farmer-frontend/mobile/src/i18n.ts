@@ -6,7 +6,7 @@ const sn = {
   forum: 'Dare', forum_already_reported: 'Watotumira chichemo chemashoko aya.', forum_content_removed: 'Mashoko aya akabviswa. Vandudza dare.',
   forum_shared: 'Mashoko agoverwa munharaunda.', forum_reported: 'Chichemo chatumirwa kuti chiongororwe.', forum_removed: 'Mashoko abviswa munharaunda.', forum_moderation_saved: 'Chisarudzo chachengetwa.',
   language: 'Mutauro', today: 'Nhasi', farm: 'Purazi', record: 'Nyora', more: 'Zvimwe',
-  welcome: 'Kubva pamvura yekutanga kusvika kumusika.', intro: 'Mabasa, goho nemari panzvimbo imwe.',
+  welcome: 'Kubva mambakwedza kusvika kumusika.', intro: 'Mabasa, goho nemari panzvimbo imwe.',
   privacyPolicy:'Mitemo yekuchengetedzwa kwemashoko', communityRules:'Mitemo yedare revarimi', acceptCommunity:'Ndinobvuma mitemo yedare revarimi.',
   onesa_cancelled: 'Kupinda neOnesa kwamiswa. Unogona kuedzazve.', onesa_unavailable: 'Hatina kukwanisa kubatanidza kuOnesa.', onesa_denied: 'Onesa haina kupa mvumo yekupinda muOnesa Farmer.',
   deleteAccount: 'Kumbira kudzima akaundi', deletionDetail: 'Kumbira kudzima akaundi yako yeOnesa Farmer nemashoko ako. Chikumbiro ichi ndecheOnesa Farmer chete.', deletionConfirm: 'Tumira chikumbiro', deletionPending: 'Chikumbiro chako chagamuchirwa. Chakamirira kuongororwa.', deletionReview: 'Chikumbiro chako chiri kuongororwa.', withdrawDeletion: 'Bvisa chikumbiro', request_in_review: 'Chikumbiro chava kuongororwa.',
@@ -101,7 +101,7 @@ const nd: Record<keyof typeof sn, string> = {
   forum: 'Inkundla', forum_already_reported: 'Usuthumele isikhalazo ngalo mbhalo.', forum_content_removed: 'Lo mbhalo ususiwe. Vuselela inkundla.',
   forum_shared: 'Umbhalo usuwabelwe umphakathi.', forum_reported: 'Isikhalazo sithunyelwe ukuze sihlolwe.', forum_removed: 'Umbhalo ususiwe emphakathini.', forum_moderation_saved: 'Isinqumo sigciniwe.',
   language: 'Ulimi', today: 'Lamuhla', farm: 'Ipulazi', record: 'Bhala', more: 'Okunye',
-  welcome: 'Kusukela ezulwini lokuqala kusiya emakethe.', intro: 'Imisebenzi, isivuno lemali endaweni eyodwa.',
+  welcome: 'Kusukela ekuseni kusiya emakethe.', intro: 'Imisebenzi, isivuno lemali endaweni eyodwa.',
   privacyPolicy:'Umgomo wokuvikela ulwazi', communityRules:'Imithetho yenkundla yabalimi', acceptCommunity:'Ngiyayamukela imithetho yenkundla yabalimi.',
   onesa_cancelled: 'Ukungena nge-Onesa kumisiwe. Ungazama futhi.', onesa_unavailable: 'Sehlulekile ukuxhuma ku-Onesa.', onesa_denied: 'I-Onesa kayinikanga imvumo yokungena ku-Onesa Farmer.',
   deleteAccount: 'Cela ukusula i-akhawunti', deletionDetail: 'Cela ukusula i-akhawunti yakho ye-Onesa Farmer lolwazi lwakho. Isicelo lesi ngese-Onesa Farmer kuphela.', deletionConfirm: 'Thumela isicelo', deletionPending: 'Isicelo sakho samukelwe. Silindele ukuhlolwa.', deletionReview: 'Isicelo sakho siyahlolwa.', withdrawDeletion: 'Hoxisa isicelo', request_in_review: 'Isicelo sakho sesihlolwa.',
@@ -197,7 +197,7 @@ const en: Record<TextKey, string> = coreEnglish;
 export const catalogues = { en, sn, nd };
 export function textFor(language: Language) { return catalogues[language]; }
 export function label(language: Language, value: string): string {
-  const aliases: Record<string, string> = { planting_date: 'plantingDate', area_ha: 'area', as_of_date: 'asOfDate', current_count: 'currentCount', projectId: 'project', assigneeId: 'assignee', taskId: 'task', damId: 'dam', sireId: 'sire', observedAt: 'when', animalId: 'animal', costAllocations: 'allocations', animal: 'animals', unitCost: 'unitCost' };
+  const aliases: Record<string, string> = { enterpriseType: 'type', planting_date: 'plantingDate', area_ha: 'area', as_of_date: 'asOfDate', current_count: 'currentCount', projectId: 'project', assigneeId: 'assignee', taskId: 'task', damId: 'dam', sireId: 'sire', observedAt: 'when', animalId: 'animal', costAllocations: 'allocations', animal: 'animals', unitCost: 'unitCost' };
   const key = (aliases[value] || value.replaceAll('-', '_')) as TextKey;
   return completionText(language, value) ?? completionText(language, key) ?? catalogues[language][key] ?? catalogues[language].unknown;
 }

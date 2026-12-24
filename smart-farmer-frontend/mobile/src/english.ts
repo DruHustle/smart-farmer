@@ -13,7 +13,7 @@ export const coreEnglish = {
   "farm": "Farm",
   "record": "Record",
   "more": "More",
-  "welcome": "From first rains to market day.",
+  "welcome": "From first light to market day.",
   "intro": "Tasks, harvests and money in one place.",
   "privacyPolicy": "Privacy policy",
   "communityRules": "Community guidelines",
