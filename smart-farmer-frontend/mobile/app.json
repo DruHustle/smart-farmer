@@ -12,6 +12,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "onesa.smartfarmer",
+      "config": { "usesNonExemptEncryption": false },
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDisplayName": "Onesa Farmer",
