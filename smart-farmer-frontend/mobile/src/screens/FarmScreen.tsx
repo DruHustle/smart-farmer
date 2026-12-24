@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { errorText, label, textFor } from '../i18n';
 import { farmTimeToIso, formatFarmTime, optionalNumber } from '../time';
 import { stockUnits, type AnimalEvent, type Language, type Project, type Stock } from '../types';
-import { Button, Card, Choice, Field, Notice, Sheet, styles } from '../ui';
+import { Button, Card, Choice, Field, Notice, Sheet, styles, Segments } from '../ui';
 import type { Workspace } from '../use-workspace';
 import { AnimalEventForm, type AnimalIdentity } from './AnimalEventForm';
 import { ProjectForm } from './ProjectForm';
@@ -12,7 +12,7 @@ import { ProjectWorkspace } from './ProjectWorkspace';
 import {HerdTrackingPanel} from './HerdTrackingPanel';
 import { StockMovements } from './FinancePanel';
 import { c, Form, numericField, textField, selectField, projectOptions, usePanel, farmPath, options } from '../completion-ui';
-import { allPages, string, type Row } from '../product';
+import { allPages, string, type Row, decimalText } from '../product';
 
 type Restriction = { id: string; starts_at: string; ends_at: string; scope: string; reason: string; authorized_by: string };
 type Details = { events: AnimalEvent[]; animals: AnimalIdentity[]; restrictions: Restriction[]; missingFields: string[] };
@@ -100,14 +100,14 @@ export function FarmScreen({ work, language, onNativePrompt }: { work: Workspace
   const projects = snapshot.projects.filter(project => filter === 'crops' ? project.enterprise_type === 'crop' : project.enterprise_type !== 'crop');
 
   return <>
-    <View style={styles.between}><Text style={styles.title}>{t.farm}</Text>{work.canManage ? <Button title={filter === 'stock' ? t.newStock : t.newProject} onPress={() => { work.setError(null); filter === 'stock' ? setStockCreate(true) : setCreate(true); }} /> : null}</View>
-    <View style={styles.row}>{(['crops', 'animals', 'stock'] as const).map(value => <Button key={value} title={t[value]} secondary={filter !== value} onPress={() => setFilter(value)} />)}</View>
+    <View style={styles.between}><Text accessibilityRole="header" style={styles.title}>{t.farm}</Text>{work.canManage ? <Button title={filter === 'stock' ? t.newStock : t.newProject} onPress={() => { work.setError(null); filter === 'stock' ? setStockCreate(true) : setCreate(true); }} /> : null}</View>
+    <Segments value={filter} onChange={setFilter} options={(['crops', 'animals', 'stock'] as const).map(value => ({ value, label: t[value] }))} />
     <Text style={styles.caption}>{c(language, 'completeCachedHistory')}</Text>
     {filter==='animals'&&<HerdTrackingPanel work={work} language={language}/>}
     <View style={styles.grid}>
-      {filter === 'stock' ? snapshot.stock.map(item => <Card key={item.id} title={item.name} style={{ flexGrow: 1, flexBasis: width >= 800 ? '46%' : '100%' }}><Text style={styles.heading}>{item.quantity} {item.unit}</Text><Text style={styles.caption}>{snapshot.projects.find(project => project.id === item.project_id)?.name || '—'}</Text>{item.unit_cost !== undefined && item.unit_cost !== null ? <Text style={styles.caption}>{t.unitCost}: {item.unit_cost} {item.currency}</Text> : null}<Button secondary title={c(language, 'movements')} onPress={() => setStockId(item.id)} /></Card>) : projects.map(project => <Card key={project.id} title={project.name} style={{ flexGrow: 1, flexBasis: width >= 800 ? '46%' : '100%' }}>
+      {filter === 'stock' ? snapshot.stock.map(item => <Card key={item.id} title={item.name} style={{ flexGrow: 1, flexBasis: width >= 800 ? '46%' : '100%' }}><Text style={styles.heading}>{decimalText(item.quantity, language)} {item.unit}</Text><Text style={styles.caption}>{snapshot.projects.find(project => project.id === item.project_id)?.name || '—'}</Text>{item.unit_cost !== undefined && item.unit_cost !== null ? <Text style={styles.caption}>{t.unitCost}: {decimalText(item.unit_cost, language)} {item.currency}</Text> : null}<Button secondary title={c(language, 'movements')} onPress={() => setStockId(item.id)} /></Card>) : projects.map(project => <Card key={project.id} title={project.name} style={{ flexGrow: 1, flexBasis: width >= 800 ? '46%' : '100%' }}>
         <Text style={styles.muted}>{label(language, project.enterprise_type)} · {label(language, project.status || 'active')}</Text>
-        {project.enterprise_type === 'crop' ? <Text style={styles.text}>{t.plantingDate}: {project.planting_date?.slice(0, 10) || t.unknown}{'\n'}{t.area}: {project.area_ha || t.unknown}</Text> : <Text style={styles.text}>{t.currentCount}: {project.current_count ?? t.unknown} · {label(language, project.count_basis || 'unknown')}</Text>}
+        {project.enterprise_type === 'crop' ? <Text style={styles.text}>{t.plantingDate}: {project.planting_date?.slice(0, 10) || t.unknown}{'\n'}{t.area}: {decimalText(project.area_ha, language) || t.unknown}</Text> : <Text style={styles.text}>{t.currentCount}: {decimalText(project.current_count, language) || t.unknown} · {label(language, project.count_basis || 'unknown')}</Text>}
         <Button testID={`project-open-${project.id}`} secondary title={t.project} onPress={() => { setSelectedId(project.id); setMode('detail'); work.setError(null); }} />
       </Card>)}
     </View>
@@ -128,13 +128,13 @@ export function FarmScreen({ work, language, onNativePrompt }: { work: Workspace
       {selected && mode === 'restriction' ? <RestrictionForm work={work} language={language} project={selected} onSaved={() => { setMode('detail'); void loadDetails(selected); }} /> : null}
       {selected && mode === 'detail' ? <>
         <Text style={styles.muted}>{label(language, selected.enterprise_type)} · {label(language, selected.status || 'active')}</Text>
-        {selected.enterprise_type === 'crop' ? <Text style={styles.text}>{t.plantingDate}: {selected.planting_date?.slice(0, 10) || t.unknown}{'\n'}{t.variety}: {selected.variety || t.unknown}{'\n'}{t.area}: {selected.area_ha || t.unknown}{'\n'}{t.objective}: {selected.objective || t.unknown}</Text> : <Text style={styles.heading}>{t.currentCount}: {selected.current_count ?? t.unknown} · {label(language, selected.count_basis || 'unknown')}</Text>}
+        {selected.enterprise_type === 'crop' ? <Text style={styles.text}>{t.plantingDate}: {selected.planting_date?.slice(0, 10) || t.unknown}{'\n'}{t.variety}: {selected.variety || t.unknown}{'\n'}{t.area}: {decimalText(selected.area_ha, language) || t.unknown}{'\n'}{t.objective}: {selected.objective || t.unknown}</Text> : <Text style={styles.heading}>{t.currentCount}: {decimalText(selected.current_count, language) || t.unknown} · {label(language, selected.count_basis || 'unknown')}</Text>}
         <View style={styles.row}>{work.canManage ? <Button secondary title={t.edit} onPress={() => setMode('edit')} /> : null}{selected.enterprise_type !== 'crop' && selected.status !== 'closed' ? <Button title={t.animalEvent} onPress={() => setMode('event')} /> : null}</View>
         <ProjectWorkspace key={selected.id} work={work} language={language} project={selected} animals={details.animals} onNativePrompt={onNativePrompt} />
         {selected.enterprise_type !== 'crop' ? <>
           <Card title={t.identities}>{details.animals.map(animal => <Text key={animal.id} style={styles.text}>{animal.identifier} · {label(language, animal.sex)}{animal.dam_id ? ` · ${t.dam}: ${details.animals.find(item => item.id === animal.dam_id)?.identifier || animal.dam_id.slice(0, 8)}` : ''}</Text>)}{!details.animals.length ? <Text style={styles.muted}>{t.empty}</Text> : null}{work.canManage ? <Button secondary title={t.record} onPress={() => setMode('identity')} /> : null}</Card>
           <Card title={t.restrictions}>{details.restrictions.map(restriction => <View key={restriction.id} style={styles.item}><Text style={styles.text}>{restriction.reason}</Text><Text style={styles.caption}>{label(language, restriction.scope)} · {formatFarmTime(restriction.starts_at, snapshot.farm.timezone, language)} → {formatFarmTime(restriction.ends_at, snapshot.farm.timezone, language)}</Text></View>)}{!details.restrictions.length ? <Text style={styles.muted}>{t.empty}</Text> : null}{work.canManage ? <Button secondary title={t.record} onPress={() => setMode('restriction')} /> : null}</Card>
-          <Card title={t.eventHistory}>{details.events.slice(0, 30).map(event => <View key={event.id} style={styles.item}><Text style={styles.label}>{event.type === 'close' ? t.closeProject : label(language, event.type)}</Text><Text style={styles.caption}>{formatFarmTime(event.observed_at, snapshot.farm.timezone, language)}</Text><Text style={styles.text}>{event.note}{event.count !== null ? ` · ${event.count}` : ''}{event.quantity !== null ? ` · ${event.quantity} ${event.unit}` : ''}</Text></View>)}{!details.events.length ? <Text style={styles.muted}>{t.empty}</Text> : null}</Card>
+          <Card title={t.eventHistory}>{details.events.slice(0, 30).map(event => <View key={event.id} style={styles.item}><Text style={styles.label}>{event.type === 'close' ? t.closeProject : label(language, event.type)}</Text><Text style={styles.caption}>{formatFarmTime(event.observed_at, snapshot.farm.timezone, language)}</Text><Text style={styles.text}>{event.note}{event.count !== null ? ` · ${decimalText(event.count, language)}` : ''}{event.quantity !== null ? ` · ${decimalText(event.quantity, language)} ${event.unit}` : ''}</Text></View>)}{!details.events.length ? <Text style={styles.muted}>{t.empty}</Text> : null}</Card>
         </> : null}
       </> : null}
     </Sheet>

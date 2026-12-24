@@ -4,7 +4,7 @@ import { isLocalApiHost } from '../api';
 import { errorText, label, textFor } from '../i18n';
 import { formatFarmTime } from '../time';
 import type { Language, Mutation, Task } from '../types';
-import { Button, Card, Choice, Field, Notice, Sheet, Toggle, styles } from '../ui';
+import { Button, Card, Choice, Field, Notice, Sheet, Toggle, styles, MenuRow } from '../ui';
 import type { Workspace } from '../use-workspace';
 import type { ReauthenticateSession } from '../session-reauthentication';
 import { Action, c, Form, options, selectField, usePanel, farmPath, Records } from '../completion-ui';
@@ -84,14 +84,14 @@ export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt, o
   }
 
   return <>
-    <Text style={styles.title}>{t.more}</Text>
+    <Text accessibilityRole="header" style={styles.title}>{t.more}</Text>
     <Card><Text style={styles.heading}>{work.session.username}</Text><Text style={styles.muted}>{label(language, work.selectedFarm?.role || '')} · {work.selectedFarm?.name}</Text><Text style={styles.caption}>{t.localPrivacy}</Text><View style={styles.row}><Button secondary title={t.lock} onPress={onLock} /><Button secondary title={t.logout} onPress={onLogout} /></View></Card>
-    <AccountDeletion work={work} language={language}/>
-    <Card title={c(language, 'farmTools')}><Text style={styles.muted}>{c(language, 'farmToolsHint')}</Text><View style={styles.row}><Button testID="more-farm-tools" secondary title={c(language, 'farmTools')} onPress={() => open('farmTools')} /><Button testID="more-sensors" secondary title={c(language, 'sensorDashboard')} onPress={() => open('sensorDashboard')} /></View></Card>
-    <View style={styles.grid}>
-      {[['sync', `${t.outbox} (${pending.length})`], ['equipment', t.equipment], ['security', c(language, 'security')], ['incidents', c(language, 'incidents')], ['weather', c(language, 'weather')], ['market', t.market], ['services', t.services], ...(work.canManage ? [['finance', c(language, 'finance')], ['settings', c(language, 'settings')]] : []), ['media', c(language, 'media')], ['notifications', c(language, 'notifications')], ['team', t.team], ['sessions', t.sessions], ['recovery', t.recovery]].map(([value, title]) => <View key={value} style={{ minWidth: 140, flexGrow: 1, flexBasis: '45%' }}><Button testID={`more-${value}`} secondary title={title!} onPress={() => open(value!)} /></View>)}
-    </View>
+    <Card title={c(language, 'farmTools')}><Text style={styles.muted}>{c(language, 'farmToolsHint')}</Text><View><MenuRow testID="more-farm-tools" icon="farmTools" title={c(language, 'farmTools')} onPress={() => open('farmTools')} /><MenuRow testID="more-sensors" icon="sensorDashboard" title={c(language, 'sensorDashboard')} onPress={() => open('sensorDashboard')} /></View></Card>
+    <Card style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 0, paddingVertical: 8 }}>
+      {([['sync', `${t.outbox} (${pending.length})`], ['equipment', t.equipment], ['security', c(language, 'security')], ['incidents', c(language, 'incidents')], ['weather', c(language, 'weather')], ['market', t.market], ['services', t.services], ...(work.canManage ? [['finance', c(language, 'finance')], ['settings', c(language, 'settings')]] as const : []), ['media', c(language, 'media')], ['notifications', c(language, 'notifications')], ['team', t.team], ['sessions', t.sessions], ['recovery', t.recovery]] as const).map(([value, title]) => <View key={value} style={{ minWidth: 260, flexGrow: 1, flexBasis: '45%' }}><MenuRow testID={`more-${value}`} icon={value} title={title} onPress={() => open(value)} /></View>)}
+    </Card>
     <Card title={t.configuration}><Toggle label={t.dataSaver} hint={t.dataSaverHint} value={work.dataSaver} onChange={value => { void work.setDataSaver(value).catch(work.setError); }} /><Toggle label={t.taskReminders} hint={t.remindersHint} value={work.reminders} onChange={value => { void work.setReminders(value); }} /><Text style={styles.caption}>{t.translations}</Text></Card>
+    <AccountDeletion work={work} language={language}/>
     <Sheet title={screen === 'sync' ? t.outbox : screen ? c(language, screen) : t.more} visible={Boolean(screen)} onClose={() => { setScreen(null); setCode(''); setPassword(''); }} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard}>
       {work.error ? <Notice error text={errorText(language, work.error)} /> : null}
       {screen === 'sync' ? <>

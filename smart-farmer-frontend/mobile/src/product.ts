@@ -15,6 +15,11 @@ export function rows(value: unknown): Row[] { return Array.isArray(value) ? valu
 export function object(value: unknown): Row { return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {}; }
 export function number(value: unknown): number { const n = Number(value); if (!Number.isFinite(n)) throw new Error('invalid_number'); return n; }
 export function numberText(value: unknown, language: Language): string { if (value === null || value === undefined || value === '') return '—'; const n = Number(value); return Number.isFinite(n) ? new Intl.NumberFormat(`${language}-ZW`, { maximumFractionDigits: 4 }).format(n) : string(value); }
+/** Postgres sends fixed-scale decimals as text ("540.000000"). Only that shape is shortened; codes, dates and hand-typed values stay as written. */
+export function decimalText(value: unknown, language: Language): string {
+  if (typeof value !== 'number' && !(typeof value === 'string' && /^-?\d+\.\d{6}$/.test(value))) return string(value);
+  return new Intl.NumberFormat(`${language}-ZW`, { maximumFractionDigits: 6 }).format(Number(value));
+}
 export function initials(fields: FormField[], existing: Row = {}): Row {
   return Object.fromEntries(fields.map(field => [field.key, existing[field.key] ?? field.initial ?? (field.type === 'boolean' ? false : field.type === 'multi' ? [] : field.type === 'rows' ? [] : '')]));
 }

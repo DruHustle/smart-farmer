@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { errorText, label, textFor } from './i18n';
 import { completionText } from './completion-i18n';
 import { formatFarmTime } from './time';
-import { initials, numberText, object, parseFields, rows, string, type FormField, type Row } from './product';
+import { decimalText, initials, numberText, object, parseFields, rows, string, type FormField, type Row } from './product';
 import type { Language } from './types';
 import type { Workspace } from './use-workspace';
 import { Button, Card, Choice, Field, Notice, Sheet, Toggle, styles } from './ui';
@@ -115,11 +115,11 @@ export function usePanel<T>(work: Workspace, key: string, read: () => Promise<T>
 }
 
 export function Facts({ value, fields, language, timezone }: { value: Row; fields: string[]; language: Language; timezone?: string }) {
-  return <>{fields.filter(key => value[key] !== undefined && value[key] !== null).map(key => {
+  return <>{fields.filter(key => value[key] !== undefined && value[key] !== null && value[key] !== '').map((key, index, shownKeys) => {
     const v = value[key]; const labelKey = key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
-    const shown = ['mortalityRate', 'hatchRate'].includes(key) ? `${numberText(Number(v) * 100, language)}%` : typeof v === 'boolean' ? c(language, v ? 'yes' : 'no') : typeof v === 'number' ? numberText(v, language) : /(_at|At)$/.test(key) && typeof v === 'string' && Number.isFinite(Date.parse(v)) && timezone ? formatFarmTime(v, timezone, language) : ['mortalityRate', 'hatchRate'].includes(key) ? `${numberText(Number(v) * 100, language)}%` : ['status', 'type', 'kind', 'category', 'mode', 'integration_state', 'delivery_state', 'state', 'severity', 'count_basis', 'countBasis', 'onboarding_mode'].includes(key) || key.endsWith('Fit') ? c(language, key === 'mode' && v === 'model' ? 'model_ai' : string(v)) : key === 'source' && ['manual', 'simulated', 'simulator', 'gateway', 'gauge'].includes(string(v)) ? c(language, string(v)) : string(v);
+    const shown = ['mortalityRate', 'hatchRate'].includes(key) ? `${numberText(Number(v) * 100, language)}%` : typeof v === 'boolean' ? c(language, v ? 'yes' : 'no') : typeof v === 'number' ? numberText(v, language) : /(_at|At|AsOf)$/.test(key) && typeof v === 'string' && Number.isFinite(Date.parse(v)) && timezone ? formatFarmTime(v, timezone, language) : ['mortalityRate', 'hatchRate'].includes(key) ? `${numberText(Number(v) * 100, language)}%` : ['status', 'type', 'kind', 'category', 'mode', 'integration_state', 'delivery_state', 'state', 'severity', 'count_basis', 'countBasis', 'onboarding_mode', 'enterprise_type', 'role'].includes(key) || key.endsWith('Fit') ? c(language, key === 'mode' && v === 'model' ? 'model_ai' : string(v)) : key === 'source' && ['manual', 'simulated', 'simulator', 'gateway', 'gauge'].includes(string(v)) ? c(language, string(v)) : decimalText(v, language);
     if (typeof v === 'object') return null;
-    return <View key={key} style={styles.item}><Text style={styles.caption}>{c(language, labelKey)}</Text><Text selectable style={styles.text}>{shown}</Text></View>;
+    return <View key={key} style={[styles.item, index === shownKeys.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 }]}><Text style={styles.caption}>{c(language, labelKey)}</Text><Text selectable style={styles.text}>{shown}</Text></View>;
   })}</>;
 }
 

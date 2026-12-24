@@ -197,7 +197,7 @@ const en: Record<TextKey, string> = coreEnglish;
 export const catalogues = { en, sn, nd };
 export function textFor(language: Language) { return catalogues[language]; }
 export function label(language: Language, value: string): string {
-  const aliases: Record<string, string> = { planting_date: 'plantingDate', area_ha: 'area', as_of_date: 'asOfDate', current_count: 'currentCount', projectId: 'project', assigneeId: 'assignee', taskId: 'task', damId: 'dam', sireId: 'sire', observedAt: 'when', animalId: 'animal', costAllocations: 'allocations', animal: 'animals', unitCost: 'unitCost' };
+  const aliases: Record<string, string> = { enterpriseType: 'type', planting_date: 'plantingDate', area_ha: 'area', as_of_date: 'asOfDate', current_count: 'currentCount', projectId: 'project', assigneeId: 'assignee', taskId: 'task', damId: 'dam', sireId: 'sire', observedAt: 'when', animalId: 'animal', costAllocations: 'allocations', animal: 'animals', unitCost: 'unitCost' };
   const key = (aliases[value] || value.replaceAll('-', '_')) as TextKey;
   return completionText(language, value) ?? completionText(language, key) ?? catalogues[language][key] ?? catalogues[language].unknown;
 }
