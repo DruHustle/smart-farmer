@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react';
-import {displayTime} from '../lib/time';
+import {displayNumber, displayTime} from '../lib/time';
 import {errorLabel, label, type Words} from '../locales';
 import type {Farm, Lang} from '../types';
 import type {FarmContext} from '../context';
@@ -34,7 +34,7 @@ export function ViewerOverview({farm, lang, t, call, online, accountDeletion, lo
   const sections = online && data ? [
     {title: t.projects, items: data.projects.map(item => ({id: item.id, title: item.name, summary: label(t, item.enterprise_type) + ' · ' + label(t, item.status)}))},
     {title: t.tasks, items: data.tasks.map(item => ({id: item.id, title: item.title, summary: [label(t, item.status), item.due_at && displayTime(item.due_at, lang, farm.timezone)].filter(Boolean).join(' · ')}))},
-    {title: t.stock, items: data.stock.map(item => ({id: item.id, title: item.name, summary: item.quantity + ' ' + label(t, item.unit)}))},
+    {title: t.stock, items: data.stock.map(item => ({id: item.id, title: item.name, summary: displayNumber(item.quantity, lang) + ' ' + label(t, item.unit)}))},
     {title: t.incidents, items: data.incidents.map(item => ({id: item.id, title: item.title, summary: label(t, item.severity) + ' · ' + label(t, item.status)}))},
   ] : [];
   return <div data-testid="viewer-overview">
@@ -43,7 +43,7 @@ export function ViewerOverview({farm, lang, t, call, online, accountDeletion, lo
     {!online ? <p role="status">{t.online_required}</p> : error ? <p role="alert">{errorLabel(t, error)}</p> : !data ? <p role="status">{t.loading}</p> : null}
     <button type="button" className="text-button" disabled={!online} onClick={() => setAttempt(value => value + 1)}>{t.refresh}</button>
     {sections.map(({title, items}) => <Section key={title} title={title}>
-      {items.length ? <ul>{items.map(item => <li key={item.id}><strong>{item.title}</strong> · {item.summary}</li>)}</ul> : <p>{t.noData}</p>}
+      {items.length ? <ul className="summary-list">{items.map(item => <li key={item.id}><strong>{item.title}</strong> · {item.summary}</li>)}</ul> : <p className="muted">{t.noData}</p>}
     </Section>)}
     <ExpandForm title={t.join}>{children}</ExpandForm>
     <div className="header-actions">
