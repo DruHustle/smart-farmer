@@ -101,7 +101,9 @@ appId: onesa.smartfarmer
     element:
       id: workspace-language
     direction: UP
+# A row behind the tab bar already counts as visible, and its centre is a tab.
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: more-finance
     direction: DOWN

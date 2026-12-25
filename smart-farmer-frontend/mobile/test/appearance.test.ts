@@ -43,6 +43,13 @@ test('the signed-out screen offers sign in, sign up, language and the privacy po
     assert.ok(opening.includes(part), part);
 });
 
+test('More opens with the outbox above every other tool', () => {
+  const more = source('src/screens/MoreScreen.tsx');
+  assert.equal(more.match(/testID="more-sync"/g)?.length, 1);
+  assert.ok(more.indexOf('testID="more-sync"') < more.indexOf('testID="more-farm-tools"'));
+  assert.ok(more.indexOf('testID="more-sync"') < more.indexOf('testID={`more-${value}`}'));
+});
+
 test('fixed-scale decimals are shortened and everything else is left as written', () => {
   assert.equal(decimalText('540.000000', 'en'), '540');
   assert.equal(decimalText('0.900000', 'en'), '0.9');
