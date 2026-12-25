@@ -291,7 +291,7 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertIn("platform: iOS", helper)
         self.assertEqual(helper.count("- tapOn:"), 1)
         self.assertEqual(helper.count("id: '${FIELD}'"), 1)
-        self.assertRegex(helper, r"when:\n\s+notVisible:\n\s+id: '\^inputView\$'\n\s+commands:\n\s+- tapOn:")
+        self.assertRegex(helper, r"when:\n\s+notVisible:\n\s+id: '\^inputView\$'\n\s+commands:\n\s+- swipe:\n(?:\s+[a-z]+: [^\n]+\n){3}\s+- tapOn:")
         self.assertNotIn("inputText", helper)
         used = re.compile(r"- tapOn:\n    id: [\"']?([\w-]+)[\"']?\n- runFlow:\n    file: focus-field\.yaml\n    env:\n      FIELD: ([\w-]+)\n(?:#[^\n]*\n)*- (?:inputText|eraseText)")
         expected = {"accounting-payment.yaml": 2, "product-accounting.yaml": 5, "product-finance.yaml": 3,
@@ -301,6 +301,20 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertEqual(len(pairs), count, name)
             self.assertTrue(all(tapped == focused for tapped, focused in pairs), name)
             self.assertEqual(self.read(name).count("focus-field.yaml"), count, name)
+
+    def test_a_control_already_in_view_is_not_swiped_behind_the_sheet_title(self):
+        helper = self.read("show-in-sheet.yaml")
+        ios, android = helper.split("platform: iOS")[1].split("platform: Android")
+        self.assertIn("visibilityPercentage: 100", ios)
+        self.assertIn("centerElement: false", ios)
+        self.assertIn("centerElement: true", android)
+        self.assertEqual(helper.count("id: '${TARGET}'"), 2)
+        self.assertNotIn("tapOn", helper)
+        for name, target in [("product-finance.yaml", "form-amount"), ("accounting-payment.yaml", "form-reference"),
+                             ("product-accounting.yaml", "invoice-preview"), ("product-services.yaml", "product-review")]:
+            flow = self.read(name)
+            self.assertEqual(flow.count("show-in-sheet.yaml"), 1, name)
+            self.assertIn("    file: show-in-sheet.yaml\n    env:\n      TARGET: " + target + '\n- tapOn:\n    id: "' + target + '"\n', flow)
 
     def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
         # Run 49086940375: the farm's project entry arrived after the 5 s wait on

@@ -249,12 +249,10 @@ appId: onesa.smartfarmer
     id: "invoice-balance"
     text: "USD 0.00"
 - takeScreenshot: accounting-unposted-sales-draft
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "invoice-preview"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: invoice-preview
 - tapOn:
     id: "invoice-preview"
 - assertVisible: "Synthetic native acceptance farm"

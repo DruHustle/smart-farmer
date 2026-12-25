@@ -88,12 +88,10 @@ appId: onesa.smartfarmer
     notVisible:
       id: "form-category-option-labour"
     timeout: 7500
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "form-amount"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: form-amount
 - tapOn:
     id: "form-amount"
 - runFlow:

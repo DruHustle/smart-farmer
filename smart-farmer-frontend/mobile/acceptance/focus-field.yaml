@@ -1,11 +1,11 @@
 appId: onesa.smartfarmer
 ---
 # FIELD comes only from the calling runFlow, straight after its first tap.
-# iOS turns a tap on a page that is still gliding into "stop scrolling". Run
-# 51774218338: the tap reached the phone, but the amount field never got the
-# cursor, no keyboard opened and the typed amount went nowhere. Tapping a
-# field only places the cursor, so tap the same field once more, only while
-# no keyboard is open. The caller still checks the exact text afterwards.
+# On iPhone a field can come to rest behind the sheet's title bar, where it
+# counts as visible but cannot be tapped (see show-in-sheet.yaml). Typing then
+# goes nowhere. Tapping a field only places the cursor, so only while no
+# keyboard is open, pull the page down a little and tap the same field once
+# more. The caller still checks the exact text afterwards.
 - runFlow:
     when:
       platform: iOS
@@ -16,10 +16,14 @@ appId: onesa.smartfarmer
           timeout: 4000
           optional: true
       - runFlow:
-          label: Tap the field again only while no keyboard is open
+          label: Uncover and tap the field again only while no keyboard is open
           when:
             notVisible:
               id: '^inputView$'
           commands:
+            - swipe:
+                start: 50%, 45%
+                end: 50%, 60%
+                duration: 400
             - tapOn:
                 id: '${FIELD}'

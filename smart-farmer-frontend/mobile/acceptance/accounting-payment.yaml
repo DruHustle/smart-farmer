@@ -61,12 +61,10 @@ appId: onesa.smartfarmer
     id: "form-method"
 - tapOn:
     id: "form-method-option-cash"
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "form-reference"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: form-reference
 - tapOn:
     id: "form-reference"
 - runFlow:
