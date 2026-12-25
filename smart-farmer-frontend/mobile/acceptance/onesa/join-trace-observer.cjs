@@ -15,6 +15,8 @@ const allowed = {
   join_request: ['start', 'complete', 'failed'],
   // Existing workspace effect proves console delivery before a missing Join.
   tab_today: ['committed'],
+  // Separates a lost Forum tap from a Forum that opened without its content.
+  tab_forum: ['committed'],
   // Onesa callback handoff: which step stopped before a signed-in screen.
   onesa_browser: ['start', 'complete', 'cancelled', 'failed'],
   onesa_callback: ['received', 'fallback'],

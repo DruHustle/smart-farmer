@@ -158,6 +158,15 @@ class TransientAutomationGuard(unittest.TestCase):
         ui = (ROOT.parent / "src" / "ui.tsx").read_text()
         self.assertIn("accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}", ui)
 
+    def test_a_lost_forum_tap_is_pressed_once_more_only_when_nothing_opened(self):
+        opened = body("checkpoint(.forumTab)\n", "try assertSeededDiscussion()")
+        self.assertEqual(opened.count("forum.tap()"), 2)
+        self.assertEqual(SOURCE.count("forum.tap()"), 2)
+        self.assertIn("let forumIdle = { !newDiscussion.exists && forum.exists && forum.isHittable && !forum.isSelected && !workspaceError.exists }", opened)
+        self.assertIn("if !waitFor({ !forumIdle() }, seconds: 15), forumIdle() {", opened)
+        self.assertEqual(SOURCE.count("renderObserved(.forumTapRetried)"), 1)
+        self.assertIn('XCTAssertTrue(newDiscussion.waitForExistence(timeout: 30), "Forum opened")', opened)
+
     def test_consent_is_acknowledged_at_most_twice_and_failed_taps_are_bounded(self):
         browser = body("@MainActor private func awaitBrowser(", "private var issuerReloads")
         self.assertIn("guard deliveredConsentTaps < 2, failedConsentTaps < 3 else { return }", browser)

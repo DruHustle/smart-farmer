@@ -35,6 +35,8 @@ test('Join parser drops private fields, unknown categories, invalid bounds and r
   assert.deepEqual(parseTrace(secret + ' ' + line()), record);
   const baseline = { ...record, stage: 'tab_today', phase: 'committed' };
   assert.deepEqual(parseTrace(line(baseline)), baseline);
+  const forum = { ...record, stage: 'tab_forum', phase: 'committed' };
+  assert.deepEqual(parseTrace(line(forum)), forum);
   const variants: unknown[] = [
     { ...record, token: secret }, { ...record, event: { value: secret } },
     { ...record, stage: secret }, { ...record, stage: ['join_press'] },
