@@ -107,6 +107,9 @@ appId: onesa.smartfarmer
     element:
       id: more-finance
     direction: DOWN
+    # Run 51766648494: one swipe on the large-font iPad took 11 s, so the row
+    # was in place when the 20 s default ran out.
+    timeout: 45000
 - tapOn:
     id: more-finance
 - assertVisible:

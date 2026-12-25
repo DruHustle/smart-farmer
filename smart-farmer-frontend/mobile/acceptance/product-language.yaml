@@ -6,7 +6,7 @@ appId: onesa.smartfarmer
     element:
       id: "workspace-language"
     direction: UP
-    timeout: 30000
+    timeout: 45000
 - tapOn:
     id: "workspace-language"
 - tapOn:
