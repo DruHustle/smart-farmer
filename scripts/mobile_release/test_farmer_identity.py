@@ -23,6 +23,13 @@ class FarmerIdentity(unittest.TestCase):
         path = self.mobile / "ios" / self.config["scheme"] / "Info.plist"
         self.assertIs(plistlib.loads(path.read_bytes()).get("RCTNewArchEnabled"), True)
 
+    def test_ios_plist_carries_the_encryption_answer_from_app_json(self):
+        # The release archives the tracked project without prebuild, so app.json alone never reaches it.
+        ios = json.loads((self.mobile / "app.json").read_text())["expo"]["ios"]
+        path = self.mobile / "ios" / self.config["scheme"] / "Info.plist"
+        self.assertIs(ios["config"]["usesNonExemptEncryption"], False)
+        self.assertIs(plistlib.loads(path.read_bytes()).get("ITSAppUsesNonExemptEncryption"), False)
+
     def test_android_sources_and_preview(self):
         self.assertEqual(self.config["androidPackage"], "onesa.farmer")
         self.assertEqual(self.config["appId"], "onesa.smartfarmer")
