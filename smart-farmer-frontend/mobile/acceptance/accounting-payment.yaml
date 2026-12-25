@@ -16,6 +16,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-amount"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-amount
 - eraseText
 - runFlow:
     when:
@@ -57,14 +61,16 @@ appId: onesa.smartfarmer
     id: "form-method"
 - tapOn:
     id: "form-method-option-cash"
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "form-reference"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: form-reference
 - tapOn:
     id: "form-reference"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-reference
 - inputText: "${PAYMENT_REFERENCE}"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:

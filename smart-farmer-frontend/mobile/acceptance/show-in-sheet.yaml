@@ -1,0 +1,31 @@
+appId: onesa.smartfarmer
+---
+# TARGET comes only from the calling runFlow. Use this for a control that is
+# already in full view when its sheet is reached, just below the middle.
+# Centring swipes whenever the middle of a control is lower than 612 points on
+# the 874 point iPhone. The swipe carries it about 475 points, so a control that
+# starts just past that line comes to rest behind the sheet's title bar, which
+# ends near 177. It still counts as visible there, but a tap hits the title bar.
+# Runs 51774218338 (attempts 3 and 4): the amount started at 645 and stopped at
+# 169. On iPhone, stop as soon as the whole control is in view instead.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: '${TARGET}'
+          visibilityPercentage: 100
+          centerElement: false
+          direction: DOWN
+          timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          centerElement: true
+          element:
+            id: '${TARGET}'
+          direction: DOWN
+          timeout: 30000

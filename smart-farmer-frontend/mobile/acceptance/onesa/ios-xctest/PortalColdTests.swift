@@ -656,7 +656,7 @@ final class PortalColdTests: XCTestCase {
         }
     }
 
-    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, joinTapRetried, issuerSubmitRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
+    private enum RenderObservation: String { case systemConsent, consentTapped, browserVisible, frameRequested, frameWritten, requestWriteFailed, responseTimedOut, screenshotUnavailable, displayMismatch, noForegroundOwner, recognitionUnavailable, chromeMissing, landmarksMissing, callbackPage, rememberedAccountPage, ambiguousAction, outsideOwner, actionReady, frameCaptureFailed, consentLookupFailed, consentTapFailed, ownerSnapshotFailed, issuerUnavailable, issuerReloaded, issuerReloadFailed, browserLoadFailed, cancelRevealed, cancelRevealRetried, keyboardDismissRetried, joinTapRetried, forumTapRetried, issuerSubmitRetried, configRetried, keyTypingFailed, fieldReadbackFailed }
     private var renderObservations = Set<RenderObservation>()
     private func renderObserved(_ value: RenderObservation) {
         if renderObservations.insert(value).inserted { print("FARMER_RENDER " + value.rawValue) }
@@ -1353,6 +1353,15 @@ final class PortalColdTests: XCTestCase {
         forum.tap()
         checkpoint(.forumScreen)
         let newDiscussion = app.descendants(matching: .any)["forum-new"].firstMatch
+        // Run 51774218338: the tab bar had only just appeared after a 54 s join,
+        // the tap was lost and the app never asked for the Forum. Opening a tab
+        // only reads. Only when 15 s later the tab is still unselected and
+        // tappable, without any error, press the same visible tab once more.
+        let forumIdle = { !newDiscussion.exists && forum.exists && forum.isHittable && !forum.isSelected && !workspaceError.exists }
+        if !waitFor({ !forumIdle() }, seconds: 15), forumIdle() {
+            renderObserved(.forumTapRetried)
+            forum.tap()
+        }
         XCTAssertTrue(newDiscussion.waitForExistence(timeout: 30), "Forum opened")
         try assertSeededDiscussion()
         checkpoint(.completed)

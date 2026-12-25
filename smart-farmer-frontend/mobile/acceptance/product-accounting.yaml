@@ -91,6 +91,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "invoice-party"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: invoice-party
 - inputText: "Native accepted customer"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
@@ -101,6 +105,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "invoice-reference"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: invoice-reference
 - inputText: "NATIVE-SALE-UI"
 - runFlow: dismiss-keyboard.yaml
 # Stop at full visibility: forced centering can overshoot this field behind
@@ -113,6 +121,10 @@ appId: onesa.smartfarmer
     visibilityPercentage: 100
 - tapOn:
     id: "invoice-line-0-description"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: invoice-line-0-description
 - inputText: "Native accepted crop produce"
 # Gboard can resize the sheet until the first invoice line is offscreen.
 - runFlow:
@@ -142,6 +154,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "invoice-line-0-quantity"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: invoice-line-0-quantity
 - eraseText
 - inputText: "2"
 - runFlow: dismiss-keyboard.yaml
@@ -153,6 +169,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "invoice-line-0-price"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: invoice-line-0-price
 - inputText: "15.25"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
@@ -229,12 +249,10 @@ appId: onesa.smartfarmer
     id: "invoice-balance"
     text: "USD 0.00"
 - takeScreenshot: accounting-unposted-sales-draft
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "invoice-preview"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: invoice-preview
 - tapOn:
     id: "invoice-preview"
 - assertVisible: "Synthetic native acceptance farm"

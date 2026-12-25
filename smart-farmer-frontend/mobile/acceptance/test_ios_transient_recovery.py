@@ -158,6 +158,15 @@ class TransientAutomationGuard(unittest.TestCase):
         ui = (ROOT.parent / "src" / "ui.tsx").read_text()
         self.assertIn("accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy}", ui)
 
+    def test_a_lost_forum_tap_is_pressed_once_more_only_when_nothing_opened(self):
+        opened = body("checkpoint(.forumTab)\n", "try assertSeededDiscussion()")
+        self.assertEqual(opened.count("forum.tap()"), 2)
+        self.assertEqual(SOURCE.count("forum.tap()"), 2)
+        self.assertIn("let forumIdle = { !newDiscussion.exists && forum.exists && forum.isHittable && !forum.isSelected && !workspaceError.exists }", opened)
+        self.assertIn("if !waitFor({ !forumIdle() }, seconds: 15), forumIdle() {", opened)
+        self.assertEqual(SOURCE.count("renderObserved(.forumTapRetried)"), 1)
+        self.assertIn('XCTAssertTrue(newDiscussion.waitForExistence(timeout: 30), "Forum opened")', opened)
+
     def test_consent_is_acknowledged_at_most_twice_and_failed_taps_are_bounded(self):
         browser = body("@MainActor private func awaitBrowser(", "private var issuerReloads")
         self.assertIn("guard deliveredConsentTaps < 2, failedConsentTaps < 3 else { return }", browser)
@@ -276,6 +285,36 @@ class LocalFlowRecovery(unittest.TestCase):
         more = (ROOT.parent / "src" / "screens" / "MoreScreen.tsx").read_text()
         self.assertIn("<Sheet title={screen === 'sync' ? t.outbox : screen ? c(language, screen) : t.more} visible={Boolean(screen)}", more)
         self.assertNotIn("closeTestID", more)
+
+    def test_a_field_tapped_after_a_swipe_has_a_keyboard_before_typing(self):
+        helper = self.read("focus-field.yaml")
+        self.assertIn("platform: iOS", helper)
+        self.assertEqual(helper.count("- tapOn:"), 1)
+        self.assertEqual(helper.count("id: '${FIELD}'"), 1)
+        self.assertRegex(helper, r"when:\n\s+notVisible:\n\s+id: '\^inputView\$'\n\s+commands:\n\s+- swipe:\n(?:\s+[a-z]+: [^\n]+\n){3}\s+- tapOn:")
+        self.assertNotIn("inputText", helper)
+        used = re.compile(r"- tapOn:\n    id: [\"']?([\w-]+)[\"']?\n- runFlow:\n    file: focus-field\.yaml\n    env:\n      FIELD: ([\w-]+)\n(?:#[^\n]*\n)*- (?:inputText|eraseText)")
+        expected = {"accounting-payment.yaml": 2, "product-accounting.yaml": 5, "product-finance.yaml": 3,
+                    "product-market.yaml": 1, "product-services.yaml": 1, "forum-author.yaml": 2, "forum-offline.yaml": 1}
+        for name, count in expected.items():
+            pairs = used.findall(self.read(name))
+            self.assertEqual(len(pairs), count, name)
+            self.assertTrue(all(tapped == focused for tapped, focused in pairs), name)
+            self.assertEqual(self.read(name).count("focus-field.yaml"), count, name)
+
+    def test_a_control_already_in_view_is_not_swiped_behind_the_sheet_title(self):
+        helper = self.read("show-in-sheet.yaml")
+        ios, android = helper.split("platform: iOS")[1].split("platform: Android")
+        self.assertIn("visibilityPercentage: 100", ios)
+        self.assertIn("centerElement: false", ios)
+        self.assertIn("centerElement: true", android)
+        self.assertEqual(helper.count("id: '${TARGET}'"), 2)
+        self.assertNotIn("tapOn", helper)
+        for name, target in [("product-finance.yaml", "form-amount"), ("accounting-payment.yaml", "form-reference"),
+                             ("product-accounting.yaml", "invoice-preview"), ("product-services.yaml", "product-review")]:
+            flow = self.read(name)
+            self.assertEqual(flow.count("show-in-sheet.yaml"), 1, name)
+            self.assertIn("    file: show-in-sheet.yaml\n    env:\n      TARGET: " + target + '\n- tapOn:\n    id: "' + target + '"\n', flow)
 
     def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
         # Run 49086940375: the farm's project entry arrived after the 5 s wait on

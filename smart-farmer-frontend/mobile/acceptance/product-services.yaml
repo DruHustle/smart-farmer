@@ -53,6 +53,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-note"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-note
 - inputText: "Native accepted booking request"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
@@ -63,12 +67,10 @@ appId: onesa.smartfarmer
 - assertVisible:
     id: "form-note"
     text: '^Native accepted booking request$'
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "product-review"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: product-review
 - tapOn:
     id: "product-review"
 - scrollUntilVisible:
