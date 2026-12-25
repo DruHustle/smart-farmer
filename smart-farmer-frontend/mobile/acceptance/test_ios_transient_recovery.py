@@ -286,6 +286,22 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertIn("<Sheet title={screen === 'sync' ? t.outbox : screen ? c(language, screen) : t.more} visible={Boolean(screen)}", more)
         self.assertNotIn("closeTestID", more)
 
+    def test_a_field_tapped_after_a_swipe_has_a_keyboard_before_typing(self):
+        helper = self.read("focus-field.yaml")
+        self.assertIn("platform: iOS", helper)
+        self.assertEqual(helper.count("- tapOn:"), 1)
+        self.assertEqual(helper.count("id: '${FIELD}'"), 1)
+        self.assertRegex(helper, r"when:\n\s+notVisible:\n\s+id: '\^inputView\$'\n\s+commands:\n\s+- tapOn:")
+        self.assertNotIn("inputText", helper)
+        used = re.compile(r"- tapOn:\n    id: [\"']?([\w-]+)[\"']?\n- runFlow:\n    file: focus-field\.yaml\n    env:\n      FIELD: ([\w-]+)\n(?:#[^\n]*\n)*- (?:inputText|eraseText)")
+        expected = {"accounting-payment.yaml": 2, "product-accounting.yaml": 5, "product-finance.yaml": 3,
+                    "product-market.yaml": 1, "product-services.yaml": 1, "forum-author.yaml": 2, "forum-offline.yaml": 1}
+        for name, count in expected.items():
+            pairs = used.findall(self.read(name))
+            self.assertEqual(len(pairs), count, name)
+            self.assertTrue(all(tapped == focused for tapped, focused in pairs), name)
+            self.assertEqual(self.read(name).count("focus-field.yaml"), count, name)
+
     def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
         # Run 49086940375: the farm's project entry arrived after the 5 s wait on
         # the large-font iPad, where one hierarchy fetch takes up to 10 s. The

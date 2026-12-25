@@ -39,6 +39,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: forum-compose-body
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: forum-compose-body
 - inputText: <b>Native synthetic farming discussion.</b>
 - runFlow: dismiss-keyboard.yaml
 - assertVisible:
@@ -107,6 +111,10 @@ appId: onesa.smartfarmer
     centerElement: true
 - tapOn:
     id: forum-compose-body
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: forum-compose-body
 - inputText: Native reviewed forum note.
 - runFlow: dismiss-keyboard.yaml
 - assertVisible:

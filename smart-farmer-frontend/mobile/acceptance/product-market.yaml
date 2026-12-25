@@ -33,6 +33,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-quantity"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-quantity
 - inputText: "2"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:

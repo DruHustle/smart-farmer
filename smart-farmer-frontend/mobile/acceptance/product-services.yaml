@@ -53,6 +53,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-note"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-note
 - inputText: "Native accepted booking request"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:

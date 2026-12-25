@@ -41,6 +41,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: forum-compose-body
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: forum-compose-body
 - inputText: Synthetic unshared offline forum text.
 - runFlow: dismiss-keyboard.yaml
 - assertVisible:

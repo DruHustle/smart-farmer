@@ -96,6 +96,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-amount"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-amount
 - inputText: "12.50"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
@@ -114,6 +118,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-currency"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-currency
 - inputText: "USD"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
@@ -132,6 +140,10 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "form-note"
+- runFlow:
+    file: focus-field.yaml
+    env:
+      FIELD: form-note
 - inputText: "Native accepted expense"
 - runFlow: dismiss-keyboard.yaml
 - scrollUntilVisible:
