@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {previewFeatures, previewDestination} from '../src/lib/preview.ts';
-import {destination, pages} from '../src/lib/destination.ts';
+import {demoPages, destination, pages} from '../src/lib/destination.ts';
 import {catalog} from '../src/locales.ts';
 
 test('the signed-out preview shows nine distinct features, each returning to a recognised app route', () => {
@@ -17,7 +17,7 @@ test('the signed-out preview shows nine distinct features, each returning to a r
 });
 
 test('every preview word exists in English, Shona and isiNdebele', () => {
-  const keys = new Set(['previewTitle', 'previewIntro', 'previewOpen', 'previewNavigation', 'previewFeatures', 'previewMobileApps', 'mobileTitle', 'mobileComingSoon']);
+  const keys = new Set(['previewTitle', 'previewIntro', 'previewOpen', 'exploreDemo', 'demoOpenPage', 'previewNavigation', 'previewFeatures', 'previewMobileApps', 'mobileTitle', 'mobileComingSoon']);
   for (const feature of previewFeatures) {
     keys.add(feature.title); keys.add(feature.text);
     if (feature.pending) keys.add(feature.pending);
@@ -35,7 +35,9 @@ test('the static feature tour has no farm data or API access', () => {
   for (const source of [component, data]) {
     assert.doesNotMatch(source, /\bfetch\(|\brequest\(|lib\/api|Vault|localStorage|sessionStorage/);
   }
-  // Every card carries a sign-in action named after its feature.
+  // Every card opens its feature in the demo; one the demo leaves out would keep a named sign-in action.
+  assert.ok(previewFeatures.every(({page}) => demoPages.includes(page)));
+  assert.match(component, /href=\{demoPagePath\(feature\.page\)\} aria-label=\{`\$\{t\.demoOpenPage\}: \$\{title\}`\}/);
   assert.match(component, /aria-label=\{`\$\{t\.previewOpen\}: \$\{title\}`\}/);
 });
 

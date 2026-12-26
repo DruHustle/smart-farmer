@@ -6,7 +6,7 @@ import {apiOrigin, request, jsonBody} from './lib/api';
 import {hasSavedFarmPasswordRecords, Vault} from './lib/vault';
 import {nativeReturnLink} from './lib/native-return';
 import {beginOnesa, finishOnesa, type OnesaConfig} from './lib/onesa';
-import {destination, pagePath, registrationReturn, registrationUrl, rememberRegistration, takeRegistration, type Page} from './lib/destination';
+import {demoPath, destination, pagePath, registrationReturn, signInHash, registrationUrl, rememberRegistration, takeRegistration, type Page} from './lib/destination';
 import {PublicPreview} from './components/PublicPreview';
 import {GuestMarket} from './components/GuestMarket';
 import {isGuestTab, type GuestTab} from './lib/preview';
@@ -34,6 +34,8 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   // A shared listing or a market/services link opens with the public offers in view.
   const guestSection = useRef(Boolean(new URLSearchParams(location.search).get('listing')) || isGuestTab(destination(location).page));
   const signInCard = useRef<HTMLElement>(null);
+  // The demo's Sign in button arrives here with this hash; it starts sign-in once, like a click on Sign in.
+  const arrivedToSignIn = useRef(location.hash === signInHash);
   const afterLogin = useRef(onLogin);
   const words = useRef(t);
   afterLogin.current = onLogin;
@@ -85,6 +87,13 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   }, [onesa, accountLanguage]);
 
   useEffect(() => {
+    if (!arrivedToSignIn.current || !onesa && !localCredentials && !configFailure) return;
+    arrivedToSignIn.current = false;
+    // signInFor puts the address without the hash in the history, so Back shows this page and does not start again.
+    signInFor(location.pathname + location.search);
+  }, [onesa, localCredentials, configFailure]);
+
+  useEffect(() => {
     if (!guestTab || !guestSection.current) return;
     guestSection.current = false;
     document.getElementById('guest-market')?.scrollIntoView({block: 'start', behavior: scrollMotion()});
@@ -109,7 +118,7 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       return;
     }
     signInCard.current?.scrollIntoView({block: 'center', behavior: scrollMotion()});
-    signInCard.current?.querySelector<HTMLElement>('input, button.onesa-signin, a, button')?.focus();
+    signInCard.current?.querySelector<HTMLElement>('input, a, button')?.focus();
   }
 
   async function signIn(username: string, password: string) {
@@ -156,21 +165,24 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       await signIn(username, password);
     } catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}
   }
+  const hostedSignIn = !localCredentials && mode === 'signIn', deleting = destination(location).page === 'account-deletion';
+  // One Sign in button: in the opening bar, or beside the explanation for someone who came to delete an account.
+  const signInButton = mode !== 'offlineUnlock' && onesa ? <button type="button" className="primary onesa-signin" disabled={busy} onClick={() => {
+    setBusy(true); void beginOnesa(onesa, accountLanguage).catch(error => {setBusy(false); setMessage(errorLabel(t, error));});
+  }}>{t.signIn}</button> : hostedSignIn && !configFailure ? <button type="button" className="primary onesa-signin" disabled aria-busy="true">{t.signIn}</button> : null;
+  const exploreDemo = <a className="primary explore-demo" href={demoPath}>{t.exploreDemo}<Icon name="chevron" size={18}/></a>;
   const accountLinks: Mode[] = localCredentials ? ['join', 'recover'] : [];
   if (mode === 'offlineUnlock' && !localCredentials) accountLinks.push('signIn');
   if (mode !== 'offlineUnlock' && savedFarmRecords) accountLinks.push('offlineUnlock');
   if (nativeLink) return <main className="auth-screen"><section className="auth-card"><h1><BrandLockup/></h1><a className="primary" href={nativeLink}>{t.returnToApp}</a></section></main>;
   if (createdAccount) return <div className="auth-screen"><main className="recovery-screen"><BrandLockup/><section className="auth-card"><h1>{t.recoveryCode}</h1><p>{t.keepCode}</p><div className="secret-result"><code>{createdAccount.recoveryCode}</code></div><p className="muted small">{t.recoveryHint}</p>{message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy} onClick={() => void continueAfterRegistration()}>{busy ? t.working : t.savedCode}</button></section></main></div>;
   if (challenge) return <div className="auth-screen"><main className="recovery-screen"><BrandLockup/><section className="auth-card"><h1>{t.recoverDrafts}</h1><p className="muted">{t.recoveryArchiveHint}</p><form className="form-grid" onSubmit={async e => {e.preventDefault(); const previous = String(new FormData(e.currentTarget).get('previousPassword')); setBusy(true); setMessage(''); try {const v = await Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial, previous); onLogin(v);} catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}}}><Field label={t.previousPassword}><input name="previousPassword" type="password" required autoComplete="current-password"/></Field><button className="primary" disabled={busy}>{t.recoverDrafts}</button><button type="button" className="secondary" disabled={busy} onClick={() => {setBusy(true); void Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial).then(onLogin).catch(error => setMessage(errorLabel(t, error))).finally(() => setBusy(false));}}>{t.freshCache}</button>{message && <p className="notice error" role="alert">{message}</p>}</form></section></main></div>;
-  return <div className="auth-screen"><div className="auth-hero"><div className="field-hero-photo" aria-hidden="true"/><header className="auth-top"><BrandLockup href="/"/><nav className="auth-section-links" aria-label={t.previewNavigation}><a href="#features">{t.previewFeatures}</a><a href="#mobile-apps">{t.previewMobileApps}</a></nav><Field label={t.language}><select aria-label={t.language} value={language} onChange={e => onLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select></Field></header>
-    <main className="auth-main"><section className="auth-intro"><h1>{t.welcome}</h1><p>{t.intro}</p></section>
-      <section className={!localCredentials && mode === 'signIn' ? 'auth-card hero-signin' : 'auth-card'} ref={signInCard}>{localCredentials && <div className="auth-tabs"><button type="button" className={mode === 'signIn' ? 'selected' : ''} onClick={() => {setMode('signIn'); setMessage('');}}>{t.signIn}</button><button type="button" className={mode === 'register' ? 'selected' : ''} onClick={() => {setMode('register'); setMessage('');}}>{t.register}</button></div>}
-        <h2>{t[mode]}</h2>{destination(location).page === 'account-deletion' && <div className="notice deletion-notice"><strong>{t.deletionTitle}</strong><p>{t.deletionInfo}</p></div>}
+  return <div className="auth-screen"><div className="auth-hero"><div className="field-hero-photo" aria-hidden="true"/><header className="auth-top"><BrandLockup href="/"/><nav className="auth-section-links" aria-label={t.previewNavigation}><a href="#features">{t.previewFeatures}</a><a href="#mobile-apps">{t.previewMobileApps}</a></nav><Field label={t.language}><select aria-label={t.language} value={language} onChange={e => onLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select></Field>{!deleting && signInButton}</header>
+    <main className="auth-main"><section className="auth-intro"><h1>{t.welcome}</h1><p>{t.intro}</p>{!hostedSignIn && !deleting && exploreDemo}</section>
+      <section className={hostedSignIn ? 'auth-card hero-signin' : 'auth-card'} ref={signInCard}>{localCredentials && <div className="auth-tabs"><button type="button" className={mode === 'signIn' ? 'selected' : ''} onClick={() => {setMode('signIn'); setMessage('');}}>{t.signIn}</button><button type="button" className={mode === 'register' ? 'selected' : ''} onClick={() => {setMode('register'); setMessage('');}}>{t.register}</button></div>}
+        <h2>{t[mode]}</h2>{deleting && <div className="notice deletion-notice"><strong>{t.deletionTitle}</strong><p>{t.deletionInfo}</p></div>}
         {mode !== 'offlineUnlock' && configFailure && <p className="hero-status" role="status">{t.onesa_unavailable} <button type="button" className="text-button" onClick={() => setConfigAttempt(n => n + 1)}>{t.retry}</button></p>}{mode === 'offlineUnlock' && <p className="muted">{t.offlineUnlockHint}</p>}{mode === 'recover' && <p className="muted">{t.recoveryHint}</p>}
-        {mode !== 'offlineUnlock' && onesa && <button type="button" className="primary onesa-signin" disabled={busy} onClick={() => {
-          setBusy(true); void beginOnesa(onesa,accountLanguage).catch(error => {setBusy(false);setMessage(errorLabel(t,error));});
-        }}>{t.signIn}</button>}
-        {mode === 'signIn' && !onesa && !localCredentials && !configFailure && <button type="button" className="primary onesa-signin" disabled aria-busy="true">{t.signIn}</button>}
+        {deleting ? signInButton : hostedSignIn && exploreDemo}
         {!localCredentials && mode !== 'offlineUnlock' && (onesa?.signup === true
             ? <button type="button" className="text-button" disabled={busy} onClick={() => {
                 setBusy(true);

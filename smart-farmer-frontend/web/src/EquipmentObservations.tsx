@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import type {Lang} from './types';
+import {apiFetch} from './lib/api';
 
 type Observation = {
   gatewayId:string; sourceId:string; eventId:string; kind:'measurement'|'equipment_status';
@@ -18,8 +19,7 @@ export function EquipmentObservations({farmId,session,lang}:{
     if(!farmId || !session)return;
     const controller=new AbortController();
     setState({farmId,status:'loading',items:[]});
-    void fetch((import.meta.env.VITE_API_URL || 'http://localhost:3000')+
-      '/v1/farms/'+encodeURIComponent(farmId)+'/equipment/observations',{
+    void apiFetch('/v1/farms/'+encodeURIComponent(farmId)+'/equipment/observations',{
       headers:{Authorization:'Bearer '+session},signal:controller.signal
     }).then(async response=>{
       if(!response.ok)throw new Error('observations unavailable');

@@ -19,7 +19,7 @@ function watchSignedOut(page) {
 }
 
 /** Routes Onesa sign-in through a synthetic issuer that returns straight to the Farmer callback. */
-async function syntheticOnesa(page, ui, api, language) {
+export async function syntheticOnesa(page, ui, api, language) {
   const issuer = 'https://farmer-provider.example.test/';
   const callback = ui + '/auth/onesa/callback';
   const headers = {'Access-Control-Allow-Origin': ui, 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type'};
@@ -48,7 +48,7 @@ async function syntheticOnesa(page, ui, api, language) {
   });
 }
 
-async function accessible(page, selector) {
+export async function accessible(page, selector) {
   const result = await new AxeBuilder({page}).include(selector).analyze();
   assert.deepEqual(result.violations.filter(item => ['critical', 'serious'].includes(item.impact)).map(item => ({id: item.id, nodes: item.nodes.length})), [], selector);
 }
@@ -59,7 +59,7 @@ async function openContext(browser, language, width) {
   return context;
 }
 
-// Signed-out visitors see Farmer's features first; a feature action signs in and returns to that feature.
+// Signed-out visitors see Farmer's features first; each opens in the demo, and signing in returns to the chosen feature.
 export async function previewJourney(browser, ui, api, catalog) {
   for (const [language, width] of [['sn', 1280], ['nd', 320], ['en', 390]]) {
     const t = catalog[language];
@@ -82,7 +82,7 @@ export async function previewJourney(browser, ui, api, catalog) {
       assert.equal(await preview.getByRole('article').count(), 9);
       for (const title of [t.previewTodayTitle, t.previewFarmTitle, t.previewAdviceTitle, t.previewWeatherTitle, t.market, t.services, t.previewAccountingTitle, t.previewRecordsTitle, t.forum]) {
         await preview.getByRole('heading', {name: title, exact: true}).waitFor();
-        const box = await preview.getByRole('button', {name: `${t.previewOpen}: ${title}`, exact: true}).boundingBox();
+        const box = await preview.getByRole('link', {name: `${t.demoOpenPage}: ${title}`, exact: true}).boundingBox();
         assert.ok(box && box.height >= 44, `${title} action is a full-size tap target`);
       }
       // Only the features with public offers offer guest browsing.
@@ -105,10 +105,15 @@ export async function previewJourney(browser, ui, api, catalog) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll on account deletion at ${width}px`);
       await page.goto(ui);
       await preview.waitFor();
+      // A feature opens in the demo; its sign-in link leads to the same feature of the visitor's own farm.
+      await preview.getByRole('link', {name: `${t.demoOpenPage}: ${t.market}`, exact: true}).click();
+      await page.waitForURL(ui + '/demo?page=market');
+      const bar = page.getByRole('region', {name: t.demoLine});
+      await bar.waitFor();
       signedOut.stop();
 
       const exchange = page.waitForResponse(api + '/v1/onesa/sessions');
-      await preview.getByRole('button', {name: `${t.previewOpen}: ${t.market}`, exact: true}).click();
+      await bar.getByRole('link', {name: t.signIn, exact: true}).click();
       assert.equal((await exchange).status(), 200);
       await page.waitForURL(ui + '/?page=market');
       const current = page.locator('nav [aria-current=page]:visible').first();

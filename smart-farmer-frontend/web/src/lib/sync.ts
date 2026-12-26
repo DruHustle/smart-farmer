@@ -1,5 +1,5 @@
 import type {OutboxItem} from '../types';
-import type {Vault} from './vault';
+import type {FarmVault} from './vault';
 /** Field records only. Purchases, bookings, permissions and actuator commands never queue. */
 export function isQueueable(path: string, method: string): boolean {
   return method === 'POST' && /^\/v1\/farms\/[^/]+\/(activities|projects\/[^/]+\/(events|records)|weather\/observations|assets\/[^/]+\/usage|incidents|media)$/.test(path)
@@ -7,7 +7,7 @@ export function isQueueable(path: string, method: string): boolean {
 }
 export type PendingRecord = Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'>;
 /** Save one user action and all its media references in one encrypted transaction. */
-export async function queueRecords(vault: Vault, entries: PendingRecord[]): Promise<void> {
+export async function queueRecords(vault: FarmVault, entries: PendingRecord[]): Promise<void> {
   if (!entries.length || entries.some(entry => !isQueueable(entry.path, entry.method))) throw new Error('unsafe_outbox_route');
   await vault.mutate(next => {
     const createdAt = new Date().toISOString();
@@ -20,7 +20,7 @@ export async function queueRecords(vault: Vault, entries: PendingRecord[]): Prom
   });
 }
 export type Send = (entry: OutboxItem, payload: Record<string, unknown>) => Promise<unknown>;
-export async function drainOutbox(vault: Vault, send: Send, includeMedia: boolean, now = () => Date.now()): Promise<void> {
+export async function drainOutbox(vault: FarmVault, send: Send, includeMedia: boolean, now = () => Date.now()): Promise<void> {
   for (const entry of vault.snapshot().outbox) {
     if (vault.snapshot().requiresAuth) return;
     if (vault.snapshot().farms.some(farm => farm.id === entry.farmId && farm.role === 'viewer')) continue;

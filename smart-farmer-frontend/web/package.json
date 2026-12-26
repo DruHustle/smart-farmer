@@ -12,7 +12,8 @@
     "test": "node --test test/*.test.mjs",
     "test:browser": "node test/browser.mjs",
     "test:e2e": "node test/browser.mjs",
-    "test:forum": "node test/forum-browser-runner.mjs"
+    "test:forum": "node test/forum-browser-runner.mjs",
+    "test:demo": "node test/browser-demo.mjs"
   },
   "dependencies": {
     "@fontsource/league-spartan": "5.3.0",

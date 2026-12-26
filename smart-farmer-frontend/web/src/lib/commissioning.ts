@@ -1,5 +1,5 @@
 import type {Farm, FarmData} from '../types.ts';
-import type {Vault} from './vault';
+import type {FarmVault} from './vault';
 
 export const commissioningChecks = ['identityVerified', 'mappingVerified', 'localInterlocksVerified', 'manualOverrideVerified', 'networkLossVerified', 'feedbackVerified'] as const;
 export type CommissioningMethod = 'managed_mfa' | 'password';
@@ -28,7 +28,7 @@ export function buildCommissioningDraft(form: FormData, id: string, version: num
     evidence: String(form.get('evidence') ?? '')};
 }
 /** This encrypted draft is never put in the outbox or submitted on return. */
-export async function saveCommissioningDraft(vault: Vault, farm: Farm, assetId: string, draft: CommissioningDraft, submitted = false) {
+export async function saveCommissioningDraft(vault: FarmVault, farm: Farm, assetId: string, draft: CommissioningDraft, submitted = false) {
   await vault.mutate(next => {
     if (farm.role !== 'owner' || next.farms.find(item => item.id === farm.id)?.role !== 'owner') throw new Error('forbidden');
     const data = next.data[farm.id];
@@ -54,13 +54,13 @@ export function definiteCommissioningRejection(error: unknown, earlierUncertain:
     error.message === 'commissioning_incomplete' && incompleteChecks);
   return [400, 401, 403, 404, 409, 422].includes(status);
 }
-export async function allowCommissioningReview(vault: Vault, farmId: string, assetId: string, id: string) {
+export async function allowCommissioningReview(vault: FarmVault, farmId: string, assetId: string, id: string) {
   await vault.mutate(next => {
     const review = commissioningReview(next.data[farmId], assetId);
     if (review?.payload.id === id) review.submitted = false;
   });
 }
-export async function clearCommissioningDraft(vault: Vault, farmId: string, assetId: string, id: string) {
+export async function clearCommissioningDraft(vault: FarmVault, farmId: string, assetId: string, id: string) {
   await vault.mutate(next => {
     const data = next.data[farmId];
     if (data?.resources && commissioningDraft(data, assetId)?.id === id) delete data.resources[draftKey(assetId)];
