@@ -122,7 +122,8 @@ photos and files, exports, orders, bookings, publishing, forum posts, advisor qu
 for people, equipment set-up, security cameras, notifications, settings, sync and support are left out
 (`demoPages` in `src/lib/destination.ts`).
 
-`npm run test:demo` runs the demo's browser journeys against the last `npm run build`; it needs no API or database.
+`npm run test:demo` runs the demo's browser journeys, and Today of a signed-in farmer with incomplete data, against the
+last `npm run build`; it needs no API or database.
 The full browser suite runs the same journeys.
 
 ### Production release order

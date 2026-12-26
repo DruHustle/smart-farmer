@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {demoPage, demoPagePath, demoPages, demoPath, destination, isDemoAddress, pages, signInAddress} from '../src/lib/destination.ts';
 import {animalsNeedingCare, weatherToday} from '../src/lib/farm-glance.ts';
-import {isLowStock} from '../src/lib/low-stock.ts';
+import {hasAlertLevel, isLowStock} from '../src/lib/low-stock.ts';
 import {farmDate} from '../src/lib/time.ts';
 import {catalog} from '../src/locales.ts';
 import {createBackend} from '../src/demo/backend.ts';
@@ -136,6 +136,24 @@ test('the sample farm leads with what a farmer looks for, whatever the hour', as
   assert.equal(weatherToday({time: ['2020-01-01T00:00:00Z'], temperature_2m: [20]}, timezone), null);
 });
 
+test('an unknown rain amount is unknown, not 0 mm', () => {
+  const now = new Date('2027-01-10T08:00:00Z'), time = ['2027-01-10T06:00:00Z', '2027-01-10T07:00:00Z', '2027-01-11T07:00:00Z'], temperature_2m = [20, 24, 30];
+  const rain = precipitation => weatherToday({time, temperature_2m, precipitation}, timezone, now).rain;
+  for (const unknown of [[null, null, 3], [1.5, null, 3], [1.5], undefined]) assert.equal(rain(unknown), null, JSON.stringify(unknown));
+  assert.equal(rain([0, 0, null]), 0);
+  assert.equal(rain([1.5, 0.5, null]), 2);
+  // The other values of the day do not depend on it.
+  assert.deepEqual(weatherToday({time, temperature_2m, precipitation: [null, null]}, timezone, now), {low: 20, high: 24, rain: null, wind: null});
+});
+
+test('only an item with an alert level can be said to be running low or not', () => {
+  for (const reorder_level of [null, undefined, '']) {
+    assert.equal(hasAlertLevel({reorder_level}), false);
+    assert.equal(isLowStock({quantity: 0, reserved_quantity: 0, reorder_level}), false);
+  }
+  for (const reorder_level of [0, '0', 25]) assert.equal(hasAlertLevel({reorder_level}), true);
+});
+
 test('changes stay in this one copy, follow the usual rules and keep the money screens in step', async () => {
   const {answer, setLanguage} = createBackend('en'), other = createBackend('en');
   const get = async (path, from = answer) => {const value = await from(`${base}/${path}`, {}); return value.items ?? value;};
@@ -164,6 +182,97 @@ test('changes stay in this one copy, follow the usual rules and keep the money s
   // Another visitor, or the same one after a reload, starts from the untouched sample.
   assert.equal((await get('tasks', other.answer)).find(row => row.id === task.id).status, 'planned');
   assert.equal((await get('stock', other.answer)).find(row => row.id === ids.layerFeed).quantity, 140);
+});
+
+test('a refused record changes nothing, so the corrected one counts once', async () => {
+  const observedAt = new Date().toISOString();
+  /** Sends the same record twice: refused as it is, then corrected. Between the two the whole farm must be as before. */
+  const correct = async ({path, method = 'POST', body, wrong, refused, watch}) => {
+    const {answer} = createBackend('en'), look = async () => structuredClone(await Promise.all(watch.map(item => answer(`${base}/${item}`, {}))));
+    const before = await look();
+    await assert.rejects(answer(`${base}/${path}`, json({...body, ...wrong}, method)), {message: refused}, path);
+    assert.deepEqual(await look(), before, `${path} left nothing behind`);
+    await answer(`${base}/${path}`, json(body, method));
+    const read = async item => {const value = await answer(`${base}/${item}`, {}); return value.items ?? value;};
+    return {read, item: async (list, id) => (await read(list)).find(row => row.id === id), before: (list, id) => before[watch.indexOf(list)].items.find(row => row.id === id)};
+  };
+  const watch = ['tasks', 'stock', 'expenses', 'projects', 'activities', 'reports/summary'];
+  const task = (await createBackend('en').answer(`${base}/tasks`, {})).items.find(row => row.status === 'planned');
+  const linked = {taskId: task.id, taskVersion: task.version};
+
+  const cost = {id: crypto.randomUUID(), projectId: ids.river, kind: 'cost', observedAt, note: 'Hired pump', amount: 77, currency: 'USD', ...linked};
+  let farm = await correct({path: 'activities', body: cost, wrong: {currency: 'ZWG'}, refused: 'demo_one_currency', watch});
+  assert.equal((await farm.item('tasks', task.id)).status, 'completed');
+  assert.equal((await farm.read('expenses')).filter(row => row.note === 'Hired pump').length, 1);
+
+  const feed = {id: crypto.randomUUID(), projectId: ids.layers, kind: 'input_use', observedAt, note: 'Fed', stockItemId: ids.layerFeed, quantity: 50, unit: 'kg', ...linked};
+  farm = await correct({path: 'activities', body: feed, wrong: {quantity: 5000}, refused: 'insufficient_stock', watch});
+  assert.equal((await farm.item('tasks', task.id)).status, 'completed');
+  assert.equal((await farm.item('stock', ids.layerFeed)).quantity, 90);
+
+  const sale = {id: crypto.randomUUID(), type: 'egg_sale', observedAt, count: 300, stockItemId: ids.eggs, amount: 40, currency: 'USD', note: 'Ten trays', metadata: {}};
+  farm = await correct({path: `projects/${ids.layers}/events`, body: sale, wrong: {currency: 'ZWG'}, refused: 'demo_one_currency', watch: [...watch, `stock/${ids.eggs}/movements`, `projects/${ids.layers}/events`]});
+  assert.deepEqual([farm.before('stock', ids.eggs).quantity, (await farm.item('stock', ids.eggs)).quantity], [1260, 960]);
+  // The other way round: the price is right, the store is too small.
+  farm = await correct({path: `projects/${ids.layers}/events`, body: {...sale, id: crypto.randomUUID()}, wrong: {count: 9000}, refused: 'insufficient_stock', watch});
+  assert.equal((await farm.item('stock', ids.eggs)).quantity, 960);
+
+  const work = (await createBackend('en').answer(`${base}/assets/${ids.pump}/maintenance`, {})).items.find(row => row.status !== 'completed');
+  farm = await correct({path: `maintenance/${work.id}`, method: 'PATCH', body: {version: work.version, status: 'completed', amount: 30, currency: 'USD', performedAt: observedAt, note: 'New seal'}, wrong: {currency: 'ZWG'}, refused: 'demo_one_currency', watch: [...watch, `assets/${ids.pump}/maintenance`]});
+  assert.equal((await farm.item(`assets/${ids.pump}/maintenance`, work.id)).status, 'completed');
+  assert.equal((await farm.read('expenses')).filter(row => row.note === 'New seal').length, 1);
+
+  const packs = {kind: 'consumption', packCount: 2, observedAt, reason: 'Opened two bags', amount: 77, currency: 'USD'};
+  farm = await correct({path: `stock/${ids.layerFeed}/packs`, body: packs, wrong: {packCount: 9}, refused: 'insufficient_stock', watch: [...watch, `stock/${ids.layerFeed}/movements`]});
+  assert.deepEqual((await farm.read('expenses')).filter(row => row.note === 'Opened two bags').map(row => row.amount), [77]);
+  assert.equal((await farm.item('stock', ids.layerFeed)).quantity, 40);
+  farm = await correct({path: `stock/${ids.layerFeed}/movements`, body: {kind: 'consumption', quantity: 40, observedAt, reason: 'Loose feed', amount: 5, currency: 'USD'}, wrong: {quantity: 400}, refused: 'insufficient_stock', watch});
+  assert.deepEqual([(await farm.item('stock', ids.layerFeed)).quantity, (await farm.read('expenses')).filter(row => row.note === 'Loose feed').length], [100, 1]);
+});
+
+test('sensors stay with their fields when a visitor adds a project', async () => {
+  const {answer} = createBackend('en'), named = async () => (await answer(`${base}/monitoring`, {})).sensors.map(sensor => [sensor.name, sensor.assetId]);
+  const before = await named();
+  assert.deepEqual(before, [['River Field', ids.river], ['Well Garden', ids.garden], ['Tilapia pond', ids.fish]]);
+  await answer(`${base}/projects`, json({id: crypto.randomUUID(), name: 'My new hens', enterpriseType: 'layer', openingCount: 20, countBasis: 'verified'}));
+  assert.deepEqual(await named(), before);
+});
+
+test('only recorded deaths count as losses, and the rate follows the same rules as a real farm', async () => {
+  const {answer} = createBackend('en'), observedAt = new Date().toISOString();
+  const herd = async id => {const {recordedMortality, mortalityRate, currentCount} = await answer(`${base}/projects/${id}/performance`, {}); return [recordedMortality, mortalityRate, currentCount];};
+  const record = (id, body) => answer(`${base}/projects/${id}/events`, json({id: crypto.randomUUID(), observedAt, note: '-', metadata: {}, ...body}));
+  assert.deepEqual(await herd(ids.broilers), [38, 0.038, 962]);
+  await record(ids.broilers, {type: 'sale', count: 500, amount: 2500, currency: 'USD'});
+  assert.deepEqual(await herd(ids.broilers), [38, 0.038, 462], 'a sold bird is not a dead one');
+  await record(ids.broilers, {type: 'mortality', count: 2});
+  assert.deepEqual(await herd(ids.broilers), [40, 0.04, 460]);
+  await record(ids.broilers, {type: 'mortality', count: 7, historicalOnly: true});
+  assert.deepEqual(await herd(ids.broilers), [40, 0.04, 460], 'history from before the count changes nothing');
+  await record(ids.broilers, {type: 'acquisition', count: 200});
+  assert.deepEqual(await herd(ids.broilers), [40, 40 / 1200, 660], 'bought birds join the group the rate is about');
+
+  // A new herd starts without losses; birds moved into it are counted there and lost nowhere.
+  const hens = crypto.randomUUID();
+  await answer(`${base}/projects`, json({id: hens, name: 'My new hens', enterpriseType: 'broiler', openingCount: 0, countBasis: 'verified'}));
+  assert.deepEqual(await herd(hens), [0, null, 0], 'no animals, no rate');
+  await record(ids.broilers, {type: 'transfer', count: 50, destinationProjectId: hens});
+  await record(hens, {type: 'mortality', count: 5});
+  assert.deepEqual(await herd(hens), [5, 0.1, 45]);
+  assert.deepEqual(await herd(ids.broilers), [40, 40 / 1200, 610]);
+  await record(ids.broilers, {type: 'adjustment', count: 600, metadata: {reason: 'Recount', countBasis: 'verified'}});
+  assert.deepEqual(await herd(ids.broilers), [40, null, 600], 'after a recount the rate is unknown');
+});
+
+test('a total sample weight is shared among the animals that were weighed', async () => {
+  const {answer} = createBackend('en'), observedAt = new Date().toISOString();
+  await answer(`${base}/projects/${ids.broilers}/events`, json({id: crypto.randomUUID(), type: 'sale', count: 500, observedAt, amount: 2500, currency: 'USD', note: '', metadata: {}}));
+  for (const [quantity, unit, measurementBasis] of [[45, 'kg', 'total_sample_weight'], [45000, 'g', 'total_sample_weight'], [1.5, 'kg', 'mean_weight'], [1500, 'g', 'mean_weight']]) {
+    await answer(`${base}/projects/${ids.broilers}/events`, json({id: crypto.randomUUID(), type: 'growth_sample', observedAt: new Date().toISOString(), quantity, unit, note: '', metadata: {sampleSize: 30, measurementBasis}}));
+    const {latestWeightSample, estimatedBiomassKg} = await answer(`${base}/projects/${ids.broilers}/performance`, {});
+    assert.deepEqual([latestWeightSample.averageKg, latestWeightSample.sampleSize, estimatedBiomassKg], [1.5, 30, 693], `${quantity} ${unit} ${measurementBasis}`);
+    await new Promise(done => setTimeout(done, 2));
+  }
 });
 
 test('the sample books balance and agree with each other', async () => {

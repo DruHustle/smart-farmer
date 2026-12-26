@@ -1,7 +1,7 @@
 import {accountRequired, ApiError, type DemoAnswer} from '../lib/api.ts';
 import type {Lang} from '../types';
 import {accountingInvoices, accountingReports, accountingSettings, accountingSummary} from './accounts.ts';
-import {createSample, farmId, managerId, sampleForecast, soilMoisture, timezone, type Money, type Row, type Sample} from './sample.ts';
+import {createSample, farmId, ids, managerId, sampleForecast, soilMoisture, timezone, type Money, type Row, type Sample} from './sample.ts';
 import {inLanguage, keepText, tx, type SampleText} from './text.ts';
 
 type Body = Record<string, unknown>;
@@ -40,30 +40,48 @@ export function createBackend(initial: Lang, clock: () => Date = () => new Date(
     rows.unshift(row);
     return row;
   };
+  // Whatever can refuse a record is checked before its first change, so the corrected one starts from a clean farm.
+  /** The sample farm keeps its books in one currency, as its reports show. */
+  const checkCurrency = (currency: unknown) => {if (currency !== 'USD') throw refuse('demo_one_currency', 422);};
+  const hasAmount = (body: Body) => body.amount !== undefined && body.amount !== null;
+  /** What a movement leaves in the store; refused when there is not enough. */
+  const stockAfter = (itemId: string, quantity: number) => {
+    const left = Math.round((number(find(data.stock, itemId).quantity) + quantity) * 1e6) / 1e6;
+    if (left < 0) throw refuse('insufficient_stock');
+    return left;
+  };
   const spend = (id: string, projectId: unknown, category: string, amount: unknown, currency: unknown, when: unknown, note: unknown, kind: Money['kind'] = 'cost') => {
-    // The sample farm keeps its books in one currency, as its reports show.
-    if (currency !== 'USD') throw refuse('demo_one_currency', 422);
+    checkCurrency(currency);
     data.ledger.push({id, kind, projectId: typeof projectId === 'string' && projectId ? projectId : null, category, amount: number(amount), at: String(when), note: String(note ?? '')});
   };
   const move = (itemId: string, kind: string, quantity: number, when: unknown, note: unknown) => {
-    const item = find(data.stock, itemId), left = Math.round((number(item.quantity) + quantity) * 1e6) / 1e6;
-    if (left < 0) throw refuse('insufficient_stock');
+    const left = stockAfter(itemId, quantity), item = find(data.stock, itemId);
     item.quantity = left; item.version = number(item.version) + 1;
     data.movements.unshift({id: crypto.randomUUID(), item: itemId, kind, quantity, unit: item.unit, observed_at: String(when), note: (note ?? '') as string | SampleText});
     return item;
   };
+  /** A movement and its price are booked together or not at all. */
+  const movePriced = (itemId: string, quantity: number, body: Body) => {
+    stockAfter(itemId, quantity);
+    if (hasAmount(body)) spend(crypto.randomUUID(), find(data.stock, itemId).project_id, 'other', body.amount, body.currency, body.observedAt, body.reason);
+    return move(itemId, String(body.kind), quantity, body.observedAt, body.reason);
+  };
 
-  function finishTask(body: Body) {
-    if (!body.taskId) return;
+  /** The task a record finishes, still as the form knew it. */
+  function linkedTask(body: Body) {
+    if (!body.taskId) return null;
     const task = find(data.tasks, String(body.taskId));
     if (body.taskVersion !== task.version) throw refuse('version_conflict');
-    Object.assign(task, {status: 'completed', evidence: body.note || '—', version: number(task.version) + 1});
+    return task;
   }
   function recordActivity(body: Body, id: string) {
     if (data.activities.some(item => item.id === id)) return {id};
     project(String(body.projectId));
-    finishTask(body);
-    if (body.stockItemId) move(String(body.stockItemId), String(body.kind), body.kind === 'harvest' ? number(body.quantity) : -number(body.quantity), body.observedAt, body.note);
+    const task = linkedTask(body), used = body.kind === 'harvest' ? number(body.quantity) : -number(body.quantity);
+    if (body.stockItemId) stockAfter(String(body.stockItemId), used);
+    if (body.kind === 'cost') checkCurrency(body.currency);
+    if (task) Object.assign(task, {status: 'completed', evidence: body.note || '—', version: number(task.version) + 1});
+    if (body.stockItemId) move(String(body.stockItemId), String(body.kind), used, body.observedAt, body.note);
     if (body.kind === 'cost') spend(crypto.randomUUID(), body.projectId, 'other', body.amount, body.currency, body.observedAt, body.note);
     return add(data.activities, {id, project_id: body.projectId, kind: body.kind, observed_at: body.observedAt, recorded_at: stamp(), note: body.note ?? '', quantity: body.quantity ?? null, unit: body.unit ?? null, amount: body.amount ?? null, currency: body.currency ?? null});
   }
@@ -78,14 +96,19 @@ export function createBackend(initial: Lang, clock: () => Date = () => new Date(
       const after = type === 'adjustment' ? count : ['acquisition', 'stocking'].includes(type) ? before + count : ['mortality', 'sale', 'harvest', 'transfer'].includes(type) ? before - count : before;
       if (after < 0) throw refuse('insufficient_animals');
       const effect = {feed: -quantity, harvest: quantity, egg_collection: count, egg_consumption: -count, egg_loss: -count, egg_sale: -count}[type];
+      if (effect && body.stockItemId) stockAfter(String(body.stockItemId), effect);
+      if (hasAmount(body)) checkCurrency(body.currency);
       if (effect && body.stockItemId) move(String(body.stockItemId), type, effect, body.observedAt, body.note);
-      if (body.amount !== undefined && body.amount !== null) spend(crypto.randomUUID(), projectId, 'other', body.amount, body.currency, body.observedAt, body.note, ['sale', 'egg_sale'].includes(type) ? 'revenue' : 'cost');
+      if (hasAmount(body)) spend(crypto.randomUUID(), projectId, 'other', body.amount, body.currency, body.observedAt, body.note, ['sale', 'egg_sale'].includes(type) ? 'revenue' : 'cost');
       herd.current_count = after;
       if (target && type === 'transfer') {target.current_count = number(target.current_count) + count; target.version = number(target.version) + 1;}
     }
     herd.version = number(herd.version) + 1;
-    return add(data.events, {id, project_id: projectId, type, observed_at: body.observedAt, recorded_at: stamp(), count: body.count ?? null, destination_project_id: body.destinationProjectId ?? null, stock_item_id: body.stockItemId ?? null, quantity: body.quantity ?? null, unit: body.unit ?? null, note: body.note ?? '', metadata: body.metadata ?? {}});
+    return add(data.events, {id, project_id: projectId, type, observed_at: body.observedAt, recorded_at: stamp(), count: body.count ?? null, destination_project_id: body.destinationProjectId ?? null, stock_item_id: body.stockItemId ?? null, quantity: body.quantity ?? null, unit: body.unit ?? null, note: body.note ?? '', metadata: body.metadata ?? {}, historical_only: Boolean(body.historicalOnly)});
   }
+  const counted = (events: Row[], types: string[]) => events.filter(event => types.includes(String(event.type))).reduce((total, event) => total + number(event.count), 0);
+  /** Animals lost before the sample's list of events begins. Later losses are the recorded deaths; a sale also lowers the count. */
+  const earlierLosses = new Map(data.projects.map(row => [row.id, number(row.opening_count) - number(row.current_count) - counted(data.events.filter(event => event.project_id === row.id), ['mortality'])]));
 
   const entries = (query: URLSearchParams) => data.ledger.filter(row => (!query.get('projectId') || row.projectId === query.get('projectId')) && (!query.get('from') || row.at >= query.get('from')!) && (!query.get('to') || row.at < query.get('to')!));
   function report(query: URLSearchParams) {
@@ -103,16 +126,21 @@ export function createBackend(initial: Lang, clock: () => Date = () => new Date(
   }
   const expense = (row: Money) => ({id: row.id, project_id: row.projectId, category: row.category, note: row.note, amount: row.amount, currency: 'USD', observed_at: row.at, source_type: 'documented_expense', reversed: false, accountingManaged: Boolean(row.invoiceId), accountingInvoiceId: row.invoiceId ?? null});
   function performance(id: string) {
-    const row = project(id), events = data.events.filter(event => event.project_id === id), crop = row.enterprise_type === 'crop';
-    const lost = crop ? undefined : number(row.opening_count) - number(row.current_count);
-    const sample = newest(events.filter(event => event.type === 'growth_sample'))[0], weight = sample ? number(sample.quantity) * (sample.unit === 'g' ? 0.001 : 1) : undefined;
+    const recorded = data.events.filter(event => !event.historical_only);
+    const row = project(id), events = recorded.filter(event => event.project_id === id), crop = row.enterprise_type === 'crop';
+    // As on the real farm: only recorded deaths are losses, animals that joined count towards the rate, and a recount leaves the rate unknown.
+    const lost = (earlierLosses.get(id) ?? 0) + counted(events, ['mortality']);
+    const kept = row.opening_count === null ? 0 : number(row.opening_count) + counted(events, ['acquisition', 'stocking']) + counted(recorded.filter(event => event.destination_project_id === id), ['transfer']);
+    const rateKnown = kept > 0 && row.count_basis === 'verified' && !events.some(event => event.type === 'adjustment');
+    const sample = newest(events.filter(event => event.type === 'growth_sample'))[0], weighed = (sample?.metadata ?? {}) as Body;
+    const weight = sample ? number(sample.quantity) / (sample.unit === 'g' ? 1000 : 1) / (weighed.measurementBasis === 'total_sample_weight' ? number(weighed.sampleSize) : 1) : undefined;
     const harvest = data.activities.filter(item => item.project_id === id && item.kind === 'harvest');
     const states = [...new Set(data.tasks.filter(task => task.project_id === id).map(task => String(task.status)))];
     return {
       currentCount: crop ? undefined : row.current_count, openingCount: crop ? undefined : row.opening_count, countBasis: crop ? undefined : row.count_basis, reservedCount: crop ? undefined : 0,
-      recordedMortality: lost, mortalityRate: crop ? undefined : number(lost) / number(row.opening_count), harvestKg: harvest.length ? harvest.reduce((total, item) => total + number(item.quantity), 0) : undefined,
+      recordedMortality: crop ? undefined : lost, mortalityRate: crop ? undefined : rateKnown ? lost / kept : null, harvestKg: harvest.length ? harvest.reduce((total, item) => total + number(item.quantity), 0) : undefined,
       estimatedBiomassKg: weight ? Math.round(weight * number(row.current_count)) : undefined, output: harvest.map(item => ({kind: 'harvest', quantity: item.quantity, unit: item.unit})),
-      latestWeightSample: sample ? {sampleSize: (sample.metadata as Body).sampleSize, averageKg: weight, observedAt: sample.observed_at} : {}, tasks: states.map(status => ({status, count: data.tasks.filter(task => task.project_id === id && task.status === status).length})), restrictions: [], breeding: [], missing: crop || sample ? undefined : ['weight_sample'],
+      latestWeightSample: sample ? {sampleSize: weighed.sampleSize, averageKg: weight, observedAt: sample.observed_at} : {}, tasks: states.map(status => ({status, count: data.tasks.filter(task => task.project_id === id && task.status === status).length})), restrictions: [], breeding: [], missing: crop || sample ? undefined : ['weight_sample'],
     };
   }
   function companion(id: string) {
@@ -130,7 +158,7 @@ export function createBackend(initial: Lang, clock: () => Date = () => new Date(
       const history = values.map((value, index) => ({value, observedAt: new Date(clock().getTime() - (2 + index * 60) * 60_000).toISOString()}));
       return {key, source: 'asset', assetId, gatewayId: null, sourceId: null, edgeAssetId: null, name, metric, value: values[0], unit, quality: 'good', simulated: true, commissioned: false, observedAt: history[0].observedAt, receivedAt: history[0].observedAt, stale: false, staleAfterSeconds: 7200, history};
     };
-    const river = data.projects[0], garden = data.projects[2], pond = data.projects[7];
+    const river = project(ids.river), garden = project(ids.garden), pond = project(ids.fish);
     return {sensors: [reading('soil-river', String(river.id), river.name as SampleText, soilMoisture, '%', [24, 24, 25, 26, 27]), reading('soil-garden', String(garden.id), garden.name as SampleText, soilMoisture, '%', [31, 31, 32, 33]), reading('water-pond', String(pond.id), pond.name as SampleText, tx('Water temperature', 'Kupisa kwemvura', 'Izinga lokutshisa kwamanzi'), '°C', [25.4, 25.2, 24.8, 24.1])], gateways: [], commandCapability: false};
   }
   function trialResult(id: string) {
@@ -188,14 +216,12 @@ export function createBackend(initial: Lang, clock: () => Date = () => new Date(
     ['PUT', at('/stock/:id/reorder-level'), ({ids, body}) => Object.assign(find(data.stock, ids[0]), {reorder_level: body.reorderLevel ?? null})],
     ['GET', at('/stock/:id/movements'), ({ids}) => list(newest(data.movements.filter(row => row.item === ids[0])))],
     ['POST', at('/stock/:id/movements'), ({ids, body}) => {
-      const item = find(data.stock, ids[0]);
-      if (body.amount !== undefined) spend(crypto.randomUUID(), item.project_id, 'other', body.amount, body.currency, body.observedAt, body.reason);
-      return move(ids[0], String(body.kind), ['loss', 'consumption'].includes(String(body.kind)) ? -number(body.quantity) : number(body.quantity), body.observedAt, body.reason);
+      const quantity = number(body.quantity);
+      return movePriced(ids[0], ['loss', 'consumption'].includes(String(body.kind)) ? -quantity : quantity, body);
     }],
     ['POST', at('/stock/:id/packs'), ({ids, body}) => {
-      const item = find(data.stock, ids[0]), quantity = number(body.packCount) * number(item.pack_size);
-      if (body.amount !== undefined) spend(crypto.randomUUID(), item.project_id, 'other', body.amount, body.currency, body.observedAt, body.reason);
-      return move(ids[0], String(body.kind), body.kind === 'purchase' ? quantity : -quantity, body.observedAt, body.reason);
+      const quantity = number(body.packCount) * number(find(data.stock, ids[0]).pack_size);
+      return movePriced(ids[0], body.kind === 'purchase' ? quantity : -quantity, body);
     }],
     ['GET', at('/stock/:id/transfers'), ({ids}) => list(data.transfers.filter(row => row.source_item_id === ids[0] || row.destination_item_id === ids[0]))],
     ['POST', at('/stock/:id/transfers'), ({ids, body, id}) => {
@@ -219,8 +245,9 @@ export function createBackend(initial: Lang, clock: () => Date = () => new Date(
     ['GET', at('/assets/:id/maintenance'), ({ids}) => list(data.maintenance.filter(row => row.asset === ids[0]))],
     ['POST', at('/assets/:id/maintenance'), ({ids, body, id}) => add(data.maintenance, {id, asset: ids[0], title: body.title, status: 'planned', due_at: body.dueAt, interval_days: body.intervalDays ?? null, instructions: body.instructions ?? '', version: 1})],
     ['PATCH', at('/maintenance/:id'), ({ids, body}) => {
+      if (hasAmount(body)) checkCurrency(body.currency);
       const work = change(find(data.maintenance, ids[0]), body, {status: 'status'});
-      if (body.amount !== undefined) spend(crypto.randomUUID(), null, 'equipment', body.amount, body.currency, body.performedAt ?? stamp(), body.note || work.title);
+      if (hasAmount(body)) spend(crypto.randomUUID(), null, 'equipment', body.amount, body.currency, body.performedAt ?? stamp(), body.note || work.title);
       return work;
     }],
     ['GET', at('/assets/:id/usage'), ({ids}) => list(newest(data.usage.filter(row => row.asset === ids[0])))],

@@ -327,6 +327,7 @@ a.preview-open {display:flex;padding:10px 15px;border:1px solid var(--green);bor
 .field-card:hover,.glance-tile:hover {border-color:#8fae92;background:#fbfdf8}
 .field-card strong {font-size:1rem}
 .field-card>span {color:var(--muted);font-size:var(--text-sm)}
+.all-fields {min-height:44px;margin:0 0 .65rem;padding:.4rem 0;font-size:var(--text-sm)}
 .field-card small {display:inline-flex;align-items:center;gap:.3rem;margin-top:.35rem;color:#6b5300;font-size:var(--text-xs);font-weight:650}
 .field-card small.irrigated {color:#235a8c}
 .field-card small svg {flex-shrink:0}
@@ -337,6 +338,7 @@ a.preview-open {display:flex;padding:10px 15px;border:1px solid var(--green);bor
 .glance-tile small {color:var(--muted);font-weight:650}
 .glance-tile strong {font-weight:700}
 .glance-tile em {color:var(--muted);font-size:var(--text-xs);font-style:normal}
+.glance-tile em.stale {color:#6b5300;font-weight:650}
 @media(max-width:780px){
   .demo-bar {padding:0 15px;gap:.5rem}
   .demo-leave span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

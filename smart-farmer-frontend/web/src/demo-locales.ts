@@ -15,6 +15,7 @@ export const demoPhrases = {
   demoFailed: ['Muenzaniso hauna kuvhurika. Tarisa indaneti wozoedza zvakare.', 'Isibonelo kasivulekanga. Khangela i-inthanethi uzame futhi.'],
   farmGlance: ['Purazi pakutarisa kamwe', 'Ipulazi ngokukhangela kanye'],
   fields: ['Minda', 'Amasimu'],
+  allFields: ['Ona minda yose', 'Bona wonke amasimu'],
   rainFed: ['Inovimba nemvura yekunaya', 'Ithembele ezulwini'],
   weatherToday: ['Mamiriro ekunze nhasi', 'Isimo somkhathi lamuhla'],
   rainExpected: ['Mvura inotarisirwa', 'Izulu elilindelweyo'],

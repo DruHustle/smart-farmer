@@ -20,7 +20,7 @@ import {catalog} from '../src/locales.ts';
 import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
 import {commissioningJourney} from './browser-commissioning.mjs';
 import {guestJourney, previewJourney} from './browser-preview.mjs';
-import {demoAddressJourney, demoIsolationJourney, demoJourney} from './browser-demo.mjs';
+import {demoAddressJourney, demoIsolationJourney, demoJourney, signedInTodayJourney} from './browser-demo.mjs';
 import {appStoreListings} from '../src/components/app-store-listings.ts';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -145,6 +145,9 @@ try {
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
   pass('Signed-out visitors navigate the nine-feature tour and mobile apps section without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px, en 390px)');
+  checkpoint('Today of a signed-in farmer with incomplete data');
+  await signedInTodayJourney(browser, ui, api, catalog);
+  pass('Today puts open problems first, shows at most six fields, marks an old forecast and never calls unknown rain or unwatched stock fine (nd 320px, en 1280px)');
   checkpoint('Open demo without an account');
   await demoJourney(browser, ui, api, catalog);
   await demoAddressJourney(browser, ui);

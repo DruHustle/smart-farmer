@@ -1182,6 +1182,7 @@ export const english: Words = {
   demoFailed: "The demo could not be opened. Check the connection and try again.",
   farmGlance: "The farm at a glance",
   fields: "Fields",
+  allFields: "See all fields",
   rainFed: "Rain-fed",
   weatherToday: "Weather today",
   rainExpected: "Rain expected",
