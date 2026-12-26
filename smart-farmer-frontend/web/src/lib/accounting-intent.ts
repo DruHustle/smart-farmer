@@ -1,5 +1,5 @@
 import {emptyFarmData, type Farm, type FarmData, type Role, type Snapshot} from '../types.ts';
-import type {Vault} from './vault';
+import type {FarmVault} from './vault';
 
 export type PendingAccountingRequest = {id: string; path: string; method: 'POST' | 'PATCH' | 'PUT'; payload: unknown; createdAt: string};
 const keyFor = (path: string, method: string) => `accounting-pending:${method}:${path}`;
@@ -19,7 +19,7 @@ export function pendingAccountingRequests(snapshot: Snapshot, farm: Farm): Pendi
 }
 
 /** Encrypted reconciliation state only: it is never submitted by offline sync. */
-export async function persistAccountingRequest(vault: Vault, farm: Farm, request: PendingAccountingRequest): Promise<void> {
+export async function persistAccountingRequest(vault: FarmVault, farm: Farm, request: PendingAccountingRequest): Promise<void> {
   await vault.mutate(next => {
     if (!['owner', 'manager'].includes(farm.role) || next.farms.find(item => item.id === farm.id)?.role !== farm.role) throw new Error('forbidden');
     const data = next.data[farm.id];
@@ -36,7 +36,7 @@ export async function persistAccountingRequest(vault: Vault, farm: Farm, request
   });
 }
 
-export async function clearAccountingRequest(vault: Vault, farm: Farm, request: Pick<PendingAccountingRequest, 'id' | 'path' | 'method'>): Promise<void> {
+export async function clearAccountingRequest(vault: FarmVault, farm: Farm, request: Pick<PendingAccountingRequest, 'id' | 'path' | 'method'>): Promise<void> {
   await vault.mutate(next => {
     const records = next.data[farm.id]?.resources;
     const key = keyFor(request.path, request.method);

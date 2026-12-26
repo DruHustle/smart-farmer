@@ -57,6 +57,6 @@ function CompanionContext({value}: {value: Record<string, unknown>}) {
   </ExpandForm>;
 }
 export function TodayOperations() {
-  const {farm, t, navigate} = useFarm(); const inbox = useList<Row>(`/v1/farms/${farm.id}/notifications`); const unread = inbox.items.filter(item => !item.acknowledged_at);
-  return <><button onClick={() => navigate('notifications')}><Icon name="notifications"/>{t.notifications}{unread.length > 0 && <strong className="count-pill">{unread.length}</strong>}</button><button onClick={() => navigate('weather')}><Icon name="weather"/>{t.weather}</button><button onClick={() => navigate('maintenance')}><Icon name="maintenance"/>{t.maintenance}</button></>;
+  const {farm, t, navigate, opens} = useFarm(); const inbox = useList<Row>(opens('notifications') ? `/v1/farms/${farm.id}/notifications` : null); const unread = inbox.items.filter(item => !item.acknowledged_at);
+  return <>{opens('notifications') && <button onClick={() => navigate('notifications')}><Icon name="notifications"/>{t.notifications}{unread.length > 0 && <strong className="count-pill">{unread.length}</strong>}</button>}<button onClick={() => navigate('weather')}><Icon name="weather"/>{t.weather}</button><button onClick={() => navigate('maintenance')}><Icon name="maintenance"/>{t.maintenance}</button></>;
 }

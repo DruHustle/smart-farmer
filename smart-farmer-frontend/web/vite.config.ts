@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto';
 function offlineShell(): Plugin {
   return {name: 'smart-farmer-offline-shell', apply: 'build', generateBundle(_options, bundle) {
     // Photos and the legacy woff font load only where they are shown; the offline shell keeps the woff2 font.
-    const assets = Object.keys(bundle).filter(name => !name.endsWith('.map') && !/^assets\/hls-/.test(name) && !/\.(webp|jpe?g|woff)$/.test(name)).map(name => `/${name}`);
+    // The open demo has its own file, which only its own address loads.
+    const assets = Object.keys(bundle).filter(name => !name.endsWith('.map') && !/^assets\/(hls|demo)-/.test(name) && !/\.(webp|jpe?g|woff)$/.test(name)).map(name => `/${name}`);
     const version = createHash('sha256').update(assets.join('|')).digest('hex').slice(0, 12);
     const files = [...new Set(['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/images/smart-farmer-avatar.webp', ...assets])];
     this.emitFile({type: 'asset', fileName: 'sw.js', source: `const CACHE='smart-farmer-shell-${version}';const FILES=${JSON.stringify(files)};

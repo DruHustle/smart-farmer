@@ -1,13 +1,14 @@
 import type {Words} from '../locales';
 import type {Page} from '../lib/destination';
+import {demoPagePath, demoPages} from '../lib/destination';
 import type {GuestTab} from '../lib/preview';
 import {previewFeatures} from '../lib/preview';
 import {Icon} from './ui';
 
 /**
- * Signed-out feature tour. It is static (no API calls, no farm data);
- * each "sign in to use" action hands the chosen page to the caller, which starts sign-in
- * and returns the visitor to that page afterwards.
+ * Signed-out feature tour. It is static (no API calls, no farm data).
+ * A feature opens in the demo; one the demo does not have hands its page to the caller, which
+ * starts sign-in and returns the visitor to that page afterwards.
  */
 export function PublicPreview({t, busy, target, onOpen, onBrowse}: {t: Words; busy: boolean; target: Page | null; onOpen: (page: Page) => void; onBrowse: (tab: GuestTab) => void}) {
   const words = t as Record<string, string>;
@@ -29,9 +30,11 @@ export function PublicPreview({t, busy, target, onOpen, onBrowse}: {t: Words; bu
             {feature.pending && <p className="preview-pending">{words[feature.pending]}</p>}
             <div className="preview-actions">
               {feature.guest && (feature.page === 'market' || feature.page === 'services') && <button type="button" className="primary preview-browse" aria-label={`${t.guestBrowse}: ${title}`} onClick={() => onBrowse(feature.page as GuestTab)}>{t.guestBrowse}</button>}
-              <button type="button" className="secondary preview-open" disabled={busy} aria-label={`${t.previewOpen}: ${title}`} onClick={() => onOpen(feature.page)}>
+              {demoPages.includes(feature.page) ? <a className="secondary preview-open" href={demoPagePath(feature.page)} aria-label={`${t.demoOpenPage}: ${title}`}>
+                {t.demoOpenPage}<Icon name="chevron" size={16}/>
+              </a> : <button type="button" className="secondary preview-open" disabled={busy} aria-label={`${t.previewOpen}: ${title}`} onClick={() => onOpen(feature.page)}>
                 {t.previewOpen}<Icon name="chevron" size={16}/>
-              </button>
+              </button>}
             </div>
           </article>
         </li>;

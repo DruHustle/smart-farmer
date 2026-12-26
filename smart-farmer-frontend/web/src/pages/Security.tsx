@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {AssetMedia} from './Media';
 import {useFarm} from '../context';
 import {label} from '../locales';
-import {apiOrigin, ApiError, jsonBody} from '../lib/api';
+import {apiFetch, apiOrigin, ApiError, jsonBody} from '../lib/api';
 import {useList} from '../lib/resources';
 import {ActionForm, asObject, rows, EnumSelect, Facts, MoreButton, ResourceState, Status, text, TimeField, timestamp, type Row} from '../components/completion';
 import {Badge, Empty, ExpandForm, Field, MemberSelect, PageHead, Section, formNumber, formValue} from '../components/ui';
@@ -10,7 +10,7 @@ type CameraSession = {id: string; token: string; expiresAt: string; playlistPath
 export function PrivateCamera({path, title}: {path: string; title: string}) {
   const {snapshot, run, t, online} = useFarm(); const [session, setSession] = useState<CameraSession | null>(null); const [state, setState] = useState(''); const video = useRef<HTMLVideoElement>(null);
   async function open() {
-    const response = await fetch(apiOrigin + path, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${snapshot.identity.token}`}, body: JSON.stringify({confirmed: true}), credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(20000)});
+    const response = await apiFetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${snapshot.identity.token}`}, body: JSON.stringify({confirmed: true}), credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(20000)});
     const result = await response.json(); if (!response.ok) throw new ApiError(result.error ?? 'camera_unavailable', response.status); setSession(result); setState('connecting');
   }
   useEffect(() => {
@@ -36,7 +36,7 @@ function Snapshot({camera}: {camera: Row}) {
   const {farm, t, run, snapshot, online} = useFarm(); const [photo, setPhoto] = useState<{url: string; observedAt: string | null; source: string} | null>(null);
   useEffect(() => () => {if (photo) URL.revokeObjectURL(photo.url);}, [photo]);
   async function load() {
-    const response = await fetch(`${apiOrigin}/v1/farms/${farm.id}/cameras/${camera.id}/snapshot`, {headers: {Authorization: `Bearer ${snapshot.identity.token}`}, cache: 'no-store', signal: AbortSignal.timeout(20000)});
+    const response = await apiFetch(`/v1/farms/${farm.id}/cameras/${camera.id}/snapshot`, {headers: {Authorization: `Bearer ${snapshot.identity.token}`}, cache: 'no-store', signal: AbortSignal.timeout(20000)});
     if (!response.ok) {const error = await response.json().catch(() => ({})); throw new ApiError(error.error ?? 'camera_unavailable', response.status);}
     setPhoto({url: URL.createObjectURL(await response.blob()), observedAt: response.headers.get('X-Observed-At'), source: response.headers.get('X-Media-Source') || 'unknown'});
   }

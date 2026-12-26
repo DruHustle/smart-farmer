@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {useFarm} from '../context';
-import {apiOrigin, ApiError} from '../lib/api';
+import {apiFetch, ApiError} from '../lib/api';
 import {useList} from '../lib/resources';
 import {downloadPrivate, Facts, MoreButton, ResourceState, text, type Row} from '../components/completion';
 import {Field, Form, Submit} from '../components/ui';
@@ -12,7 +12,7 @@ export function PrivateMedia({item}: {item: Row}) {
   const path = `/v1/farms/${farm.id}/media/${item.id}/content`;
   useEffect(() => () => {if (url) URL.revokeObjectURL(url);}, [url]);
   const load = async () => {
-    const response = await fetch(apiOrigin + path, {headers: {Authorization: `Bearer ${snapshot.identity.token}`}, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30000)});
+    const response = await apiFetch(path, {headers: {Authorization: `Bearer ${snapshot.identity.token}`}, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30000)});
     if (!response.ok) throw new ApiError('media_unavailable', response.status);
     setUrl(URL.createObjectURL(await response.blob()));
   };

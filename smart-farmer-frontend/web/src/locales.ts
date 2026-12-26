@@ -7,9 +7,10 @@ import {accountingPhrases} from './accounting-locales.ts';
 import {trackingMarketPhrases} from './tracking-market-locales.ts';
 import {previewPhrases} from './preview-locales.ts';
 import {uxPhrases} from './ux-locales.ts';
+import {demoPhrases} from './demo-locales.ts';
 /** Preliminary translations; agricultural terminology requires native-speaker review. */
 export const phrases = {
-  ...validationPhrases, ...completionPhrases, ...accountingPhrases, ...nodeRedPhrases, ...trackingMarketPhrases, ...previewPhrases, ...uxPhrases,
+  ...validationPhrases, ...completionPhrases, ...accountingPhrases, ...nodeRedPhrases, ...trackingMarketPhrases, ...previewPhrases, ...uxPhrases, ...demoPhrases,
   language: ['Mutauro', 'Ulimi'],
   farmerApps: ['Maapp eOnesa Farmer', 'Ama-app e-Onesa Farmer'],
   notPublished: ['Haisati yaburitswa', 'Ayikakhitshwa'],

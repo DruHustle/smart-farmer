@@ -71,8 +71,9 @@ Serve `dist/` using HTTPS in production. Localhost is supported for development.
 
 The homepage opens with “From first light to market day.” and one short line,
 “Tasks, harvests and money in one place.” Headings stay short (2–6 words), every
-card or section carries one short line, and detail lives inside the app. Sign-in, account creation and offline
-unlock remain beside the concise introduction. Two short header links, **Features**
+card or section carries one short line, and detail lives inside the app. The main button opens the
+[demo](#open-demo); account creation is the quieter action beside it, and **Sign in** sits at the top right of the
+opening bar. Offline unlock and farm passwords keep their form beside the introduction. Two short header links, **Features**
 and **Mobile apps**, jump to the sections below. The Shona and Zimbabwean Northern
 Ndebele strings remain draft translations pending fluent-language review. Text can
 wrap at narrow widths and enlarged text sizes without changing sign-in destinations.
@@ -84,9 +85,9 @@ Each compact icon card has one short capability line; synthetic prices, counts,
 task lists and progress bars have been removed. The real hero photograph remains.
 Advice describes guidance from recorded facts and reviewed references; AI answers
 are marked as coming soon. Weather describes hourly forecasts (MET Norway) and
-weather alerts. The tour makes no API calls. Each card's
-"sign in to use" action stores that feature's route (`/?page=…`) before Onesa
-sign-in, so the visitor returns to that feature.
+weather alerts. The tour makes no API calls. Each card opens its feature in the
+demo. An address ending in `#sign-in` (`/?page=market#sign-in`) starts Onesa sign-in
+and returns the visitor to that feature.
 
 A separate **Your farm, in your pocket** (mobile apps) section below the tour always identifies
 iPhone/iPad and Android. A shared coming-soon note names the stores whose apps are
@@ -96,6 +97,34 @@ without download buttons or store badges. The browser journey checks the section
 anchors, 320px layout, accessible tour and mobile section, and feature return route.
 
 Guests can also browse what the API already publishes without credentials: active market listings (`GET /v1/market/listings`, with photos) and service offers (`GET /v1/services`). A shared listing link (`/?listing=<id>`) opens that listing for a guest. Guests never send credentials and cannot write anything. Buying, asking, offering and booking start sign-in and return to the same listing or to services. Farm records, the forum, reports and every management or device action stay behind sign-in. The API answers those with 401 when there is no session.
+
+### Open demo
+
+`/demo` opens the real interface on a sample farm, without an account. It can be shared and reloaded, and
+`/demo?page=stock` opens one page. The farm has irrigated and rain-fed fields, poultry, fish, tasks, stock, costs,
+sales and small books. All of it is invented, dated relative to now, and lives in `src/demo/`, which only `/demo`
+downloads. The service worker does not store it.
+
+How it stays apart from real accounts:
+
+- `src/main.tsx` alone starts the demo, only on `/demo`, by loading `src/demo/demo.ts`. That calls `answerFromDemo()` in
+  `src/lib/api.ts` once per page load. From then on every request in that tab is answered from the sample; nothing
+  reaches `fetch`, the session token is never passed on, and there is no way back to the real API without a new page
+  load. New code must reach the API through `src/lib/api.ts`; a unit test enforces this.
+- The demo uses an in-memory vault. `src/lib/vault.ts` also refuses to open the encrypted database in a demo tab, so
+  saved farm records and waiting changes of a real account can be neither read nor changed.
+- `Sign in` and `Back to the first page` are ordinary page loads.
+
+Tasks, records, incidents, stock, projects, animal events, locations, maintenance, weather observations, trials,
+growing systems, prices, expenses and budgets can be changed in that tab and are gone after a reload. Everything the
+sample does not answer (`src/demo/backend.ts` lists what it does) is refused with one sentence and a sign-in link:
+photos and files, exports, orders, bookings, publishing, forum posts, advisor questions and accounting entries. Pages
+for people, equipment set-up, security cameras, notifications, settings, sync and support are left out
+(`demoPages` in `src/lib/destination.ts`).
+
+`npm run test:demo` runs the demo's browser journeys, and Today of a signed-in farmer with incomplete data, against the
+last `npm run build`; it needs no API or database.
+The full browser suite runs the same journeys.
 
 ### Production release order
 

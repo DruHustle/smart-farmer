@@ -3,6 +3,7 @@ import {useFarm} from '../context';
 import {apiOrigin, jsonBody} from '../lib/api';
 import {createForumNavigation} from '../lib/forum-navigation';
 import {displayTime} from '../lib/time';
+import {FormProblem} from '../components/DemoBar';
 import {errorLabel} from '../locales';
 import {Empty, Field, Form, Icon, Modal, PageHead, Section, formValue} from '../components/ui';
 import {forumText, forumTopics, reportReasons, type ForumComposer, type ForumEntry, type ForumPage, type ForumReport, type ForumThread, type ForumTopic} from '../forum';
@@ -154,7 +155,7 @@ export function Forum() {
     </>}
     {composer&&<Modal title={composer.kind==='discussion'?f.newDiscussion:composer.kind==='reply'?f.reply:f.edit} onClose={()=>{if(!busy)setComposer(null);}}>
       <Form onSubmit={submitContent}>
-        {formError&&<p className="notice error" role="alert">{formError}</p>}
+        {formError&&<FormProblem text={formError}/>}
         <Field label={f.displayName} hint={f.nameHint}><input data-testid="forum-compose-name" name="displayName" minLength={2} maxLength={50} required defaultValue={composer.entry?.displayName??''} autoComplete="off"/></Field>
         {(composer.kind==='discussion'||composer.entry?.kind==='discussion')&&<><Field label={f.heading}><input data-testid="forum-compose-title" name="title" minLength={3} maxLength={160} required defaultValue={composer.entry?.title??''}/></Field><Field label={f.topic}><select name="topic" defaultValue={composer.entry?.topic??'general'}>{forumTopics.map(value=><option key={value} value={value}>{f[value]}</option>)}</select></Field></>}
         <Field label={f.body} hint={f.bodyHint}><textarea data-testid="forum-compose-body" name="body" maxLength={8000} required rows={8} defaultValue={composer.entry?.body??''}/></Field>
@@ -164,7 +165,7 @@ export function Forum() {
       </Form>
     </Modal>}
     {action&&<Modal title={actionTitle} onClose={()=>{if(!busy)setAction(null);}}><Form onSubmit={submitAction}>
-      {formError&&<p className="notice error" role="alert">{formError}</p>}
+      {formError&&<FormProblem text={formError}/>}
       {action.kind==='block'?<p>{f.blockHint}</p>:action.kind==='delete'?<p>{f.removeHint}</p>:action.kind==='report'?<><p>{f.reportHint}</p><Field label={f.target}><select name="target" defaultValue="content"><option value="content">{f.body}</option><option value="author">{f.author}</option></select></Field><Field label={f.reason}><select name="category" defaultValue="other">{reportReasons.map(value=><option key={value} value={value}>{f[value]}</option>)}</select></Field><Field label={f.details}><textarea name="details" maxLength={1000}/></Field></>:<><p>{f.moderationHint}</p><Field label={f.moderationReason}><textarea name="reason" minLength={5} maxLength={1000} required/></Field></>}
       <label className="check-label"><input data-testid="forum-action-consent" type="checkbox" required/>{f.confirm}</label><button data-testid="forum-action-submit" type="submit" className="primary" disabled={disabled}>{actionTitle}</button>
     </Form></Modal>}
