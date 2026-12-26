@@ -1,4 +1,5 @@
 import type {Snapshot} from '../types';
+import {inDemo} from './api.ts';
 
 export type CipherRecord = {version: 1; salt: Uint8Array<ArrayBuffer>; iv: Uint8Array<ArrayBuffer>; bytes: ArrayBuffer};
 export type Sealed = CipherRecord & {archives?: Array<{id: string; record: CipherRecord}>};
@@ -9,7 +10,8 @@ export const browserStorage: VaultStorage = {
   async set(key, value) {const db = await openDatabase(); return new Promise((resolve, reject) => {const tx = db.transaction('encrypted', 'readwrite'); tx.objectStore('encrypted').put(value, key); tx.oncomplete = () => {db.close(); resolve();}; tx.onerror = () => {db.close(); reject(tx.error);}; tx.onabort = () => {db.close(); reject(tx.error ?? new Error('storage_failed'));};});},
   async remove(key) {const db = await openDatabase(); return new Promise((resolve, reject) => {const tx = db.transaction('encrypted', 'readwrite'); tx.objectStore('encrypted').delete(key); tx.oncomplete = () => {db.close(); resolve();}; tx.onerror = () => {db.close(); reject(tx.error);};});}
 };
-function openDatabase(): Promise<IDBDatabase> {return new Promise((resolve, reject) => {const req = indexedDB.open('smart-farmer-private-v1', 1); req.onupgradeneeded = () => req.result.createObjectStore('encrypted'); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);});}
+/** The open demo keeps everything in memory, so it can neither read nor change the saved work of a real account. */
+function openDatabase(): Promise<IDBDatabase> {if (inDemo()) return Promise.reject(new Error('storage_failed')); return new Promise((resolve, reject) => {const req = indexedDB.open('smart-farmer-private-v1', 1); req.onupgradeneeded = () => req.result.createObjectStore('encrypted'); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);});}
 /** Local farm accounts have plain usernames. Hosted accounts use onesa+<uuid> and a server-issued key. */
 export async function hasSavedFarmPasswordRecords(origin: string): Promise<boolean> {
   const db = await openDatabase();
@@ -156,3 +158,5 @@ export class Vault {
   async readAttachment(id: string): Promise<{mimeType: string; dataBase64: string; filename: string}> {const context = `${this.keyId}|media|${id}`; const record = await this.storage.get(context); if (!record) throw new Error('attachment_missing'); return openRecord(record, this.key, context);}
   async removeAttachment(id: string): Promise<void> {await this.storage.remove(`${this.keyId}|media|${id}`);}
 }
+/** What the app uses of a vault. The open demo has its own in-memory version of exactly this. */
+export type FarmVault = Pick<Vault, 'snapshot' | 'subscribe' | 'mutate' | 'storeAttachment' | 'readAttachment' | 'removeAttachment' | 'archiveCount' | 'restoreArchivedDrafts'>;

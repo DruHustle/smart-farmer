@@ -20,6 +20,7 @@ import {catalog} from '../src/locales.ts';
 import { deniedSignInJourney, registrationJourney } from './browser-registration.mjs';
 import {commissioningJourney} from './browser-commissioning.mjs';
 import {guestJourney, previewJourney} from './browser-preview.mjs';
+import {demoAddressJourney, demoIsolationJourney, demoJourney} from './browser-demo.mjs';
 import {appStoreListings} from '../src/components/app-store-listings.ts';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -144,6 +145,11 @@ try {
   checkpoint('Signed-out feature preview returns to the chosen feature');
   await previewJourney(browser, ui, api, catalog);
   pass('Signed-out visitors navigate the nine-feature tour and mobile apps section without credentials or errors; a feature action signs in and returns to it (sn desktop, nd 320px, en 390px)');
+  checkpoint('Open demo without an account');
+  await demoJourney(browser, ui, api, catalog);
+  await demoAddressJourney(browser, ui);
+  await demoIsolationJourney(browser, ui, api, catalog);
+  pass('The demo opens without an account, answers every page itself, changes only in memory and leaves a signed-in person\'s waiting work untouched (en 1360px, sn 390px, nd 320px)');
   const context = await browser.newContext({viewport: {width: 390, height: 844}, timezoneId: 'America/Los_Angeles'}); await context.addInitScript(() => {try {if (!localStorage.getItem('smart-farmer-language')) localStorage.setItem('smart-farmer-language', 'sn');} catch {/* storage is blocked in sandboxed and opaque-origin documents */}});
   watchContext(context); page = await context.newPage(); page.setDefaultTimeout(10000); page.setDefaultNavigationTimeout(15000);
   checkpoint('Register owner and acknowledge recovery code');

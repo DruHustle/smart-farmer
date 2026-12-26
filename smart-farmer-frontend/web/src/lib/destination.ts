@@ -19,6 +19,21 @@ export function pagePath(page: Page) {
   return page === 'today' ? '/' : '/?page=' + page;
 }
 
+/** The open demo has its own address, so it can be shared and reloaded and never mixes with a real session's routes. */
+export const demoPath = '/demo';
+export const isDemoAddress = (pathname: string) => pathname.replace(/\/+$/, '') === demoPath;
+/** Account, people, farm settings, notification channels, cameras, device set-up and the sync queue belong to an account. */
+export const demoPages: readonly Page[] = ['today', 'farm', 'forum', 'market', 'services', 'more', 'stock', 'tasks', 'reports', 'accounting',
+  'incidents', 'weather', 'maintenance', 'locations', 'sensors', 'market-prices', 'trials', 'growing-systems', 'advisor'];
+export const demoPagePath = (page: Page) => page === 'today' ? demoPath : demoPath + '?page=' + page;
+export function demoPage(search: string): Page {
+  const wanted = new URLSearchParams(search).get('page');
+  return demoPages.find(page => page === wanted) ?? 'today';
+}
+/** The first page starts sign-in at once for this hash and then returns to the given page. */
+export const signInHash = '#sign-in';
+export const signInAddress = (page: Page) => pagePath(page) + signInHash;
+
 const registrationKey = 'smart-farmer:registration';
 export const registrationUrl = (audience:'user'|'admin') => 'https://account.onesa.eu/register?audience='+audience+'&product=farmer&platform=web';
 export const registrationReturn = '/auth/registration/complete';

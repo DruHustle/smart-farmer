@@ -2,7 +2,8 @@ import { accountInitials } from './lib/account-initials';
 import {lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {flushSync} from 'react-dom';
 import {Auth} from './Auth';
-import {centralLogoutDestination, destination, pagePath} from './lib/destination';
+import {centralLogoutDestination, demoPage, demoPagePath, demoPages, destination, pagePath} from './lib/destination';
+import {DemoBar} from './components/DemoBar';
 import {AccountDeletion} from './pages/AccountDeletion';
 import {ViewerOverview} from './pages/ViewerOverview';
 import {catalog, errorLabel, label, languageOptions, readLanguage, translatedNotice} from './locales';
@@ -12,7 +13,7 @@ import {accountingDataAfterRoleChange} from './lib/accounting-intent';
 import {drainOutbox, queueRecords} from './lib/sync';
 import {Context, type Page} from './context';
 import {emptyFarmData, type Farm, type FarmData, type Lang, type OutboxItem} from './types';
-import type {Vault} from './lib/vault';
+import type {FarmVault} from './lib/vault';
 import {BrandLockup, Field, Icon} from './components/ui';
 import {Today, Tasks, Incidents, SyncPage, More} from './pages/Work';
 import {RecordActivity} from './pages/Record';
@@ -33,24 +34,29 @@ const Market = lazy(() => import('./pages/Commerce').then(module => ({default: m
 const Services = lazy(() => import('./pages/Commerce').then(module => ({default: module.Services})));
 const StockPage = lazy(() => import('./pages/Stock').then(module => ({default: module.StockPage})));
 const noSnapshot = () => null;
-export function App() {
-  const [vault, setVault] = useState<Vault | null>(null);
+/** The sample farm in memory. `main.tsx` passes it only for the demo address; the API client answers from it. */
+export type Demo = {vault: FarmVault; setLanguage: (language: Lang) => void};
+export function App({demo}: {demo?: Demo}) {
+  const [vault, setVault] = useState<FarmVault | null>(demo?.vault ?? null);
+  const [projectTarget, setProjectTarget] = useState('');
   const [accountingTarget, setAccountingTarget] = useState<{farmId: string; userId: string; invoiceId: string} | null>(null);
   const snapshot = useSyncExternalStore(vault?.subscribe ?? emptySubscribe, vault?.snapshot ?? noSnapshot);
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
   const [language, setLanguage] = useState<Lang>(() => readLanguage(localStorage.getItem('smart-farmer-language')));
-  const [online, setOnline] = useState(navigator.onLine); const [page, showPage] = useState<Page>(() => destination(location).page); const [recordProject, setRecordProject] = useState<string | null>(null); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false); const synchronising = useRef(false); const pendingSync = useRef({requested:false,includeMedia:false});
+  const [online, setOnline] = useState(navigator.onLine || Boolean(demo)); const [page, showPage] = useState<Page>(() => demo ? demoPage(location.search) : destination(location).page); const [recordProject, setRecordProject] = useState<string | null>(null); const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false); const synchronising = useRef(false); const pendingSync = useRef({requested:false,includeMedia:false});
   function setPage(next: Page) {
-    const path = pagePath(next);
+    if (demo && !demoPages.includes(next)) {setNotice(t.demo_account_required); return;}
+    const path = demo ? demoPagePath(next) : pagePath(next);
     if (path !== location.pathname + location.search) history.pushState(null, '', path);
+    setProjectTarget('');
     showPage(next);
     window.scrollTo(0, 0);
   }
   useEffect(() => {
-    const restore = () => {showPage(destination(location).page); setRecordProject(null);};
+    const restore = () => {showPage(demo ? demoPage(location.search) : destination(location).page); setRecordProject(null); setProjectTarget('');};
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, []);
+  }, [demo]);
   const lang = language === 'en' ? 'en' : snapshot?.language ?? language, t = catalog[lang];
   const farm = snapshot?.farms.find(f => f.id === snapshot.currentFarmId) ?? snapshot?.farms[0];
   const farmId = farm?.id ?? '';
@@ -58,13 +64,14 @@ export function App() {
   const manager = farm?.role === 'owner' || farm?.role === 'manager';
   const viewer = farm?.role === 'viewer';
   useEffect(() => {document.documentElement.lang = lang; localStorage.setItem('smart-farmer-language', lang);}, [lang]);
-  useEffect(() => {const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => {window.removeEventListener('online', update); window.removeEventListener('offline', update);};}, []);
+  // The sample farm needs no connection.
+  useEffect(() => {if (demo) return; const update = () => setOnline(navigator.onLine); window.addEventListener('online', update); window.addEventListener('offline', update); return () => {window.removeEventListener('online', update); window.removeEventListener('offline', update);};}, [demo]);
   const call = useCallback(async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
     if (!vault) throw new ApiError('unauthorized', 401);
     try {return await request<T>(path, vault.snapshot().identity.token, options);} catch (error) {if (error instanceof ApiError && error.status === 401 && error.message === 'unauthorized') await vault.mutate(next => {next.requiresAuth = true;}); throw error;}
   }, [vault]);
   const refresh = useCallback(async () => {
-    if (!vault || !navigator.onLine) return;
+    if (!vault || !navigator.onLine && !demo) return;
     const farms = await call<{items: Farm[]}>('/v1/farms');
     const previous = vault.snapshot().currentFarmId;
     const current = farms.items.find(f => f.id === previous) ?? farms.items[0];
@@ -106,8 +113,9 @@ export function App() {
       if (!data.partial.length) data.syncedAt = new Date().toISOString();
       next.data[current.id] = data;
     });
-  }, [vault, call]);
+  }, [vault, call, demo]);
   const sync = useCallback(async (includeMedia = false) => {
+    if (demo) return refresh();
     if (!vault || !navigator.onLine) return; if (synchronising.current) {pendingSync.current.requested=true; pendingSync.current.includeMedia ||= includeMedia; return;}
     if (vault.snapshot().requiresAuth) return;
     if (new Date(vault.snapshot().identity.expiresAt).getTime() <= Date.now()) {
@@ -119,13 +127,23 @@ export function App() {
       await drainOutbox(vault, (entry, payload) => entry.mediaId ? uploadRecord(entry.path, vault.snapshot().identity.token, payload, percent => setUploadProgress(old => ({...old, [entry.id]: percent}))) : call(entry.path, jsonBody(payload, entry.method)), includeMedia);
       if (!vault.snapshot().requiresAuth) await refresh();
     } catch (error) {setNotice(errorLabel(t, error));} finally {synchronising.current = false; const pending=pendingSync.current; pendingSync.current={requested:false,includeMedia:false}; if(pending.requested&&navigator.onLine) void sync(pending.includeMedia);}
-  }, [vault, call, refresh, t]);
+  }, [vault, call, refresh, t, demo]);
   useEffect(() => {if (vault && online) void sync(vault.snapshot().preferences?.automaticMedia ?? false);}, [vault, online, sync]);
-  useEffect(() => {if (!vault || !online) return; const timer = setInterval(() => void sync(vault.snapshot().preferences?.automaticMedia ?? false), 60_000); return () => clearInterval(timer);}, [vault, online, sync]);
-  async function run(action: () => Promise<void>, success = ''): Promise<boolean> {setBusy(true); setNotice(''); try {await action(); if (success) setNotice(success); return true;} catch (error) {setNotice(errorLabel(t, error)); return false;} finally {setBusy(false);}}
+  useEffect(() => {if (!vault || !online || demo) return; const timer = setInterval(() => void sync(vault.snapshot().preferences?.automaticMedia ?? false), 60_000); return () => clearInterval(timer);}, [vault, online, sync, demo]);
+  // The demo never says "saved": a change lives in this tab until the page is loaded again.
+  const outcome = (message: string) => demo && [t.saved, t.queued].includes(message) ? t.demoChanged : message;
+  async function run(action: () => Promise<void>, success = ''): Promise<boolean> {setBusy(true); setNotice(''); try {await action(); if (success) setNotice(outcome(success)); return true;} catch (error) {setNotice(errorLabel(t, error)); return false;} finally {setBusy(false);}}
   async function enqueue(entry: Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'> | Array<Omit<OutboxItem, 'status' | 'attempts' | 'createdAt'>>) {
     if (!vault) throw new Error('unauthorized');
     const entries = Array.isArray(entry) ? entry : [entry];
+    if (demo) {
+      // No queue: the sample farm answers at once, and a refusal is shown to the person who asked.
+      for (const item of entries) await call(item.path, jsonBody(item.payload, item.method));
+      await vault.mutate(next => {delete next.data[farmId]?.activityDrafts;});
+      await refresh();
+      setNotice(t.demoChanged);
+      return;
+    }
     await queueRecords(vault, entries);
     setNotice(t.queued);
     // Online, the record usually leaves the outbox at once; say so instead of promising a later sync.
@@ -137,6 +155,12 @@ export function App() {
   async function changeLanguage(value: Lang) {
     setNotice(current => translatedNotice(current, lang, value));
     setLanguage(value);
+    if (demo) {
+      // Sample texts follow the chosen language; lists that were already read are read again.
+      demo.setLanguage(value);
+      await demo.vault.mutate(next => {if (value !== 'en') next.language = value; for (const data of Object.values(next.data)) {data.resources = {}; data.events = {};}});
+      return refresh();
+    }
     // English is a browser preference. Keep the account's language for existing clients and server documents.
     if (!vault || value === 'en') return;
     await vault.mutate(next => {next.language = value;});
@@ -172,17 +196,17 @@ export function App() {
   </form>;
   const navigation = viewer ? [] : ['today', 'farm', 'market', 'services', 'forum', 'more'] as const;
   const navPage = ['stock', 'tasks', 'equipment', 'people', 'reports', 'accounting', 'incidents', 'sync', 'security', 'notifications', 'weather', 'maintenance', 'locations', 'settings', 'sensors', 'market-prices', 'support', 'trials', 'growing-systems', 'advisor', 'basic-phone'].includes(page) ? 'more' : page;
-  return <div className="app-shell"><header className="app-header"><BrandLockup/><div className="header-actions"><span className="current-user" title={snapshot.identity.username}><span className="account-avatar" aria-hidden="true">{accountInitials(snapshot.identity.username)}</span><span className="account-display-name">{snapshot.identity.username}</span></span><select className="language-select" aria-label={t.language} value={lang} onChange={e => void changeLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select><button className="icon-button" title={t.lock} aria-label={t.lock} onClick={lock}><Icon name="lock" size={18}/></button></div></header>
-    <aside className="desktop-nav"><div className="farm-identity"><span className="eyebrow">{t.farm}</span><strong>{farm?.name ?? (snapshot.membershipsChecked ? t.join : t.loading)}</strong><small>{farm ? label(t, farm.role) : ''}</small></div><nav aria-label={t.mainNavigation}>{navigation.map(item => <button key={item} className={navPage === item ? 'selected' : ''} aria-current={navPage === item ? 'page' : undefined} onClick={() => setPage(item)}><Icon name={item}/>{t[item]}<Icon name="chevron" size={15}/></button>)}</nav><div className="sidebar-bottom"><Icon name="lock" size={16}/><small>{t.privacy}</small></div></aside>
-    <main className="workspace"><div className="workspace-toolbar"><div className="farm-switch"><Icon name="farm" size={18}/><select aria-label={t.farm} value={farmId} disabled={busy || !snapshot.farms.length} onChange={e => {const id = e.target.value; void run(async () => {await vault.mutate(next => {next.currentFarmId = id;}); await refresh();});}}>{snapshot.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div><div className="toolbar-actions">{!viewer && !!farm && page !== 'account-deletion' && farmData.projects.length > 0 && recordProject === null && page !== 'market' && page !== 'services' && page !== 'accounting' && page !== 'forum' && <button className="record-fab" onClick={() => setRecordProject('')}><Icon name="plus" size={21}/><span>{t.record}</span></button>}{!viewer && <button className={`sync-pill ${online ? '' : 'offline'}`} onClick={() => setPage('sync')}><span className={`status-dot ${online ? 'on' : ''}`}/>{online ? t.connected : t.offline}{snapshot.outbox.length > 0 && <strong>{snapshot.outbox.length}</strong>}</button>}</div></div>
-      {!viewer && <div className="sync-caption"><span>{farmData.syncedAt ? `${t.synced}: ${displayTime(farmData.syncedAt, lang, farm?.timezone ?? 'Africa/Harare')}` : t.neverSynced}</span><button className="text-button" disabled={!online || busy} onClick={() => void run(refresh)}><Icon name="sync" size={14}/>{t.refresh}</button></div>}
+  return <div className={demo ? 'app-shell demo-shell' : 'app-shell'}>{demo && <DemoBar t={t} page={page} notice={notice} onDismiss={() => setNotice('')}/>}<header className="app-header"><BrandLockup/><div className="header-actions">{!demo && <span className="current-user" title={snapshot.identity.username}><span className="account-avatar" aria-hidden="true">{accountInitials(snapshot.identity.username)}</span><span className="account-display-name">{snapshot.identity.username}</span></span>}<select className="language-select" aria-label={t.language} value={lang} onChange={e => void changeLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select>{!demo && <button className="icon-button" title={t.lock} aria-label={t.lock} onClick={lock}><Icon name="lock" size={18}/></button>}</div></header>
+    <aside className="desktop-nav"><div className="farm-identity"><span className="eyebrow">{t.farm}</span><strong>{farm?.name ?? (snapshot.membershipsChecked ? t.join : t.loading)}</strong><small>{farm ? label(t, farm.role) : ''}</small></div><nav aria-label={t.mainNavigation}>{navigation.map(item => <button key={item} className={navPage === item ? 'selected' : ''} aria-current={navPage === item ? 'page' : undefined} onClick={() => setPage(item)}><Icon name={item}/>{t[item]}<Icon name="chevron" size={15}/></button>)}</nav>{!demo && <div className="sidebar-bottom"><Icon name="lock" size={16}/><small>{t.privacy}</small></div>}</aside>
+    <main className="workspace"><div className="workspace-toolbar"><div className="farm-switch"><Icon name="farm" size={18}/><select aria-label={t.farm} value={farmId} disabled={busy || !snapshot.farms.length} onChange={e => {const id = e.target.value; void run(async () => {await vault.mutate(next => {next.currentFarmId = id;}); await refresh();});}}>{snapshot.farms.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div><div className="toolbar-actions">{!viewer && !!farm && page !== 'account-deletion' && farmData.projects.length > 0 && recordProject === null && page !== 'market' && page !== 'services' && page !== 'accounting' && page !== 'forum' && <button className="record-fab" onClick={() => setRecordProject('')}><Icon name="plus" size={21}/><span>{t.record}</span></button>}{!viewer && !demo && <button className={`sync-pill ${online ? '' : 'offline'}`} onClick={() => setPage('sync')}><span className={`status-dot ${online ? 'on' : ''}`}/>{online ? t.connected : t.offline}{snapshot.outbox.length > 0 && <strong>{snapshot.outbox.length}</strong>}</button>}</div></div>
+      {!viewer && !demo && <div className="sync-caption"><span>{farmData.syncedAt ? `${t.synced}: ${displayTime(farmData.syncedAt, lang, farm?.timezone ?? 'Africa/Harare')}` : t.neverSynced}</span><button className="text-button" disabled={!online || busy} onClick={() => void run(refresh)}><Icon name="sync" size={14}/>{t.refresh}</button></div>}
       {!viewer && (!online || !!farmData.partial?.length) && <p className="notice subtle" role="status">{!online ? t.offlineOnlyRecords : t.limitedSync}</p>}
       {snapshot.requiresAuth && <div className="notice warning"><span>{t.sessionExpired}</span><button className="text-button" onClick={lock}>{t.signIn}</button></div>}
-      {notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={() => setNotice('')}><Icon name="close" size={16}/></button></div>}
-      {busy && <div className="working-line" role="status">{t.working}</div>}
-      {page === 'account-deletion' ? <AccountDeletion key={snapshot.identity.userId} call={call} t={t} online={online} onBack={() => setPage('more')}/> : viewer ? <ViewerOverview key={`${snapshot.identity.userId}:${farm.id}`} farm={farm} lang={lang} t={t} call={call} online={online && !snapshot.requiresAuth} accountDeletion={() => setPage('account-deletion')} logout={() => void logout()}>{joinFarmForm}</ViewerOverview> : farm ? <Context.Provider key={`${farm.id}:${farm.role}`} value={{snapshot, vault, farm, data: farmData, t, lang, online, uploadProgress, busy, manager, call, run, refresh, enqueue, sync, navigate: (nextPage, options) => {setAccountingTarget(options?.invoiceId ? {farmId: farm.id, userId: snapshot.identity.userId, invoiceId: options.invoiceId} : null); setPage(nextPage);}, record: id => setRecordProject(id ?? ''), notify: setNotice}}>
+      {notice && !demo && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={() => setNotice('')}><Icon name="close" size={16}/></button></div>}
+      {busy && !demo && <div className="working-line" role="status">{t.working}</div>}
+      {page === 'account-deletion' ? <AccountDeletion key={snapshot.identity.userId} call={call} t={t} online={online} onBack={() => setPage('more')}/> : viewer ? <ViewerOverview key={`${snapshot.identity.userId}:${farm.id}`} farm={farm} lang={lang} t={t} call={call} online={online && !snapshot.requiresAuth} accountDeletion={() => setPage('account-deletion')} logout={() => void logout()}>{joinFarmForm}</ViewerOverview> : farm ? <Context.Provider key={`${farm.id}:${farm.role}${demo ? `:${lang}` : ''}`} value={{snapshot, vault, farm, data: farmData, t, lang, online, uploadProgress, busy, manager, call, run, refresh, enqueue, sync, notice, demo: Boolean(demo), opens: next => !demo || demoPages.includes(next), navigate: (nextPage, options) => {setAccountingTarget(options?.invoiceId ? {farmId: farm.id, userId: snapshot.identity.userId, invoiceId: options.invoiceId} : null); setPage(nextPage); if (options?.projectId) setProjectTarget(options.projectId);}, record: id => setRecordProject(id ?? ''), notify: message => setNotice(outcome(message))}}>
         <Suspense fallback={<p role="status">{t.loading}</p>}>
-          {page === 'farm' && <Projects/>}
+          {page === 'farm' && <Projects key={projectTarget} initial={projectTarget}/>}
           {page === 'stock' && <StockPage/>}
           {page === 'market' && <Market/>}
           {page === 'services' && <Services/>}

@@ -1,7 +1,7 @@
 import {useRef, type ReactNode} from 'react';
 import {useFarm} from '../context';
 import {label, type Key} from '../locales';
-import {jsonBody, apiOrigin, ApiError} from '../lib/api';
+import {jsonBody, apiFetch, ApiError} from '../lib/api';
 import {currencyMinorUnit, displayBytes, displayDate, displayNumber, displayTime, farmTimeToUtc, localDateTime} from '../lib/time';
 import {Badge, Field, Form, Submit} from './ui';
 export type Row = {id: string; [key: string]: unknown};
@@ -30,7 +30,7 @@ export function Facts({entries}: {entries: Fact[]}) {const {t, farm, lang} = use
 export function Status({value}: {value: unknown}) {const {t} = useFarm(); return value ? <Badge value={label(t, text(value))}/> : null;}
 export function DataTable({title, columns, items, captionHidden = false}: {title: string; captionHidden?: boolean; columns: Array<{key: string; title: string; format?: 'number' | 'money' | 'time' | 'date' | 'label'}>; items: Array<Record<string, unknown>>}) {const {t, lang, farm} = useFarm(); return <div className="table-scroll" role="region" aria-label={title} tabIndex={0}><table><caption className={captionHidden ? 'visually-hidden' : undefined}>{title}</caption><thead><tr>{columns.map(c => <th key={c.key} scope="col">{c.title}</th>)}</tr></thead><tbody>{items.map((item, i) => <tr key={text(item.id) || i}>{columns.map(c => <td key={c.key}>{item[c.key] === undefined || item[c.key] === null ? '—' : c.format === 'label' ? (c.key.endsWith('unit') || c.key==='measurement' ? t[text(item[c.key]) as Key] ?? text(item[c.key]) : label(t, text(item[c.key]))) : c.format === 'date' ? displayDate(text(item[c.key]), lang) : c.format === 'time' ? displayTime(text(item[c.key]), lang, farm.timezone) : c.format === 'number' || c.format === 'money' ? displayNumber(item[c.key], lang, c.format === 'money' ? currencyMinorUnit(text(item.currency)) : 3) : text(item[c.key])}</td>)}</tr>)}</tbody></table>{!items.length && <p className="muted">{t.noData}</p>}</div>;}
 export async function downloadPrivate(path: string, token: string, filename: string) {
-  const response = await fetch(apiOrigin + path, {headers: {Authorization: `Bearer ${token}`}, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30_000)});
+  const response = await apiFetch(path, {headers: {Authorization: `Bearer ${token}`}, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30_000)});
   if (!response.ok) {const body = await response.json().catch(() => ({})); throw new ApiError(body.error ?? 'error', response.status);}
   const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
 }

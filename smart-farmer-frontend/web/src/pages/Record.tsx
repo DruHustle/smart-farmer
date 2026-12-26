@@ -3,6 +3,7 @@ import {draftFieldNames, updateActivityDraft} from '../lib/activity-draft';
 import {useFarm} from '../context';
 import {label} from '../locales';
 import {farmTimeToUtc, localDateTime} from '../lib/time';
+import {DemoLimit, FormProblem} from '../components/DemoBar';
 import {Field, Form, Modal, StockSelect, Submit, VoiceRecorder, formNumber, formValue, Icon} from '../components/ui';
 
 const mimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'audio/mp4', 'audio/mpeg', 'audio/webm', 'audio/wav']);
@@ -22,7 +23,7 @@ export async function prepareFile(file: File, compact = true, allowDocuments = f
   return {mimeType: type, dataBase64: btoa(binary), filename: file.name};
 }
 export function RecordActivity({initialProject, onClose}: {initialProject: string; onClose: () => void}) {
-  const {data, t, farm, run, enqueue, vault, manager, snapshot} = useFarm();
+  const {data, t, farm, run, enqueue, vault, manager, snapshot, demo, notice} = useFarm(); const [refused, setRefused] = useState(false);
   const slot = initialProject || 'farm';
   const [initial] = useState(() => data.activityDrafts?.[slot]);
   const firstProject = initialProject || data.projects.find(project => project.status !== 'closed')?.id || '';
@@ -84,10 +85,10 @@ export function RecordActivity({initialProject, onClose}: {initialProject: strin
   }
   async function close() {if (!saving.current && await flush()) onClose();}
   const stockKind = kind === 'input_use' || kind === 'harvest'; const stock = data.stock.find(s => s.id === stockId);
-  return <Modal title={t.record} onClose={() => void close()}><p className="muted">{t.recordHint}</p>
+  return <Modal title={t.record} onClose={() => void close()}><p className="muted">{demo ? t.demoHint : t.recordHint}</p>
     <div onChange={capture}><Form onSubmit={async f => {
     if (saving.current) return;
-    saving.current = true;
+    saving.current = true; setRefused(false);
     if (timer.current) clearTimeout(timer.current);
     await writing.current;
     const success = await run(async () => {
@@ -107,7 +108,7 @@ export function RecordActivity({initialProject, onClose}: {initialProject: strin
       ]);
     });
     if (success) onClose();
-    else {saving.current = false; await flush();}
+    else {setRefused(true); saving.current = false; await flush();}
   }}>
     <Field label={t.project}><select name="projectId" required value={projectId} onChange={e => {setProjectId(e.target.value); setKind(farm.role === 'adviser' ? 'observation' : 'work'); setStockId('');}}>{data.projects.filter(p => p.status !== 'closed').map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></Field>
     <Field label={t.kind}><select name="kind" value={kind} onChange={e => {setKind(e.target.value); setStockId('');}}>{(farm.role==='adviser'?['observation',...(selectedProject?.enterprise_type==='crop'?['rain']:[])]:['work', 'observation', ...(selectedProject?.enterprise_type === 'crop' ? ['rain', 'irrigation', 'harvest', 'input_use'] : []), ...(manager ? ['cost'] : [])]).map(k => <option key={k} value={k}>{label(t, k)}</option>)}</select></Field>
@@ -117,11 +118,11 @@ export function RecordActivity({initialProject, onClose}: {initialProject: strin
     {stockKind && <StockSelect required value={stockId} onChange={setStockId}/>}
     {kind !== 'cost' && <div className="field-row"><Field label={t.quantity}><input name="quantity" defaultValue={initial?.fields.quantity} type="number" min={stockKind ? '0.000001' : '0'} step="any" required={stockKind}/></Field><Field label={t.unit}>{stockKind ? <input name="unit" value={stock?.unit ?? ''} readOnly/> : <select name="unit" defaultValue={initial?.fields.unit}><option value="">{t.none}</option>{['mm', 'l', 'h', 'kg', 'count', '°C', 'pH'].map(unit => <option value={unit} key={unit}>{unit}</option>)}</select>}</Field></div>}
     {kind === 'cost' && <div className="field-row"><Field label={t.amount}><input name="amount" defaultValue={initial?.fields.amount} type="number" min="0" step="0.01" required/></Field><Field label={t.currency}><input name="currency" defaultValue={initial?.fields.currency} required minLength={3} maxLength={3} pattern="[A-Za-z]{3}" placeholder="USD" autoCapitalize="characters"/></Field></div>}
-    <details className="attachment-disclosure"><summary><Icon name="camera"/>{t.photograph} / {t.voiceNote}</summary><p className="muted small">{t.attachmentHint}</p><Field label={t.photograph}><input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e => {const file = e.target.files?.[0]; if (file) setFiles(prev => [...prev, file]);}}/></Field><VoiceRecorder onFile={file => setFiles(prev => [...prev, file])}/><Field label={t.voiceNote}><input type="file" accept="audio/mp4,audio/mpeg,audio/webm,audio/wav" onChange={e => {const file = e.target.files?.[0]; if (file) setFiles(prev => [...prev, file]);}}/></Field>{files.map((file, i) => <div className="attachment-row" key={`${file.name}-${i}`}><span>{file.name} · {(file.size / 1024).toFixed(0)} KB</span><button type="button" className="icon-button" aria-label={t.removeDraft} onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))}><Icon name="close" size={16}/></button></div>)}</details>
-    <Submit/>
+    {demo ? <DemoLimit text={t.demoNoFiles}/> : <details className="attachment-disclosure"><summary><Icon name="camera"/>{t.photograph} / {t.voiceNote}</summary><p className="muted small">{t.attachmentHint}</p><Field label={t.photograph}><input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e => {const file = e.target.files?.[0]; if (file) setFiles(prev => [...prev, file]);}}/></Field><VoiceRecorder onFile={file => setFiles(prev => [...prev, file])}/><Field label={t.voiceNote}><input type="file" accept="audio/mp4,audio/mpeg,audio/webm,audio/wav" onChange={e => {const file = e.target.files?.[0]; if (file) setFiles(prev => [...prev, file]);}}/></Field>{files.map((file, i) => <div className="attachment-row" key={`${file.name}-${i}`}><span>{file.name} · {(file.size / 1024).toFixed(0)} KB</span><button type="button" className="icon-button" aria-label={t.removeDraft} onClick={() => setFiles(prev => prev.filter((_, j) => j !== i))}><Icon name="close" size={16}/></button></div>)}</details>}
+    {refused && notice && <FormProblem text={notice}/>}<Submit/>
   </Form></div>
-    {draftStatus && <p role="status" className="muted small">{draftStatus === 'saved' ? t.activityDraftSaved : draftStatus === 'saving' ? t.working : t.activityDraftFailed}</p>}
+    {!demo && draftStatus && <p role="status" className="muted small">{draftStatus === 'saved' ? t.activityDraftSaved : draftStatus === 'saving' ? t.working : t.activityDraftFailed}</p>}
     {files.length > 0 && <p className="muted small">{t.draftFilesHint}</p>}
-    {draftStatus && <button type="button" className="text-button" onClick={() => void discard()}>{t.removeDraft}</button>}
+    {!demo && draftStatus && <button type="button" className="text-button" onClick={() => void discard()}>{t.removeDraft}</button>}
   </Modal>;
 }
