@@ -239,8 +239,9 @@ class LocalFlowRecovery(unittest.TestCase):
     def test_choice_sheets_get_one_last_ios_tap_only_once_the_app_is_usable_again(self):
         # Run 53119710125: the system cancelled the first touch, and the second
         # came 0.7 s after the simulator lost its network for three seconds. The
-        # Forum disables its controls while it is offline, busy or loading, so an
-        # enabled control is the sign that a further read-only tap can be heard.
+        # Forum disables its controls while it is offline or its own requests run
+        # (a farm refresh alone does not), so an enabled control is the sign that
+        # a further read-only tap can be heard.
         flow = self.read("open-choice.yaml")
         self.assertEqual(flow.count("- tapOn:\n"), 4)
         self.assertEqual(flow.count("          id: ${CHOICE_ID}\n"), 3)
@@ -260,7 +261,7 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertEqual(flow.count("optional: true"), 3)
         self.assertTrue(flow.endswith("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n"))
         forum = (ROOT.parent / "src" / "screens" / "ForumScreen.tsx").read_text()
-        self.assertIn("const available=work.online&&Boolean(work.farmId),disabled=!available||work.busy||loading||nativeBusy;", forum)
+        self.assertIn("const available=work.online&&Boolean(work.farmId),disabled=!available||work.onlineBusy||loading||nativeBusy;", forum)
         for choice in ("forum-mode", "forum-filter-topic", "forum-report-reason"):
             self.assertIn(f'<Choice testID="{choice}" disabled={{disabled}}', forum)
         ui = (ROOT.parent / "src" / "ui.tsx").read_text()

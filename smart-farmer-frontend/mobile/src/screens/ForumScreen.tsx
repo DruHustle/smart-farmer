@@ -23,7 +23,8 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
   const [loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false);
   const alive=useRef(true),navigation=useRef(createForumNavigation()),saving=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;navigation.current.dispose();};},[]);
-  const available=work.online&&Boolean(work.farmId),disabled=!available||work.busy||loading||nativeBusy;
+  // work.busy would also block the forum during a farm refresh or sync, which it does not need.
+  const available=work.online&&Boolean(work.farmId),disabled=!available||work.onlineBusy||loading||nativeBusy;
   const scope=JSON.stringify([work.session.origin,work.session.userId,work.farmId,work.selectedFarm?.role,mode,topic,search]);
   async function loadFeed(cursor?:string) {
     if(!available||!navigation.current.online||!navigation.current.matches(scope))return;
@@ -94,6 +95,12 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       if(success&&alive.current&&current.kind!=='block')work.setNotice(current.kind==='report'?'forum_reported':current.kind==='delete'?'forum_removed':'forum_moderation_saved');
     } finally {saving.current=false;}
   }
+  async function unblock(author:BlockedAuthor) {
+    if(disabled||saving.current)return;saving.current=true;
+    try {
+      await work.onlineAction(async()=>{await work.api.request(`${base}/blocked-authors/${author.id}`,'DELETE');await loadFeed();});
+    } finally {saving.current=false;}
+  }
   function controls(entry:ForumEntry,reportId?:string) {
     if(entry.status==='deleted')return null;
     return <View style={styles.row}>
@@ -133,9 +140,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
         <Button testID="forum-search-submit" title={f.searchButton} secondary disabled={disabled} onPress={()=>setSearch(searchDraft.trim())}/>
       </Card>:mode!=='blocked'?<Text style={styles.muted}>{f.moderationHint}</Text>:null}
       {loading?<Text accessibilityLiveRegion="polite" style={styles.muted}>{t.loading}</Text>:null}
-      {available?(mode==='blocked'?blocked.map(author=><Card key={author.id} title={author.displayName}><Button title={f.unblock} secondary disabled={disabled} onPress={()=>{
-        void work.onlineAction(async()=>{await work.api.request(`${base}/blocked-authors/${author.id}`,'DELETE');await loadFeed();});
-      }}/></Card>):mode==='reports'?reports.map(report=><Card key={report.id} title={`${report.target==='author'?f.author:f.content} · ${f[report.reason]}`}>
+      {available?(mode==='blocked'?blocked.map(author=><Card key={author.id} title={author.displayName}><Button title={f.unblock} secondary disabled={disabled} onPress={()=>{void unblock(author);}}/></Card>):mode==='reports'?reports.map(report=><Card key={report.id} title={`${report.target==='author'?f.author:f.content} · ${f[report.reason]}`}>
         <Text selectable style={styles.text}>{report.details}</Text><Text style={styles.caption}>{formatFarmTime(report.createdAt,work.selectedFarm?.timezone||'Africa/Harare',language)}</Text>
         {report.reportedVersion!==report.entry.version?<Notice text={f.changedSinceReport}/>:null}
         <Text style={styles.label}>{report.entry.displayName}</Text>{report.entry.title?<Text style={styles.heading}>{report.entry.title}</Text>:null}<Text selectable style={styles.text}>{report.entry.body}</Text>{controls(report.entry,report.id)}
@@ -143,10 +148,10 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       {available&&loaded&&!loading&&!(mode==='blocked'?blocked:mode==='reports'?reports:items).length?<Card><Text style={styles.muted}>{mode==='blocked'?f.noneBlocked:mode==='reports'?f.noReports:mode==='hidden'?f.noHidden:f.empty}</Text></Card>:null}
       {available&&next?<Button title={f.more} secondary disabled={disabled} onPress={()=>{void work.onlineAction(()=>loadFeed(next));}}/>:null}
     </>}
-    <Sheet title={composer?.kind==='discussion'?f.newDiscussion:composer?.kind==='reply'?f.reply:f.edit} visible={Boolean(composer)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.busy)setComposer(null);}}>
+    <Sheet title={composer?.kind==='discussion'?f.newDiscussion:composer?.kind==='reply'?f.reply:f.edit} visible={Boolean(composer)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.onlineBusy)setComposer(null);}}>
       {composer?<Composer key={composer.id} composer={composer} language={language} disabled={disabled} offline={!available} error={work.error} onSubmit={publish}/>:null}
     </Sheet>
-    <Sheet title={action?{delete:f.remove,report:f.reportTitle,block:f.block,hide:f.hide,restore:f.restore,dismiss:f.dismiss}[action.kind]:f.reportTitle} visible={Boolean(action)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.busy)setAction(null);}}>
+    <Sheet title={action?{delete:f.remove,report:f.reportTitle,block:f.block,hide:f.hide,restore:f.restore,dismiss:f.dismiss}[action.kind]:f.reportTitle} visible={Boolean(action)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.onlineBusy)setAction(null);}}>
       {action?<Decision key={action.id} action={action} language={language} disabled={disabled} error={work.error} onSubmit={decide}/>:null}
     </Sheet>
   </>;

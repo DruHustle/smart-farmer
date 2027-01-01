@@ -10,7 +10,8 @@ appId: onesa.smartfarmer
 # the second came while the simulator had no network for three seconds, when the
 # Forum disables its controls. On iPhone a third and last tap follows, only when
 # the sheet is still closed and the control is enabled. The Forum enables it only
-# while it is online and idle, so that is the sign that the app has recovered.
+# while it is online and none of its own requests is running (a farm refresh alone
+# does not disable it), so that is the sign that the app has recovered.
 # That tap is optional: a slow sheet can open between the check and the tap, and
 # then hides the control. The option is still required at the end.
 - tapOn:

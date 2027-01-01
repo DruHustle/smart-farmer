@@ -22,6 +22,8 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   const [mutations, setMutations] = useState<Mutation[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
+  // busy also covers refresh and sync, and ends with whichever finishes first. This counts onlineAction alone.
+  const [onlineActions, setOnlineActions] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [dataSaver, setDataSaverState] = useState(true);
@@ -153,9 +155,9 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
 
   async function onlineAction(action: () => Promise<void>) {
     if (!settings.current.online) { setError(new Error('onlineRequired')); return false; }
-    setBusy(true); setError(null); setNotice('');
+    setBusy(true); setOnlineActions(count => count + 1); setError(null); setNotice('');
     try { await action(); return true; } catch (value) { reportError(value); return false; }
-    finally { if (alive.current) setBusy(false); }
+    finally { if (alive.current) { setBusy(false); setOnlineActions(count => count - 1); } }
   }
 
   async function setDataSaver(value: boolean) { await repository.setPreference('dataSaver', value); setDataSaverState(value); }
@@ -203,7 +205,7 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }, [language, repository]);
 
   const selectedFarm = farms.find(farm => farm.id === farmId);
-  return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy, online, network,
+  return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy, onlineBusy: onlineActions > 0, online, network,
     error, setError: reportError, notice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
     selectFarm, reloadLocal, refresh, sync, onlineAction, canManage: selectedFarm?.role === 'owner' || selectedFarm?.role === 'manager' };
 }
