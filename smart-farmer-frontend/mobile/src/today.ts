@@ -7,6 +7,12 @@ export function tasksByDueDate(tasks: Task[], includeFinished: boolean): Task[] 
     Number(finished(a)) - Number(finished(b)) || time(a) - time(b) || a.title.localeCompare(b.title));
 }
 
+/** A change to the task is on its way. A record that names the task finishes it too, until the server has the record or refuses it. */
+export function taskWaits(task: Task, mutations: Mutation[]): boolean {
+  return mutations.some(mutation => mutation.kind === 'task-status' ? mutation.state !== 'resolved' && mutation.resourceId === task.id
+    : mutation.kind === 'activity' && mutation.state === 'pending' && mutation.body.taskId === task.id);
+}
+
 /** The outbox contains several mutation types. Only a scoped field record belongs on Today. */
 export function localActivity(snapshot: FarmSnapshot, mutation: Mutation): Activity | undefined {
   const { body } = mutation;

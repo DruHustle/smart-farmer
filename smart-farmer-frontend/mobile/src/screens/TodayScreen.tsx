@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { errorText, label, textFor } from '../i18n';
-import { recentRecords, tasksByDueDate } from '../today';
+import { recentRecords, tasksByDueDate, taskWaits } from '../today';
 import { farmNow, farmTimeToIso, formatFarmTime } from '../time';
 import { decimalText } from '../product';
 import type { Language, Task, TaskStatus } from '../types';
@@ -20,13 +20,13 @@ function FinishTask({ work, language, task, onSaved }: { work: Workspace; langua
   const saving = useRef(false);
   const requested = task.required_evidence?.trim();
 
-  async function save(status: TaskStatus, answer: string) {
+  async function save(change: { status?: TaskStatus }, answer: string) {
     if (saving.current) return;
     const details = note.trim();
-    if (status === 'completed' && requested && !details) { setError(new Error('required')); return; }
+    if (change.status === 'completed' && requested && !details) { setError(new Error('required')); return; }
     saving.current = true; setBusy(true); setError(null);
     try {
-      await work.repository.enqueue({ id, farmId: work.farmId, kind: 'task-status', resourceId: task.id, body: { version: task.version, status, evidence: details ? `${answer}: ${details}` : answer }, state: 'pending', attempts: 0, lastError: null, createdAt: new Date().toISOString() });
+      await work.repository.enqueue({ id, farmId: work.farmId, kind: 'task-status', resourceId: task.id, body: { version: task.version, ...change, evidence: details ? `${answer}: ${details}` : answer }, state: 'pending', attempts: 0, lastError: null, createdAt: new Date().toISOString() });
       await onSaved();
     } catch (value) { saving.current = false; setBusy(false); setError(value); }
   }
@@ -34,10 +34,11 @@ function FinishTask({ work, language, task, onSaved }: { work: Workspace; langua
   return <>
     {error ? <Notice error text={errorText(language, error)} /> : null}
     <Field testID="task-note" label={c(language, requested ? 'requiredEvidence' : 'optionalNote')} hint={requested || undefined} value={note} onChangeText={setNote} multiline maxLength={2000} />
-    <Button testID="task-done-as-planned" title={c(language, 'doneAsPlanned')} disabled={busy} onPress={() => { void save('completed', c(language, 'doneAsPlanned')); }} />
-    {/* A task has no "partly" state. The work is under way, so it stays open as started, with this answer on it. */}
+    <Button testID="task-done-as-planned" title={c(language, 'doneAsPlanned')} disabled={busy} onPress={() => { void save({ status: 'completed' }, c(language, 'doneAsPlanned')); }} />
+    {/* A task has no "partly" state. The work is under way, so it stays open as started, with this answer on it.
+        A blocked task stays blocked: the change names no status, so the server keeps the block and its reason. */}
     <View style={{ gap: 6 }}>
-      <Button secondary testID="task-done-partly" title={c(language, 'donePartly')} disabled={busy} onPress={() => { void save('started', c(language, 'donePartly')); }} />
+      <Button secondary testID="task-done-partly" title={c(language, 'donePartly')} disabled={busy} onPress={() => { void save(task.status === 'blocked' ? {} : { status: 'started' }, c(language, 'donePartly')); }} />
       <Text style={styles.caption}>{c(language, 'donePartlyHint')}</Text>
     </View>
   </>;
@@ -59,8 +60,7 @@ export function TodayScreen({ work, language, onRecord }: { work: Workspace; lan
   const tasks = useMemo(() => tasksByDueDate(snapshot?.tasks || [], showAll), [snapshot?.tasks, showAll]);
   const records = useMemo(() => snapshot ? recentRecords(snapshot, work.mutations) : [], [snapshot, work.mutations]);
   if (!snapshot) return <Notice text={t.neverSynced} />;
-  // A record that names the task completes it too, so it counts as waiting until the server has it.
-  const waiting = (item: Task) => work.mutations.some(mutation => mutation.state !== 'resolved' && (mutation.kind === 'task-status' ? mutation.resourceId === item.id : mutation.kind === 'activity' && mutation.body.taskId === item.id));
+  const waiting = (item: Task) => taskWaits(item, work.mutations);
   // The server takes this from an owner, a manager, or the worker the task belongs to.
   const finishable = (item: Task) => !['completed', 'cancelled'].includes(item.status) && !waiting(item)
     && (work.canManage || work.selectedFarm?.role === 'worker' && item.assignee_id === work.session.userId);

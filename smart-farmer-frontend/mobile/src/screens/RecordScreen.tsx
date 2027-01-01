@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { label, textFor } from '../i18n';
 import { MediaCapture } from '../media';
 import { farmNow, farmTimeToIso, optionalNumber } from '../time';
+import { taskWaits } from '../today';
 import { activityKinds, type ActivityPayload, type Language, type RecordDraft } from '../types';
 import { Button, Card, Choice, Field, Notice, styles } from '../ui';
 import { decimalText } from '../product';
@@ -78,7 +79,8 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpe
   if (!projects.length) return <Card title={t.record}><Text style={styles.text}>{t.empty}</Text><Button secondary title={t.farm} onPress={onOpenFarm} /></Card>;
   if (!draft) return <Text style={styles.text}>{t.loading}</Text>;
   if (draft.kind === 'cost' && !work.canManage) return <Notice text={t.access_revoked} />;
-  const projectTasks = snapshot.tasks.filter(task => task.project_id === draft.projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));
+  // The server would refuse a record for a task that another change reaches first.
+  const projectTasks = snapshot.tasks.filter(task => !taskWaits(task, work.mutations) && task.project_id === draft.projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));
   const stock = snapshot.stock.filter(item => draft.kind !== 'harvest' || item.project_id === draft.projectId);
   return <Card title={t.record}>
     <Choice testID="record-project" label={t.project} value={draft.projectId} onChange={projectId => update({ projectId, taskId: '', stockItemId: '' })} closeLabel={t.close} options={projects.map(project => ({ value: project.id, label: project.name }))} />

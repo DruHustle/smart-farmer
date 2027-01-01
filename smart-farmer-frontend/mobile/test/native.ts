@@ -45,6 +45,11 @@ export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 }
 // expo-crypto
 export const randomUUID = () => nodeUUID();
 
+// expo-audio
+export const RecordingPresets = { HIGH_QUALITY: {} };
+export const useAudioRecorder = () => ({});
+export const useAudioRecorderState = () => ({ isRecording: false });
+
 // expo-web-browser
 export const openAuthSessionAsync = async () => ({ type: 'cancel' });
 

@@ -8,7 +8,7 @@ import { completionText } from '../src/completion-i18n';
 import { textFor } from '../src/i18n';
 import { LocalRepository } from '../src/repository';
 import { WorkspaceScreen } from '../src/screens/WorkspaceScreen';
-import type { Farm, Language, Role, Session, Task } from '../src/types';
+import type { Farm, Language, Mutation, Project, Role, Session, Task } from '../src/types';
 import { TestDatabase } from './helpers';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,17 +30,25 @@ function server(role: Role, tasks: Task[]) {
   const farm: Farm = { id: randomUUID(), name: 'Isolated test farm', timezone: 'Africa/Harare', role };
   const neighbour: Farm = { ...farm, id: randomUUID(), name: 'Second test farm' };
   const calls: Call[] = [];
-  const state = { farms: [farm], tasks, loseAnswers: false };
+  const state = { farms: [farm], tasks, loseAnswers: false, refuseRecords: '', projects: [] as Partial<Project>[] };
   let hold: (call: Call) => boolean = () => false;
   function answer({ method, path, body = {} }: Call): Response {
     if (path === '/v1/farms') return Response.json({ items: state.farms });
-    if (method === 'GET') return Response.json({ items: path === `/v1/farms/${farm.id}/tasks` ? state.tasks : [] });
+    if (method === 'GET') return Response.json({ items: path === `/v1/farms/${farm.id}/tasks` ? state.tasks : path === `/v1/farms/${farm.id}/projects` ? state.projects : [] });
     if (path === '/v1/me') return Response.json({});
+    if (path === `/v1/farms/${farm.id}/activities`) {
+      if (state.refuseRecords) return Response.json({ error: state.refuseRecords }, { status: 409 });
+      const named = state.tasks.find(item => item.id === body.taskId);
+      if (named && named.version !== body.taskVersion) return Response.json({ error: 'version_conflict', current: named }, { status: 409 });
+      if (named) Object.assign(named, { status: 'completed', evidence: `activity:${body.id}`, version: named.version + 1 });
+      return Response.json({ id: body.id });
+    }
     const saved = state.tasks.find(item => path === `/v1/farms/${farm.id}/tasks/${item.id}`);
     if (!saved || !['owner', 'manager', 'worker'].includes(role)) return Response.json({ error: 'not_found' }, { status: 404 });
     if (saved.version !== body.version) return Response.json({ error: 'version_conflict', current: saved }, { status: 409 });
     if (role === 'worker' && saved.assignee_id !== session.userId) return Response.json({ error: 'task_permission_required' }, { status: 403 });
     if (body.status === 'completed' && !String(body.evidence ?? '').trim()) return Response.json({ error: 'completion_evidence_required' }, { status: 400 });
+    if (body.status === 'blocked' && !String(body.reason ?? '').trim()) return Response.json({ error: 'change_reason_required' }, { status: 400 });
     Object.assign(saved, body, { version: saved.version + 1 });
     return Response.json(saved);
   }
@@ -52,7 +60,7 @@ function server(role: Role, tasks: Task[]) {
         call.held = false;
         if (!signal) { reject(new TypeError('Network request failed')); return; }
         const response = answer(call);
-        if (state.loseAnswers && call.method === 'PATCH') reject(new TypeError('Network request failed')); else resolve(response);
+        if (state.loseAnswers && call.method !== 'GET') reject(new TypeError('Network request failed')); else resolve(response);
       },
     };
     calls.push(call);
@@ -62,6 +70,7 @@ function server(role: Role, tasks: Task[]) {
     farm, neighbour, state, calls,
     hold(matches: (call: Call) => boolean) { hold = matches; },
     get held() { return calls.filter(call => call.held); },
+    sent: (end: string) => calls.filter(call => call.method === 'POST' && call.path.endsWith(end)).map(call => call.body),
     get changes() { return calls.filter(call => call.method === 'PATCH' && call.path.includes('/tasks/')).map(call => call.body); },
   };
 }
@@ -107,6 +116,11 @@ async function open(repository: LocalRepository, language: Language = 'en', conn
   };
 }
 const done = (item: Task) => `task-done-${item.id}`;
+/** A field record, as the Record screen saves it, that names the task it finishes. */
+function workRecord(farmId: string, item: Task): Mutation {
+  const id = randomUUID();
+  return { id, farmId, kind: 'activity', body: { id, projectId: randomUUID(), kind: 'work', observedAt: '2026-12-01T08:00:00.000Z', note: 'Weeded', taskId: item.id, taskVersion: item.version }, state: 'pending', attempts: 0, lastError: null, createdAt: '2026-12-01T08:00:00.000Z' };
+}
 const answers = ['task-done-as-planned', 'task-done-partly'];
 
 test('a worker finishes a planned task in two taps, and a nervous double tap saves it once', async () => {
@@ -145,6 +159,23 @@ test('without signal the answer waits on the phone, survives a restart and is se
     await later.connect(true);
     assert.equal(api.changes.length, 1);
   } finally { await later.close(); }
+});
+
+test('a record cannot name a task whose own change is still waiting, because the server would refuse it', async () => {
+  const project = { id: randomUUID(), name: 'Maize', enterprise_type: 'crop' as const, version: 1 };
+  const weeding = task('Weed the rows', { project_id: project.id }), api = server('worker', [weeding]);
+  api.state.projects.push(project);
+  const view = await open(await phone());
+  const offered = 'Weed the rows · Planned';
+  const openTasks = async () => { await view.press('tab-record'); if (view.shows('—')) await view.press('—'); return view.shows(offered); };
+  try {
+    assert.equal(await openTasks(), true);
+    await view.connect(false);
+    await view.press('tab-today');
+    await view.press(done(weeding));
+    await view.press('task-done-partly');
+    assert.equal(await openTasks(), false);
+  } finally { await view.close(); }
 });
 
 test('partly done keeps the task open, says so first and can be finished later', async () => {
@@ -203,6 +234,46 @@ test('an answer that the server took but the phone never heard of is not reporte
     await view.connect(true);
     assert.equal(api.state.tasks[0]!.version, 2, 'it was saved once');
     assert.ok(view.says('Online'), 'nothing is waiting any more');
+  } finally { await view.close(); }
+});
+
+test('partly done leaves a blocked task blocked and keeps the reason, even when the answer is lost on the way', async () => {
+  const repair = task('Repair the pump', { status: 'blocked', reason: 'Waiting for a spare part', version: 4 }), api = server('worker', [repair]), view = await open(await phone());
+  try {
+    await view.press(done(repair));
+    await view.type('task-note', 'Pump is open');
+    api.state.loseAnswers = true;
+    await view.press('task-done-partly');
+    assert.deepEqual(api.changes, [{ version: 4, evidence: 'Done partly: Pump is open' }]);
+    await view.connect(false);
+    api.state.loseAnswers = false;
+    await view.connect(true);
+    const { status, reason, evidence, version } = api.state.tasks[0]!;
+    assert.deepEqual({ status, reason, evidence, version }, { status: 'blocked', reason: 'Waiting for a spare part', evidence: 'Done partly: Pump is open', version: 5 });
+    assert.ok(view.says('Repair the pump') && view.says('Blocked') && view.says('Online'));
+    await view.press(done(repair));
+    await view.press('task-done-as-planned');
+    assert.equal(api.state.tasks[0]!.status, 'completed');
+  } finally { await view.close(); }
+});
+
+test('reviewing a partly done answer keeps the reason that someone else gave meanwhile', async () => {
+  const repair = task('Repair the pump', { status: 'blocked', reason: 'Waiting for a spare part' }), api = server('worker', [repair]), view = await open(await phone());
+  try {
+    await view.connect(false);
+    await view.press(done(repair));
+    await view.press('task-done-partly');
+    Object.assign(api.state.tasks[0]!, { version: 2, reason: 'The part comes on Friday' });
+    await view.connect(true);
+    assert.ok(view.says(english.conflictHint));
+    await view.press('tab-more');
+    await view.press('more-sync');
+    await view.press(english.resolve);
+    assert.ok(view.says('Done partly'));
+    await view.press(english.applyReviewed);
+    const { status, reason, evidence, version } = api.state.tasks[0]!;
+    assert.deepEqual({ status, reason, evidence, version }, { status: 'blocked', reason: 'The part comes on Friday', evidence: 'Done partly', version: 3 });
+    assert.ok(view.says('Online'));
   } finally { await view.close(); }
 });
 
@@ -281,17 +352,39 @@ test('an answer given while the farm is still loading goes out as soon as that e
 });
 
 test('a record that already names the task counts as its answer', async () => {
-  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), id = randomUUID();
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+  await (await open(repository)).close();
+  await repository.enqueue(record);
+  const view = await open(repository, 'en', false);
+  try {
+    assert.equal(view.shows(done(weeding)), false);
+    assert.ok(view.says(english.taskPending));
+    // The server takes the record and finishes the task with it, but the fresh list does not arrive.
+    api.hold(call => call.method === 'GET' && call.path.endsWith('/tasks'));
+    await view.connect(true);
+    assert.equal(api.state.tasks[0]!.evidence, `activity:${record.id}`);
+    assert.ok(api.held.length && view.says('Online'));
+    assert.equal(view.says('Weed the rows'), false, 'the finished task is not offered a second time');
+    const saved = (await repository.snapshot(api.farm.id))!.tasks[0]!;
+    assert.deepEqual([saved.status, saved.evidence, saved.version], ['completed', `activity:${record.id}`, 2]);
+  } finally { api.hold(() => false); for (const call of api.held) call.release(); await view.close(); }
+});
+
+test('a record that the server refuses leaves its task open to be finished or edited', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone();
+  await (await open(repository)).close();
+  await repository.enqueue(workRecord(api.farm.id, weeding));
+  api.state.refuseRecords = 'insufficient_stock';
   const view = await open(repository);
   try {
-    await view.connect(false);
-    await repository.enqueue({ id, farmId: api.farm.id, kind: 'activity', body: { id, projectId: randomUUID(), kind: 'work', observedAt: '2026-12-01T08:00:00.000Z', note: 'Weeded', taskId: weeding.id, taskVersion: 1 }, state: 'pending', attempts: 0, lastError: null, createdAt: '2026-12-01T08:00:00.000Z' });
-    await view.close();
-    const later = await open(repository, 'en', false);
-    assert.equal(later.shows(done(weeding)), false);
-    assert.ok(later.says(english.taskPending));
-    await later.close();
-  } finally { await repository.close(); }
+    assert.ok(view.says('Online · 1 Pending') && view.says(english.conflictHint), 'the record asks for a review');
+    assert.equal(view.says(english.taskPending), false, 'nothing about the task is waiting');
+    assert.ok(view.shows('Edit'));
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    assert.equal(api.state.tasks[0]!.status, 'completed');
+    assert.equal((await repository.mutations(api.farm.id)).length, 1, 'the refused record is still there');
+  } finally { await view.close(); }
 });
 
 test('Shona and Ndebele farms keep the answer in their own words', async () => {

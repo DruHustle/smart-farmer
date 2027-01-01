@@ -21,8 +21,8 @@ export function mutationRequest(mutation: Mutation): { path: string; method: str
 function alreadySaved(mutation: Mutation, error: unknown): boolean {
   if (mutation.kind !== 'task-status' || !(error instanceof ApiError) || error.code !== 'version_conflict') return false;
   const { body } = mutation, current = (error.current ?? {}) as Record<string, unknown>;
-  return current.id === mutation.resourceId && current.version === Number(body.version) + 1 && current.status === body.status
-    && current.evidence === body.evidence && (body.reason === undefined || current.reason === body.reason);
+  return current.id === mutation.resourceId && current.version === Number(body.version) + 1
+    && ['status', 'evidence', 'reason'].every(key => body[key] === undefined || current[key] === body[key]);
 }
 
 export type SyncResult = { accepted: number; failed: number; unauthorized: boolean; mediaUploaded: number };

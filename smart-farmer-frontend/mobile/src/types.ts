@@ -25,7 +25,7 @@ export type Activity = {
 export type TaskStatus = 'planned' | 'started' | 'completed' | 'blocked' | 'cancelled';
 export type Task = {
   id: string; project_id: string | null; assignee_id: string | null; title: string; instructions: string;
-  due_at: string | null; status: TaskStatus; version: number; evidence: string | null;
+  due_at: string | null; status: TaskStatus; version: number; evidence: string | null; reason?: string;
   /** What the farm plan asks the person to write down. Farms saved on the phone by an older app may lack it. */
   required_evidence?: string;
 };

@@ -183,12 +183,14 @@ export class LocalRepository {
               snapshot.activities.sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
               await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
             }
-            const { status, evidence, version } = mutation.body;
-            const task = mutation.kind === 'task-status' ? snapshot.tasks.find(item => item.id === mutation.resourceId && item.version === version) : undefined;
+            // A record that names a task has finished it on the server as well.
+            const record = mutation.kind === 'activity', { body } = mutation;
+            const change = record ? { status: 'completed', evidence: `activity:${mutation.id}` } : body;
+            const task = snapshot.tasks.find(item => item.id === (record ? body.taskId : mutation.resourceId) && item.version === (record ? body.taskVersion : body.version));
             if (task) {
               task.version += 1;
-              if (status) task.status = status as TaskStatus;
-              if (typeof evidence === 'string') task.evidence = evidence;
+              if (change.status) task.status = change.status as TaskStatus;
+              if (typeof change.evidence === 'string') task.evidence = change.evidence;
               await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
             }
           }
