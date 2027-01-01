@@ -9,6 +9,8 @@ import { registerHooks } from 'node:module';
 import { createElement, useSyncExternalStore, type ReactNode } from 'react';
 
 (globalThis as typeof globalThis & { __DEV__: boolean }).__DEV__ = false;
+// The released app links its community rules, and its forms then ask to accept them. Pinned, so a test does not depend on the job that runs it.
+process.env.EXPO_PUBLIC_COMMUNITY_RULES_URL = 'https://farmer.onesa.eu/community-guidelines';
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

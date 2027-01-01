@@ -119,8 +119,9 @@ async function openCommunity(api: Server) {
       await screen.type('forum-compose-name', 'Synthetic farmer');
       await screen.type('forum-compose-title', 'Shared during the refresh');
       await screen.type('forum-compose-body', 'Synthetic post.');
-      await screen.agree('forum-compose-consent');
+      await screen.agreeToShare();
     },
+    async agreeToShare() { await screen.agree('forum-accept-rules'); await screen.agree('forum-compose-consent'); },
     async close() {
       api.hold(() => false); for (const call of api.held) call.release();
       await settle(); await act(async () => { root.unmount(); }); await local.close();
@@ -242,7 +243,7 @@ test('a farm refresh that ends first does not release a discussion that is still
     await view.connect(false);
     api.hold(farmDownload);
     await view.connect(true);
-    await view.agree('forum-compose-consent');
+    await view.agreeToShare();
     api.hold(call => farmDownload(call) || call.method === 'POST');
     await view.press('forum-compose-submit');
     const post = api.held.find(call => call.method === 'POST');
