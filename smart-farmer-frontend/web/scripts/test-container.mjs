@@ -96,6 +96,7 @@ try {
   for (const [path, contentType] of [
     ['/manifest.webmanifest', 'application/manifest+json'],
     ['/icon.svg', 'image/svg+xml'], ['/icon-192.png', 'image/png'], ['/icon-512.png', 'image/png'],
+    ['/robots.txt', 'text/plain'],
   ]) {
     const response = await request(path);
     assert.equal(response.status, 200, path);

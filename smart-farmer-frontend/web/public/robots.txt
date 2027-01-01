@@ -1,0 +1,17 @@
+# Open to everyone: the first page, the demo, the privacy and community pages,
+# and the public market and services with the lists they show.
+# Kept out: sign-in, the pages of a signed-in farm and the rest of the API.
+User-agent: *
+Allow: /?page=market$
+Allow: /?page=services$
+Allow: /v1/market/listings
+Allow: /v1/services
+Allow: /v1/onesa/config$
+Disallow: /?page=
+Disallow: /auth/
+Disallow: /v1
+Disallow: /health
+Disallow: /ready
+Disallow: /version
+
+Sitemap: https://farmer.onesa.eu/sitemap.xml
