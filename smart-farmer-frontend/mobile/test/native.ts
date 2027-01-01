@@ -8,6 +8,8 @@ import { randomUUID as nodeUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { createElement, useSyncExternalStore, type ReactNode } from 'react';
 
+(globalThis as typeof globalThis & { __DEV__: boolean }).__DEV__ = false;
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
     return /^(expo|react-native)(-|$)/.test(specifier) || /\.(png|jpg)$/.test(specifier)

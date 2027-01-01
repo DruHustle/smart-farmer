@@ -157,7 +157,7 @@ for (const [name, start] of [
       assert.equal(api.calls.at(-1)!.query.get('search'), 'maize');
       await view.press('Show more');
       assert.equal(api.calls.at(-1)!.query.get('cursor'), 'next-page');
-      assert.ok(view.text(api.state.second.body), 'the next page is shown');
+      assert.ok(view.text(api.state.second.title!), 'the next page is shown');
       await view.press(`forum-open-${api.state.first.id}`);
       assert.deepEqual(states(view, ['forum-back', 'forum-reply']), [true, true]);
       await view.press('forum-back');
@@ -197,6 +197,39 @@ test('a farm refresh that ends first does not switch the controls back on during
     assert.deepEqual(states(view), all(false));
     await view.release(api.held[0]);
     assert.equal(view.enabled('forum-new'), true);
+  } finally { await view.close(); }
+});
+
+test('a read that hangs through a short connection loss does not hold the fresh list up', async () => {
+  const api = server(), view = await openCommunity(api);
+  try {
+    api.hold(call => call.query.get('cursor') !== null);
+    await view.press('Show more');
+    await view.connect(false);
+    await view.connect(true);
+    assert.equal(api.held.length, 1, 'the old read still hangs');
+    assert.ok(view.text(api.state.first.title!), 'the fresh list is shown');
+    assert.deepEqual(states(view), all(true));
+    await view.release(api.held[0]);
+    assert.equal(view.text(api.state.second.title!), false, 'its late answer is not added');
+    assert.deepEqual(states(view), all(true));
+  } finally { await view.close(); }
+});
+
+test('an invitation is sent once when the community was used while the farm reloads', async () => {
+  const api = server(), view = await openCommunity(api), path = `/v1/farms/${farm.id}/invitations`;
+  try {
+    api.hold(call => farmDownload(call) || call.method === 'POST');
+    await view.pullToRefresh();
+    await view.press(`forum-open-${api.state.first.id}`);
+    await view.press('tab-more');
+    await view.press('more-team');
+    await view.press('Invite someone');
+    const request = api.held.find(call => call.method === 'POST');
+    await view.release(api.held.find(farmDownload));
+    await view.press('Invite someone');
+    assert.equal(api.sent('POST', path).length, 1);
+    await view.release(request);
   } finally { await view.close(); }
 });
 
@@ -373,14 +406,14 @@ async function openWorkspace() {
     get now() { return { busy: work.busy, onlineBusy: work.onlineBusy }; },
     get work() { return work; },
     async run(start: () => unknown) { await act(async () => { void start(); }); await settle(); },
-    action: () => work.onlineAction(() => new Promise<void>((resolve, reject) => { waiting.push({ resolve, reject }); })),
+    action: (options?: { counted?: boolean }) => work.onlineAction(() => new Promise<void>((resolve, reject) => { waiting.push({ resolve, reject }); }), options),
     unmount: () => act(async () => { root.unmount(); }),
     close: local.close,
   };
 }
 const idle = { busy: false, onlineBusy: false };
 
-test('busy is unchanged for the other screens, and onlineBusy follows online actions alone', async () => {
+test('busy lasts as long as the online action it belongs to, and onlineBusy follows such actions alone', async () => {
   const api = server(), view = await openWorkspace();
   try {
     assert.deepEqual(view.now, idle);
@@ -391,13 +424,21 @@ test('busy is unchanged for the other screens, and onlineBusy follows online act
       await view.run(() => api.held[0]!.release());
       assert.deepEqual(view.now, idle);
     }
-    // busy still ends with whichever finishes first.
-    await view.run(view.action);
+    // A refresh that ends first does not release the button whose request still runs.
+    await view.run(() => view.action());
     assert.deepEqual(view.now, { busy: true, onlineBusy: true });
     await view.run(() => view.work.refresh());
     await view.run(() => api.held[0]!.release());
-    assert.deepEqual(view.now, { busy: false, onlineBusy: true });
+    assert.deepEqual(view.now, { busy: true, onlineBusy: true });
     await view.run(() => view.waiting[0]!.resolve());
+    assert.deepEqual(view.now, idle);
+    // A read that its screen tracks itself is busy as before, but holds nothing up.
+    await view.run(() => view.action({ counted: false }));
+    assert.deepEqual(view.now, { busy: true, onlineBusy: false });
+    await view.run(() => view.work.refresh());
+    await view.run(() => api.held[0]!.release());
+    assert.deepEqual(view.now, idle);
+    await view.run(() => view.waiting[1]!.resolve());
     assert.deepEqual(view.now, idle);
   } finally { await view.unmount(); await view.close(); }
 });
@@ -405,13 +446,13 @@ test('busy is unchanged for the other screens, and onlineBusy follows online act
 test('onlineBusy lasts until the last overlapping action ends, including a failed one', async () => {
   server(); const view = await openWorkspace();
   try {
-    await view.run(view.action); await view.run(view.action);
+    await view.run(() => view.action()); await view.run(() => view.action());
     await view.run(() => view.waiting[1]!.reject(new Error('synthetic failure')));
     assert.equal(view.now.onlineBusy, true);
     await view.run(() => view.waiting[0]!.resolve());
     assert.deepEqual(view.now, idle);
     await view.run(() => setConnected(false));
-    await view.run(view.action);
+    await view.run(() => view.action());
     assert.equal(view.waiting.length, 2, 'an action refused offline never starts');
     assert.deepEqual(view.now, idle);
   } finally { await view.unmount(); await view.close(); }
@@ -419,7 +460,7 @@ test('onlineBusy lasts until the last overlapping action ends, including a faile
 
 test('an action that ends after the workspace has closed changes nothing', async () => {
   server(); const view = await openWorkspace();
-  await view.run(view.action);
+  await view.run(() => view.action());
   await view.unmount();
   const renders = view.seen.length;
   await view.run(() => view.waiting[0]!.resolve());

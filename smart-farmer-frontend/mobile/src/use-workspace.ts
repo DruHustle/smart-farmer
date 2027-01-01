@@ -22,7 +22,8 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   const [mutations, setMutations] = useState<Mutation[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
-  // busy also covers refresh and sync, and ends with whichever finishes first. This counts onlineAction alone.
+  // busy is shared with refresh and sync and ends with whichever finishes first. The count keeps a
+  // button off until its own request has ended, and tells the forum that only the farm is reloading.
   const [onlineActions, setOnlineActions] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
@@ -153,11 +154,12 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     finally { if (alive.current) { setBusy(false); setProgress(null); } }
   }
 
-  async function onlineAction(action: () => Promise<void>) {
+  /** A screen that can replace a read and tracks it itself passes counted: false, so a stalled one holds nothing up. */
+  async function onlineAction(action: () => Promise<void>, { counted = true }: { counted?: boolean } = {}) {
     if (!settings.current.online) { setError(new Error('onlineRequired')); return false; }
-    setBusy(true); setOnlineActions(count => count + 1); setError(null); setNotice('');
+    setBusy(true); if (counted) setOnlineActions(count => count + 1); setError(null); setNotice('');
     try { await action(); return true; } catch (value) { reportError(value); return false; }
-    finally { if (alive.current) { setBusy(false); setOnlineActions(count => count - 1); } }
+    finally { if (alive.current) { setBusy(false); if (counted) setOnlineActions(count => count - 1); } }
   }
 
   async function setDataSaver(value: boolean) { await repository.setPreference('dataSaver', value); setDataSaverState(value); }
@@ -205,7 +207,8 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }, [language, repository]);
 
   const selectedFarm = farms.find(farm => farm.id === farmId);
-  return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy, onlineBusy: onlineActions > 0, online, network,
+  const onlineBusy = onlineActions > 0;
+  return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy: busy || onlineBusy, onlineBusy, online, network,
     error, setError: reportError, notice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
     selectFarm, reloadLocal, refresh, sync, onlineAction, canManage: selectedFarm?.role === 'owner' || selectedFarm?.role === 'manager' };
 }

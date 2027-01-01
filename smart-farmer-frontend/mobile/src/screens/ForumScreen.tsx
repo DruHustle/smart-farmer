@@ -26,7 +26,9 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
   const alive=useRef(true),navigation=useRef(createForumNavigation()),saving=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;navigation.current.dispose();};},[]);
   // work.busy would also block the forum during a farm refresh or sync, which it does not need.
+  // loading covers its own reads: a reconnect or a new filter replaces a read that still hangs.
   const available=work.online&&Boolean(work.farmId),disabled=!available||work.onlineBusy||loading||nativeBusy;
+  const read=(load:()=>Promise<void>)=>{void work.onlineAction(load,{counted:false});};
   const scope=JSON.stringify([work.session.origin,work.session.userId,work.farmId,work.selectedFarm?.role,mode,topic,search]);
   async function loadFeed(cursor?:string) {
     if(!available||!navigation.current.online||!navigation.current.matches(scope))return;
@@ -50,7 +52,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
     const next=navigation.current.transition(scope,available);
     setItems([]);setReports([]);setBlocked([]);setThread(null);setNext(null);setLoaded(false);setLoading(false);
     if(next.scopeChanged){setComposer(null);setAction(null);}
-    if(available){setFailure(null);void work.onlineAction(()=>next.discussionId?openThread(next.discussionId):loadFeed());}
+    if(available){setFailure(null);read(()=>next.discussionId?openThread(next.discussionId):loadFeed());}
   },[scope,available]);
   async function openThread(id:string,cursor?:string) {
     if(!navigation.current.select(id,scope)||!available||!navigation.current.online)return;
@@ -120,7 +122,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
   function entryCard(entry:ForumEntry,preview=false) {
     return <View key={entry.id} testID={`forum-entry-${entry.id}`}><Card>
       {entry.status==='deleted'?<Text style={styles.muted}>{f.removed}</Text>:<>
-        {entry.title?(preview?<Button testID={`forum-open-${entry.id}`} title={entry.title} secondary disabled={disabled} onPress={()=>{void work.onlineAction(()=>openThread(entry.id));}}/>:<Text style={styles.heading} accessibilityRole="header">{entry.title}</Text>):null}
+        {entry.title?(preview?<Button testID={`forum-open-${entry.id}`} title={entry.title} secondary disabled={disabled} onPress={()=>read(()=>openThread(entry.id))}/>:<Text style={styles.heading} accessibilityRole="header">{entry.title}</Text>):null}
         <Text style={styles.label}>{entry.displayName}</Text><Text style={styles.caption}>{entry.topic?`${f[entry.topic]} · `:''}{formatFarmTime(entry.createdAt,work.selectedFarm?.timezone||'Africa/Harare',language)}{entry.version>1?` · ${f.edited}`:''}</Text>
         {entry.status==='hidden'?<Notice text={`${f.hidden}${entry.moderationReason?` ${entry.moderationReason}`:''}`}/>:null}
         <Text selectable style={styles.text}>{preview&&entry.body.length>280?`${entry.body.slice(0,280)}…`:entry.body}</Text>
@@ -133,11 +135,11 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
     <Notice text={f.audience}/><Button testID="forum-new" title={f.newDiscussion} disabled={disabled} onPress={()=>start('discussion')}/>
     {!available?<Notice text={f.offline}/>:null}
     {thread&&available?<>
-      <Button testID="forum-back" title={f.back} secondary disabled={disabled} onPress={()=>{navigation.current.select(null,scope);setThread(null);void work.onlineAction(()=>loadFeed());}}/>
+      <Button testID="forum-back" title={f.back} secondary disabled={disabled} onPress={()=>{navigation.current.select(null,scope);setThread(null);read(()=>loadFeed());}}/>
       {entryCard(thread.discussion)}<Text style={styles.heading} accessibilityRole="header">{f.replies}</Text>
       {thread.discussion.status==='visible'?<Button testID="forum-reply" title={f.reply} disabled={disabled} onPress={()=>start('reply')}/>:null}
       {thread.replies.items.map(entry=>entryCard(entry))}{!thread.replies.items.length?<Text style={styles.muted}>{f.noReplies}</Text>:null}
-      {thread.replies.nextCursor?<Button title={f.more} secondary disabled={disabled} onPress={()=>{void work.onlineAction(()=>openThread(thread.discussion.id,thread.replies.nextCursor!));}}/>:null}
+      {thread.replies.nextCursor?<Button title={f.more} secondary disabled={disabled} onPress={()=>read(()=>openThread(thread.discussion.id,thread.replies.nextCursor!))}/>:null}
     </>:<>
       <Choice testID="forum-mode" disabled={disabled} label={f.title} value={mode} closeLabel={t.close} onChange={setMode} options={[{value:'all',label:f.discussions},{value:'mine',label:f.mine},{value:'blocked',label:f.blocked},...(work.selectedFarm?.role==='owner'?[{value:'reports' as const,label:f.reports},{value:'hidden' as const,label:f.hiddenEntries}]:[])]}/>
       {mode==='all'||mode==='mine'?<Card>
@@ -152,7 +154,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
         <Text style={styles.label}>{report.entry.displayName}</Text>{report.entry.title?<Text style={styles.heading}>{report.entry.title}</Text>:null}<Text selectable style={styles.text}>{report.entry.body}</Text>{controls(report.entry,report.id)}
       </Card>):items.map(entry=>entryCard(entry,mode!=='hidden'))):null}
       {available&&loaded&&!loading&&!(mode==='blocked'?blocked:mode==='reports'?reports:items).length?<Card><Text style={styles.muted}>{mode==='blocked'?f.noneBlocked:mode==='reports'?f.noReports:mode==='hidden'?f.noHidden:f.empty}</Text></Card>:null}
-      {available&&next?<Button title={f.more} secondary disabled={disabled} onPress={()=>{void work.onlineAction(()=>loadFeed(next));}}/>:null}
+      {available&&next?<Button title={f.more} secondary disabled={disabled} onPress={()=>read(()=>loadFeed(next))}/>:null}
     </>}
     <Sheet title={composer?.kind==='discussion'?f.newDiscussion:composer?.kind==='reply'?f.reply:f.edit} visible={Boolean(composer)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.onlineBusy)setComposer(null);}}>
       {composer?<Composer key={composer.id} composer={composer} language={language} disabled={disabled} offline={!available} error={failure} onSubmit={publish}/>:null}
