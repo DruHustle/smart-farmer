@@ -131,6 +131,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .auth-hero {background:#122c20;padding-bottom:clamp(3.5rem,7vw,7.5rem)}
 .field-hero-photo {position:absolute;inset:0;z-index:-1;background:url('./assets/photos/harvest-day.webp') center 25%/cover no-repeat}
 .auth-hero::before {content:'';position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.83) 28%,rgba(8,28,19,.28) 57%,transparent 80%)}
+/* On tablets the words reach further across the picture, so the shade does too. */
+@media(min-width:781px) and (max-width:1023px){.auth-hero::before {background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.85) 30%,rgba(8,28,19,.5) 54%,transparent 84%)}}
 .auth-main {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:clamp(28rem,41vw,40rem);gap:1.75rem;margin-top:clamp(2rem,4vw,4.25rem)}
 .auth-intro,.auth-intro h1,.auth-intro>p {max-width:37rem;color:white}
 .auth-intro h1 {font-size:clamp(3.5rem,6.1vw,6.1rem);letter-spacing:-.043em;line-height:.98;margin:0 0 1.15rem;text-wrap:balance}
