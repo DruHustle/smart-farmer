@@ -9,7 +9,8 @@ import { textFor } from '../src/i18n';
 import { LocalRepository } from '../src/repository';
 import { WorkspaceScreen } from '../src/screens/WorkspaceScreen';
 import type { Farm, Language, Mutation, Project, Role, Session, Task } from '../src/types';
-import { TestDatabase } from './helpers';
+import { useWorkspace, type Workspace } from '../src/use-workspace';
+import { attachment, TestDatabase } from './helpers';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,6 +37,7 @@ function server(role: Role, tasks: Task[]) {
     if (path === '/v1/farms') return Response.json({ items: state.farms });
     if (method === 'GET') return Response.json({ items: path === `/v1/farms/${farm.id}/tasks` ? state.tasks : path === `/v1/farms/${farm.id}/projects` ? state.projects : [] });
     if (path === '/v1/me') return Response.json({});
+    if (path === `/v1/farms/${farm.id}/media`) return Response.json({ id: body.id, status: 'stored' });
     if (path === `/v1/farms/${farm.id}/activities`) {
       if (state.refuseRecords) return Response.json({ error: state.refuseRecords }, { status: 409 });
       const named = state.tasks.find(item => item.id === body.taskId);
@@ -66,6 +68,15 @@ function server(role: Role, tasks: Task[]) {
     calls.push(call);
     if (hold(call)) call.held = true; else call.release();
   });
+  // Files go out through XMLHttpRequest, because only that tells how far an upload is.
+  globalThis.XMLHttpRequest = class {
+    upload = {}; status = 0; responseText = ''; onload = () => undefined; onerror = () => undefined; url = '';
+    open(_method: string, url: string) { this.url = url; }
+    setRequestHeader() {}
+    send(body: string) {
+      void fetch(this.url, { method: 'POST', body }).then(async response => { this.status = response.status; this.responseText = await response.text(); this.onload(); }, () => this.onerror());
+    }
+  } as unknown as typeof XMLHttpRequest;
   return {
     farm, neighbour, state, calls,
     hold(matches: (call: Call) => boolean) { hold = matches; },
@@ -422,6 +433,47 @@ test('a record that the server refuses leaves its task open to be finished or ed
     assert.equal(api.state.tasks[0]!.status, 'completed');
     assert.equal((await repository.mutations(api.farm.id)).length, 1, 'the refused record is still there');
   } finally { await view.close(); }
+});
+
+test('files that somebody asked to send while the farm was loading are sent too, saved work alone leaves them', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+  let work!: Workspace, root!: ReactTestRenderer;
+  const Probe = () => { work = useWorkspace(session, repository, 'en', () => assert.fail('no request in these tests is unauthorized')); return null; };
+  await repository.attach(attachment(record));
+  await repository.enqueue(record);
+  await act(async () => { connection(true); root = create(React.createElement(Probe)); });
+  await settle();
+  const whileLoading = async (action: () => Promise<unknown>) => {
+    api.hold(call => call.path.endsWith('/projects'));
+    await act(async () => { void work.refresh(); });
+    await settle();
+    let ended = false;
+    await act(async () => { void action().then(() => { ended = true; }); });
+    api.hold(() => false);
+    for (const call of api.held) call.release();
+    await settle();
+    assert.ok(ended);
+  };
+  try {
+    assert.equal(work.dataSaver, true);
+    await whileLoading(() => work.sync());
+    assert.equal(api.sent('/media').length, 0, 'mobile data is not used for files unasked');
+    let sentBefore = -1;
+    await whileLoading(async () => { await work.sync(true); sentBefore = api.sent('/media').length; });
+    assert.equal(sentBefore, 1, 'whoever asked can read the list of files again');
+    assert.equal((await repository.attachments(api.farm.id))[0]!.state, 'synced');
+
+    // Another farm is opened meanwhile: nobody asked for its files.
+    api.state.farms.push(api.neighbour);
+    await act(async () => { await work.refresh(); });
+    await repository.attach({ ...attachment(record), farmId: api.neighbour.id, activityId: undefined, assetId: randomUUID(), state: 'pending' });
+    await whileLoading(async () => { const asked = work.sync(true); void work.selectFarm(api.neighbour.id); await asked; });
+    assert.equal(work.farmId, api.neighbour.id);
+    assert.equal(api.sent('/media').length, 1);
+
+    await whileLoading(async () => { const asked = work.sync(true); connection(false); await asked; });
+    assert.equal((work.error as Error).message, 'onlineRequired', 'the files were asked for, so the person hears that they stay here');
+  } finally { await settle(); await act(async () => { root.unmount(); }); await repository.close(); }
 });
 
 test('a record saved on a good connection is not said to be sent later', async () => {
