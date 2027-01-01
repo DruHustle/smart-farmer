@@ -255,6 +255,11 @@ test('the sheet closes when the task is finished by someone else or another farm
     Object.assign(api.state.tasks[0]!, { version: 2, status: 'completed', evidence: 'Done' });
     await view.pullToRefresh();
     assert.deepEqual(answers.map(view.shows), [false, false]);
+    // Opened again by a manager, the task waits for a new tap.
+    Object.assign(api.state.tasks[0]!, { version: 3, status: 'started' });
+    await view.pullToRefresh();
+    assert.ok(view.shows(done(weeding)));
+    assert.deepEqual(answers.map(view.shows), [false, false]);
     assert.equal(api.changes.length, 0);
   } finally { await view.close(); }
 });

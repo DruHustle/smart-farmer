@@ -66,6 +66,8 @@ export function TodayScreen({ work, language, onRecord }: { work: Workspace; lan
     && (work.canManage || work.selectedFarm?.role === 'worker' && item.assignee_id === work.session.userId);
   // Read from the farm each time: the sheet closes by itself if the task is finished or given to someone else meanwhile.
   const finishTask = snapshot.tasks.find(item => item.id === finishing && finishable(item));
+  // Forgotten once it is closed, so it cannot open again by itself when the task does.
+  if (finishing && !finishTask) setFinishing('');
   const column = width / Math.max(1, fontScale) >= 800 ? { flexBasis: '48%' as const, flexGrow: 1 } : { width: '100%' as const };
 
   async function saved() {
