@@ -11,7 +11,8 @@ appId: onesa.smartfarmer
 # Forum disables its controls. On iPhone a third and last tap follows, only when
 # the sheet is still closed and the control is enabled. The Forum enables it only
 # while it is online and idle, so that is the sign that the app has recovered.
-# The option is still required at the end.
+# That tap is optional: a slow sheet can open between the check and the tap, and
+# then hides the control. The option is still required at the end.
 - tapOn:
     id: ${CHOICE_ID}
 - extendedWaitUntil:
@@ -50,5 +51,6 @@ appId: onesa.smartfarmer
                   - tapOn:
                       id: ${CHOICE_ID}
                       enabled: true
+                      optional: true
 - tapOn:
     id: ${CHOICE_ID}-option-${CHOICE_OPTION}

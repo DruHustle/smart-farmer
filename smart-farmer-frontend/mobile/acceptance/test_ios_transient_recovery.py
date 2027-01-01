@@ -252,9 +252,13 @@ class LocalFlowRecovery(unittest.TestCase):
                                         "                timeout: 15000\n                optional: true\n"))
         self.assertIn("                when:\n                  visible:\n                    id: ${CHOICE_ID}\n                    enabled: true\n"
                       "                  notVisible:\n                    id: sheet-close\n                commands:\n"
-                      "                  - tapOn:\n                      id: ${CHOICE_ID}\n                      enabled: true\n"
+                      "                  - tapOn:\n                      id: ${CHOICE_ID}\n                      enabled: true\n                      optional: true\n"
                       "- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n", last)
         self.assertNotIn("repeat:", flow)
+        # A sheet that opens between the check and the last tap hides the control;
+        # only that tap may be missed. The option at the end stays required.
+        self.assertEqual(flow.count("optional: true"), 3)
+        self.assertTrue(flow.endswith("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n"))
         forum = (ROOT.parent / "src" / "screens" / "ForumScreen.tsx").read_text()
         self.assertIn("const available=work.online&&Boolean(work.farmId),disabled=!available||work.busy||loading||nativeBusy;", forum)
         for choice in ("forum-mode", "forum-filter-topic", "forum-report-reason"):
