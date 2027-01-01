@@ -261,7 +261,7 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertEqual(flow.count("optional: true"), 3)
         self.assertTrue(flow.endswith("- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n"))
         forum = (ROOT.parent / "src" / "screens" / "ForumScreen.tsx").read_text()
-        self.assertIn("const available=work.online&&Boolean(work.farmId),disabled=!available||work.onlineBusy||loading||nativeBusy;", forum)
+        self.assertIn("const available=work.online&&Boolean(work.farmId),disabled=!available||sending||loading||nativeBusy;", forum)
         for choice in ("forum-mode", "forum-filter-topic", "forum-report-reason"):
             self.assertIn(f'<Choice testID="{choice}" disabled={{disabled}}', forum)
         ui = (ROOT.parent / "src" / "ui.tsx").read_text()

@@ -48,6 +48,16 @@ test('back or removal clears reconnect selection, and session disposal retires a
   assert.deepEqual(navigation.transition(scope, true), {scopeChanged: true, discussionId: null});
 });
 
+test('a newer read of the same place replaces the one that still runs', () => {
+  const navigation = createForumNavigation();
+  navigation.transition(scope, true);
+  navigation.select('discussion', scope);
+  const reconnectRead = navigation.begin(), readAfterReply = navigation.begin();
+  assert.equal(navigation.accepts(reconnectRead), false, 'the older answer cannot hide the reply again');
+  assert.equal(navigation.accepts(readAfterReply), true);
+  assert.equal(navigation.transition(scope, true).discussionId, 'discussion', 'reading keeps the selection');
+});
+
 test('changing discussions or returning to the feed rejects a late read while same-ID refresh remains current', () => {
   const navigation = createForumNavigation();
   navigation.transition(scope, true);

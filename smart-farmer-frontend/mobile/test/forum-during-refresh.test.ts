@@ -28,7 +28,7 @@ type Call = { method: string; path: string; query: URLSearchParams; body: Record
 function server() {
   const first = entry('Maize after the rain'), second = entry('Goat shelter');
   const neighbour: BlockedAuthor = { id: randomUUID(), displayName: 'Blocked neighbour' };
-  const state = { role: 'owner' as Role, first, second, neighbour, blocked: [neighbour] };
+  const state = { role: 'owner' as Role, first, second, neighbour, blocked: [neighbour], replies: [] as ForumEntry[], blockedNext: null as string | null };
   const calls: Call[] = [];
   let hold: (call: Call) => boolean = () => false;
   function answer(call: Call): unknown {
@@ -38,11 +38,11 @@ function server() {
     if (call.method === 'DELETE' && path.startsWith('/blocked-authors/')) { state.blocked = []; return undefined; }
     if (call.method === 'POST' && path === '/discussions') return entry(String(call.body?.title), { id: String(call.body?.id), mine: true });
     if (call.method !== 'GET') return undefined;
-    if (path === '/blocked-authors') return { items: state.blocked, nextCursor: null } satisfies ForumPage<BlockedAuthor>;
+    if (path === '/blocked-authors') return (call.query.get('cursor') ? { items: [{ id: randomUUID(), displayName: 'Next neighbour' }], nextCursor: null } : { items: state.blocked, nextCursor: state.blockedNext }) satisfies ForumPage<BlockedAuthor>;
     if (path === '/reports') return { items: [], nextCursor: null } satisfies ForumPage<ForumReport>;
     if (path === '/discussions') return (call.query.get('cursor') ? { items: [second], nextCursor: null } : { items: [first], nextCursor: 'next-page' }) satisfies ForumPage<ForumEntry>;
     const id = path.slice('/discussions/'.length);
-    return { discussion: id === first.id ? first : entry('Shared during the refresh', { id, mine: true }), replies: { items: [], nextCursor: null } } satisfies ForumThread;
+    return { discussion: id === first.id ? first : entry('Shared during the refresh', { id, mine: true }), replies: { items: state.replies, nextCursor: null } } satisfies ForumThread;
   }
   globalThis.fetch = (input, init) => new Promise<Response>(resolve => {
     const url = new URL(String(input));
@@ -217,20 +217,85 @@ test('a read that hangs through a short connection loss does not hold the fresh 
   } finally { await view.close(); }
 });
 
-test('an invitation is sent once when the community was used while the farm reloads', async () => {
-  const api = server(), view = await openCommunity(api), path = `/v1/farms/${farm.id}/invitations`;
+test('another screen that still waits for its own request does not hold the community up', async () => {
+  const api = server(), view = await openCommunity(api);
   try {
-    api.hold(call => farmDownload(call) || call.method === 'POST');
-    await view.pullToRefresh();
-    await view.press(`forum-open-${api.state.first.id}`);
+    api.hold(call => call.method === 'POST');
     await view.press('tab-more');
     await view.press('more-team');
     await view.press('Invite someone');
-    const request = api.held.find(call => call.method === 'POST');
+    await view.press('sheet-close');
+    await view.press('tab-forum');
+    assert.equal(api.held.length, 1, 'the invitation is still being sent');
+    assert.deepEqual(states(view), all(true));
+    await view.press(`forum-open-${api.state.first.id}`);
+    assert.equal(view.enabled('forum-reply'), true);
+  } finally { await view.close(); }
+});
+
+test('reading in the community does not end the sync button while the farm still loads', async () => {
+  const api = server(), view = await openCommunity(api);
+  try {
+    api.hold(farmDownload);
+    await view.press('workspace-sync');
+    await view.press(`forum-open-${api.state.first.id}`);
+    assert.equal(view.syncBusy, true);
+    await view.press('workspace-sync');
+    assert.equal(api.held.length, 1, 'no second farm download starts');
+    await view.release(api.held[0]);
+    assert.equal(view.syncBusy, false);
+  } finally { await view.close(); }
+});
+
+test('the newest read wins: an older answer cannot undo a reply or repeat a page', async () => {
+  const api = server(), view = await openCommunity(api), id = api.state.first.id, path = `${forum}/discussions/${id}`;
+  try {
+    await view.press(`forum-open-${id}`);
+    await view.press('forum-reply');
+    await view.type('forum-compose-name', 'Synthetic farmer');
+    await view.type('forum-compose-body', 'Synthetic reply.');
+    await view.agreeToShare();
+    api.hold(call => call.method === 'POST');
+    await view.press('forum-compose-submit');
+    await view.connect(false);
+    api.hold(call => call.method === 'POST' || call.path === path);
+    await view.connect(true);
+    const before = api.held.find(call => call.path === path)!, old = before.release;
+    await view.release(api.held.find(call => call.method === 'POST'));
+    const after = api.held.find(call => call.path === path && call !== before)!;
+    assert.ok(after, 'the discussion is read again after the reply');
+    api.state.replies = [entry('', { kind: 'reply', body: 'Synthetic reply.', mine: true })];
+    await view.release(after);
+    assert.ok(view.text('Synthetic reply.'));
+    api.state.replies = [];
+    await act(async () => old());
+    await settle();
+    assert.ok(view.text('Synthetic reply.'), 'the older answer arrives last and is not shown');
+    assert.equal(view.enabled('forum-reply'), true);
+
+    api.hold(() => false);
+    await view.press('forum-back');
+    api.state.blockedNext = 'next-page';
+    await view.choose('forum-mode', 'blocked');
+    await view.press('Show more', 2);
+    assert.equal(view.find('Unblock author').length, 2, 'two touches on "Show more" add the next page once');
+  } finally { await view.close(); }
+});
+
+test('an invitation is sent once, also when the connection returns and the farm reloads in between', async () => {
+  const api = server(), view = await openCommunity(api), path = `/v1/farms/${farm.id}/invitations`;
+  try {
+    api.hold(call => farmDownload(call) || call.method === 'POST');
+    await view.press('tab-more');
+    await view.press('more-team');
+    await view.press('Invite someone');
+    await view.connect(false);
+    await view.connect(true);
     await view.release(api.held.find(farmDownload));
     await view.press('Invite someone');
     assert.equal(api.sent('POST', path).length, 1);
-    await view.release(request);
+    await view.release(api.held.find(call => call.method === 'POST'));
+    assert.equal(view.enabled('Invite someone'), true);
   } finally { await view.close(); }
 });
 
@@ -392,11 +457,11 @@ test('offline still hides the community and every control waits for the fresh re
 
 /** The hook alone, as the other screens see it. */
 async function openWorkspace() {
-  const local = await localFarm(), seen: { busy: boolean; onlineBusy: boolean }[] = [];
+  const local = await localFarm(), seen: boolean[] = [];
   let work!: Workspace, root!: ReactTestRenderer;
   function Screen() {
     const value = useWorkspace(session, local.repository, 'en', () => assert.fail('no request in these tests is unauthorized'));
-    useLayoutEffect(() => { work = value; seen.push({ busy: value.busy, onlineBusy: value.onlineBusy }); });
+    useLayoutEffect(() => { work = value; seen.push(value.busy); });
     return null;
   }
   await act(async () => { setConnected(true); root = create(React.createElement(Screen)); });
@@ -404,58 +469,60 @@ async function openWorkspace() {
   const waiting: { resolve: () => void; reject: (error: Error) => void }[] = [];
   return {
     seen, waiting,
-    get now() { return { busy: work.busy, onlineBusy: work.onlineBusy }; },
     get work() { return work; },
     async run(start: () => unknown) { await act(async () => { void start(); }); await settle(); },
-    action: (options?: { counted?: boolean }) => work.onlineAction(() => new Promise<void>((resolve, reject) => { waiting.push({ resolve, reject }); }), options),
+    action: (options?: { background?: boolean }) => work.onlineAction(() => new Promise<void>((resolve, reject) => { waiting.push({ resolve, reject }); }), options),
     unmount: () => act(async () => { root.unmount(); }),
     close: local.close,
   };
 }
-const idle = { busy: false, onlineBusy: false };
 
-test('busy lasts as long as the online action it belongs to, and onlineBusy follows such actions alone', async () => {
+test('busy ends with the last of a refresh, a sync and the online actions that overlap', async () => {
   const api = server(), view = await openWorkspace();
   try {
-    assert.deepEqual(view.now, idle);
+    assert.equal(view.work.busy, false);
     api.hold(farmDownload);
     for (const start of [() => view.work.refresh(), () => view.work.sync()]) {
       await view.run(start);
-      assert.deepEqual(view.now, { busy: true, onlineBusy: false });
+      assert.equal(view.work.busy, true);
       await view.run(() => api.held[0]!.release());
-      assert.deepEqual(view.now, idle);
+      assert.equal(view.work.busy, false);
     }
-    // A refresh that ends first does not release the button whose request still runs.
-    await view.run(() => view.action());
-    assert.deepEqual(view.now, { busy: true, onlineBusy: true });
-    await view.run(() => view.work.refresh());
-    await view.run(() => api.held[0]!.release());
-    assert.deepEqual(view.now, { busy: true, onlineBusy: true });
-    await view.run(() => view.waiting[0]!.resolve());
-    assert.deepEqual(view.now, idle);
-    // A read that its screen tracks itself is busy as before, but holds nothing up.
-    await view.run(() => view.action({ counted: false }));
-    assert.deepEqual(view.now, { busy: true, onlineBusy: false });
-    await view.run(() => view.work.refresh());
-    await view.run(() => api.held[0]!.release());
-    assert.deepEqual(view.now, idle);
-    await view.run(() => view.waiting[1]!.resolve());
-    assert.deepEqual(view.now, idle);
+    // Whichever of the two ends first, the other one still counts.
+    for (const refreshFirst of [true, false]) {
+      await view.run(() => view.action());
+      await view.run(() => view.work.refresh());
+      const ends = [() => api.held[0]!.release(), () => view.waiting.at(-1)!.resolve()];
+      await view.run(ends[refreshFirst ? 0 : 1]!);
+      assert.equal(view.work.busy, true);
+      await view.run(ends[refreshFirst ? 1 : 0]!);
+      assert.equal(view.work.busy, false);
+    }
+    // A refresh inside an action, as after joining or creating a farm.
+    api.hold(() => false);
+    await view.run(() => view.work.onlineAction(() => view.work.refresh()));
+    assert.equal(view.work.busy, false);
   } finally { await view.unmount(); await view.close(); }
 });
 
-test('onlineBusy lasts until the last overlapping action ends, including a failed one', async () => {
+test('busy survives a failed action, and a refused or background one does not start it', async () => {
   server(); const view = await openWorkspace();
   try {
     await view.run(() => view.action()); await view.run(() => view.action());
     await view.run(() => view.waiting[1]!.reject(new Error('synthetic failure')));
-    assert.equal(view.now.onlineBusy, true);
+    assert.equal(view.work.busy, true);
     await view.run(() => view.waiting[0]!.resolve());
-    assert.deepEqual(view.now, idle);
+    assert.equal(view.work.busy, false);
+    await view.run(() => view.action({ background: true }));
+    assert.equal(view.waiting.length, 3);
+    assert.equal(view.work.busy, false);
+    await view.run(() => view.waiting[2]!.reject(new Error('synthetic failure')));
+    assert.equal((view.work.error as Error).message, 'synthetic failure', 'a background read still reports why it failed');
+    assert.equal(view.work.busy, false);
     await view.run(() => setConnected(false));
     await view.run(() => view.action());
-    assert.equal(view.waiting.length, 2, 'an action refused offline never starts');
-    assert.deepEqual(view.now, idle);
+    assert.equal(view.waiting.length, 3, 'an action refused offline never starts');
+    assert.equal(view.work.busy, false);
   } finally { await view.unmount(); await view.close(); }
 });
 
