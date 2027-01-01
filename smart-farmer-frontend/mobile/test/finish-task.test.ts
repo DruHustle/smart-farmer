@@ -186,20 +186,33 @@ test('an answer survives a restart without signal and is sent once', async () =>
   } finally { await later.close(); }
 });
 
-test('a record cannot name a task whose own change is still waiting, because the server would refuse it', async () => {
+test('a record does not name a task whose own change is still waiting, because the server would refuse it', async () => {
   const project = { id: randomUUID(), name: 'Maize', enterprise_type: 'crop' as const, version: 1 };
   const weeding = task('Weed the rows', { project_id: project.id }), api = server('worker', [weeding]);
   api.state.projects.push(project);
   const view = await open(await phone());
   const offered = 'Weed the rows · Planned';
-  const openTasks = async () => { await view.press('tab-record'); if (view.shows('—')) await view.press('—'); return view.shows(offered); };
   try {
-    assert.equal(await openTasks(), true);
+    await view.press('tab-record');
+    await view.type('record-note', 'Two rows left');
+    await view.press('—');
+    await view.press(offered);
     await view.connect(false);
     await view.press('tab-today');
     await view.press(done(weeding));
     await view.press('task-done-partly');
-    assert.equal(await openTasks(), false);
+    await view.press('tab-record');
+    assert.equal(view.shows(offered), false, 'the task chosen before is not on screen any more');
+    await view.press('record-save');
+    await view.connect(true);
+    assert.deepEqual(api.sent('/activities').map(body => [body!.note, body!.taskId]), [['Two rows left', undefined]]);
+    assert.equal(api.state.tasks[0]!.evidence, 'Done partly');
+    assert.ok(view.says('Online'), 'both were accepted');
+    // With nothing waiting the task can be named again.
+    await view.press('—');
+    await view.press('Weed the rows · Started');
+    await view.press('record-save');
+    assert.deepEqual([api.state.tasks[0]!.status, api.state.tasks[0]!.version], ['completed', 3]);
   } finally { await view.close(); }
 });
 
