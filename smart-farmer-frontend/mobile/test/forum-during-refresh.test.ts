@@ -211,6 +211,7 @@ test('a read that hangs through a short connection loss does not hold the fresh 
     assert.equal(api.held.length, 1, 'the old read still hangs');
     assert.ok(view.text(api.state.first.title!), 'the fresh list is shown');
     assert.deepEqual(states(view), all(true));
+    assert.equal(view.syncBusy, false, 'it does not hold the rest of the workspace up either');
     await view.release(api.held[0]);
     assert.equal(view.text(api.state.second.title!), false, 'its late answer is not added');
     assert.deepEqual(states(view), all(true));

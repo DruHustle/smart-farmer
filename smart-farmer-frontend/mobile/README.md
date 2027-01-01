@@ -10,7 +10,8 @@ memory only while the form is open. See the [sharing and authority model](../../
 Connection loss clears displayed forum data but retains the selected discussion ID
 in memory for a fresh authorized read on reconnect. Changing account, API origin,
 farm, role or filters, or closing the workspace clears that selection. A farm
-refresh or sync does not switch the forum's controls off; its own requests do.
+refresh, a sync or another screen's request does not switch the forum's controls
+off; its own requests do.
 
 Successful device archive and Android package workflows retain review binaries for three days under their Actions run. `ios-unsigned-validation-archive` contains the inspected unsigned ARM64 Xcode archive. `android-disposable-validation-bundle` contains the AAB whose generated APK was installed and relaunched. The workflow deletes its APKs and temporary signing key after the checks. Each review artifact includes its tested Git revision, tree, app version and SHA-256 digest. Store builds require the operator’s production policy URLs and signing identities.
 
