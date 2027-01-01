@@ -1308,7 +1308,7 @@ export const english: Words = {
   heroRecords: "Records & insights",
   heroUpcoming: "Upcoming: AI answers and live forecasts.",
   returnToApp: "Return to Onesa Farmer",
-  signInAccessDenied: "Access to Onesa Farmer was not granted. If you need access, contact your administrator.",
+  signInAccessDenied: "Access to Onesa Farmer was not granted. If you have just signed up, confirm your email address first. Otherwise, try again in a few minutes or contact your administrator.",
   signInEmailUnconfirmed: "Confirm your email address first. Open the link in our email, then sign in again.",
   deletionTitle: "Delete your Onesa Farmer account",
   deletionInfo: "Sign in to request deletion of your Onesa Farmer account and data. The request will be reviewed. Your sign-in for other products remains active.",

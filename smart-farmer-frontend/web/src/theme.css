@@ -39,6 +39,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .auth-card{border:1px solid #ffffffb3;border-radius:22px;box-shadow:0 18px 56px #0b1f1729;background:#fff;padding:30px}
 .auth-card h2{font-size:2rem;margin:8px 0 22px;color:var(--ink)}
 .auth-card>a{color:var(--green)}
+.auth-card>a.primary{color:#fff}
 .recovery-screen>.brand{color:var(--green)}
 .recovery-screen .auth-card{margin-top:8px}
 .public-preview{width:calc(100% - 64px);max-width:1256px;padding:48px 24px 0;margin-top:0}
