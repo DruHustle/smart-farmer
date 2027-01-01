@@ -82,7 +82,8 @@ The first screen works without an account. The existing feature tour now covers
 nine destinations: daily work, crops and livestock, advice and guidance, weather
 and alerts, market, services, money and accounts, records and insights, and forum.
 Each compact icon card has one short capability line; synthetic prices, counts,
-task lists and progress bars have been removed. The real hero photograph remains.
+task lists and progress bars have been removed. The first-page pictures look like
+photographs but were AI-generated for Onesa ([credits](src/assets/photos/CREDITS.md)).
 Advice describes guidance from recorded facts and reviewed references; AI answers
 are marked as coming soon. Weather describes hourly forecasts (MET Norway) and
 weather alerts. The tour makes no API calls. Each card opens its feature in the

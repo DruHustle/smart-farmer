@@ -127,10 +127,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .tool-notes>li{padding:4px 0}
 @media(max-width:540px){.tool-comparison,.tool-forecast-grid,.tool-measurements{grid-template-columns:1fr}.tool-card-grid{grid-template-columns:1fr}.tool-card{padding:16px}.tool-language-note{font-size:var(--text-sm)}}
 
-/* Wide screens open on the harvest photograph. Phones stay photo-free and open on Onesa's own field illustration. */
+/* Wide screens open on the harvest picture, phones on tomato crates beside the field. Both were AI-generated for Onesa. */
 .auth-hero {background:#122c20;padding-bottom:clamp(3.5rem,7vw,7.5rem)}
 .field-hero-photo {position:absolute;inset:0;z-index:-1;background:url('./assets/photos/harvest-day.webp') center 25%/cover no-repeat}
 .auth-hero::before {content:'';position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.83) 28%,rgba(8,28,19,.28) 57%,transparent 80%)}
+/* On tablets the words reach further across the picture, so the shade does too. */
+@media(min-width:781px) and (max-width:1023px){.auth-hero::before {background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.85) 30%,rgba(8,28,19,.5) 54%,transparent 84%)}}
 .auth-main {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:clamp(28rem,41vw,40rem);gap:1.75rem;margin-top:clamp(2rem,4vw,4.25rem)}
 .auth-intro,.auth-intro h1,.auth-intro>p {max-width:37rem;color:white}
 .auth-intro h1 {font-size:clamp(3.5rem,6.1vw,6.1rem);letter-spacing:-.043em;line-height:.98;margin:0 0 1.15rem;text-wrap:balance}
@@ -171,11 +173,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
   .auth-main .auth-intro {max-width:min(27rem,100%);margin:0}
   .auth-intro h1 {font-size:clamp(2.1rem,11.6vw,4.2rem);margin:0 0 .7rem}
   .auth-intro>p {color:#fff;font-size:1.125rem}
-  .field-hero-photo {inset:6.25rem 0 11.5rem;background:linear-gradient(0deg,#0d2416 1%,transparent 42%),url('./assets/farmer-portrait.webp') center 28%/cover no-repeat}
+  /* The crates sit just above the headline; the second value keeps the tomatoes in view when a phone is turned sideways. */
+  .field-hero-photo {inset:6.25rem 0 11.5rem;background:linear-gradient(0deg,#0d2416 1%,transparent 36%),url('./assets/photos/farm-portrait-1024.webp') center max(85%,-53vw)/cover no-repeat}
   .auth-hero::before {content:none}
-  /* The scrim follows the words, so longer Shona and Ndebele headlines stay readable over the art. */
+  /* The scrim follows the words, so longer Shona and Ndebele headlines stay readable over the picture. */
   .auth-main .auth-intro {position:relative;isolation:isolate}
-  .auth-main .auth-intro::before {content:'';position:absolute;inset:-4.5rem -20px -40rem;z-index:-1;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(13,36,22,.74) 5rem,#0d2416 13rem)}
+  .auth-main .auth-intro::before {content:'';position:absolute;inset:-3.5rem -100vw -40rem -20px;z-index:-1;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(13,36,22,.74) 4.5rem,#0d2416 12rem)}
   .auth-main .auth-card {position:relative}
   .hero-signin button.onesa-signin,.auth-main a.explore-demo {min-width:10rem}
   .auth-top {gap:0 .5rem}

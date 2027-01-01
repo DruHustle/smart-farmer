@@ -73,12 +73,14 @@ appId: onesa.smartfarmer
       TARGET: product-review
 - tapOn:
     id: "product-review"
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "product-confirm"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: review-sheet.yaml
+    env:
+      OPENED_BY: product-review
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: product-confirm
 - tapOn:
     id: "product-confirm"
 - extendedWaitUntil:

@@ -21,7 +21,10 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   const [snapshot, setSnapshot] = useState<FarmSnapshot | null>(null);
   const [mutations, setMutations] = useState<Mutation[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [busy, setBusy] = useState(false);
+  // Refreshes, syncs and online actions can overlap. busy ends with the last of them, so none of
+  // them can switch a button back on while the request behind that button still runs.
+  const [running, setRunning] = useState(0);
+  const busy = running > 0;
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [dataSaver, setDataSaverState] = useState(true);
@@ -88,7 +91,7 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
 
   async function refresh() {
     if (!alive.current || !ready.current) return;
-    setBusy(true); setError(null);
+    setRunning(count => count + 1); setError(null);
     try {
       await refreshQueue.current(async () => {
         if (!alive.current || !ready.current) return;
@@ -117,7 +120,7 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
         } catch (value) { reportError(value); }
       });
     } finally {
-      if (alive.current) setBusy(false);
+      if (alive.current) setRunning(count => count - 1);
     }
   }
 
@@ -141,21 +144,23 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     // A failed first membership request leaves no selected farm to flush.
     // Sync must still let this account reload its memberships and invitations.
     if (!currentFarm.current || currentFarms.current.some(farm => farm.id === currentFarm.current && farm.role === 'viewer')) { await refresh(); return; }
-    setBusy(true); setError(null);
+    setRunning(count => count + 1); setError(null);
     try {
       const id = currentFarm.current;
       const result = await flush(id, forceMedia);
       const farm = currentFarms.current.find(item => item.id === id);
       if (farm && !result?.unauthorized) await download(farm);
     } catch (value) { reportError(value); }
-    finally { if (alive.current) { setBusy(false); setProgress(null); } }
+    finally { if (alive.current) { setRunning(count => count - 1); setProgress(null); } }
   }
 
-  async function onlineAction(action: () => Promise<void>) {
+  /** background: a read whose own screen shows that it is loading. It does not make the workspace busy. */
+  async function onlineAction(action: () => Promise<void>, { background = false }: { background?: boolean } = {}) {
     if (!settings.current.online) { setError(new Error('onlineRequired')); return false; }
-    setBusy(true); setError(null); setNotice('');
+    if (!background) setRunning(count => count + 1);
+    setError(null); setNotice('');
     try { await action(); return true; } catch (value) { reportError(value); return false; }
-    finally { if (alive.current) setBusy(false); }
+    finally { if (alive.current && !background) setRunning(count => count - 1); }
   }
 
   async function setDataSaver(value: boolean) { await repository.setPreference('dataSaver', value); setDataSaverState(value); }

@@ -23,6 +23,8 @@ export function createForumNavigation() {
       }
       return true;
     },
+    /** Every read starts here. It replaces a read that still runs, so a late answer cannot undo a newer one. */
+    begin() { return ++revision; },
     matches(expectedScope: string) { return scope === expectedScope; },
     accepts(expectedRevision: number) { return online && revision === expectedRevision; },
     dispose() {
