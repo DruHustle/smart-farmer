@@ -127,9 +127,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .tool-notes>li{padding:4px 0}
 @media(max-width:540px){.tool-comparison,.tool-forecast-grid,.tool-measurements{grid-template-columns:1fr}.tool-card-grid{grid-template-columns:1fr}.tool-card{padding:16px}.tool-language-note{font-size:var(--text-sm)}}
 
-/* Wide screens open on the harvest picture, phones on tomato crates beside the field. Both were AI-generated for Onesa. */
+/* Every screen opens on a whole farm: cattle, field crops, water, farmhouse. No single crop stands for the app. Both pictures were AI-generated for Onesa. */
 .auth-hero {background:#122c20;padding-bottom:clamp(3.5rem,7vw,7.5rem)}
-.field-hero-photo {position:absolute;inset:0;z-index:-1;background:url('./assets/photos/harvest-day.webp') center 25%/cover no-repeat}
+.field-hero-photo {position:absolute;inset:0;z-index:-1;background:url('./assets/photos/farm-wide-1536.webp') center 25%/cover no-repeat}
 .auth-hero::before {content:'';position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.83) 28%,rgba(8,28,19,.28) 57%,transparent 80%)}
 /* On tablets the words reach further across the picture, so the shade does too. */
 @media(min-width:781px) and (max-width:1023px){.auth-hero::before {background:linear-gradient(90deg,rgba(8,28,19,.97),rgba(8,28,19,.85) 30%,rgba(8,28,19,.5) 54%,transparent 84%)}}
@@ -173,8 +173,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
   .auth-main .auth-intro {max-width:min(27rem,100%);margin:0}
   .auth-intro h1 {font-size:clamp(2.1rem,11.6vw,4.2rem);margin:0 0 .7rem}
   .auth-intro>p {color:#fff;font-size:1.125rem}
-  /* The crates sit just above the headline; the second value keeps the tomatoes in view when a phone is turned sideways. */
-  .field-hero-photo {inset:6.25rem 0 11.5rem;background:linear-gradient(0deg,#0d2416 1%,transparent 36%),url('./assets/photos/farm-portrait-1024.webp') center max(85%,-53vw)/cover no-repeat}
+  /* The farm sits just above the headline; the second value keeps the house and cattle in view when a phone is turned sideways. */
+  .field-hero-photo {inset:6.25rem 0 11.5rem;background:linear-gradient(0deg,#0d2416 1%,transparent 36%),url('./assets/photos/farm-portrait-1024.webp') center max(85%,-38vw)/cover no-repeat}
   .auth-hero::before {content:none}
   /* The scrim follows the words, so longer Shona and Ndebele headlines stay readable over the picture. */
   .auth-main .auth-intro {position:relative;isolation:isolate}
