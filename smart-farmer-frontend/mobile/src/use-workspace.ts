@@ -86,7 +86,11 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     }
     await reloadLocal(id);
     setProgress(null);
-    if (result.failed) setNotice('conflictHint');
+    if (result.failed && currentFarm.current === id) {
+      // A lost connection asks nothing of the person: the change waits here and goes out by itself.
+      const queued = await repository.mutations(id);
+      setNotice(queued.some(item => item.state === 'pending') && !queued.some(item => item.state === 'conflict' || item.state === 'blocked') ? 'savedLocally' : 'conflictHint');
+    }
     return result;
   }
 
@@ -217,8 +221,10 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }, [language, repository]);
 
   const selectedFarm = farms.find(farm => farm.id === farmId);
+  // The promise to send something later ends with the last change that waits for it.
+  const shownNotice = notice === 'savedLocally' && !mutations.some(item => item.state === 'pending') ? 'saved' : notice;
   return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy, online, network,
-    error, setError: reportError, notice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
+    error, setError: reportError, notice: shownNotice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
     selectFarm, reloadLocal, refresh, sync, onlineAction, canManage: selectedFarm?.role === 'owner' || selectedFarm?.role === 'manager' };
 }
 export type Workspace = ReturnType<typeof useWorkspace>;

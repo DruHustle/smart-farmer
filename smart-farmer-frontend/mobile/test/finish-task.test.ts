@@ -133,10 +133,12 @@ test('a worker finishes a planned task in two taps, and a nervous double tap sav
     assert.equal(api.state.tasks[0]!.status, 'completed');
     assert.equal(view.shows('task-done-as-planned'), false, 'the sheet is closed');
     assert.equal(view.says('Weed the rows'), false, 'a finished task leaves the list of open work');
+    assert.ok(view.says('Saved.'));
+    assert.equal(view.says(english.savedLocally), false, 'nothing is left to be sent later');
   } finally { await view.close(); }
 });
 
-test('without signal the answer waits on the phone, survives a restart and is sent once', async () => {
+test('without signal the answer waits on the phone and is sent when the signal is back', async () => {
   const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone();
   const view = await open(repository);
   await view.connect(false);
@@ -147,6 +149,18 @@ test('without signal the answer waits on the phone, survives a restart and is se
   assert.ok(view.says('Offline · 1 Pending'));
   assert.equal(view.shows(done(weeding)), false, 'a waiting task cannot be finished again');
   assert.equal(api.changes.length, 0);
+  await view.connect(true);
+  assert.equal(api.changes.length, 1);
+  assert.ok(view.says('Saved.') && !view.says(english.savedLocally), 'the promise to send it later ends when it is sent');
+  await view.close();
+});
+
+test('an answer survives a restart without signal and is sent once', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone();
+  const view = await open(repository);
+  await view.connect(false);
+  await view.press(done(weeding));
+  await view.press('task-done-as-planned');
   await view.close();
 
   const later = await open(repository, 'en', false);
@@ -229,11 +243,13 @@ test('an answer that the server took but the phone never heard of is not reporte
     await view.press('task-done-as-planned');
     assert.equal(api.state.tasks[0]!.status, 'completed', 'the server has it');
     assert.ok(view.says('Online · 1 Pending'), 'the phone does not know yet');
+    assert.ok(view.says(english.savedLocally) && !view.says(english.conflictHint), 'there is nothing to review');
     await view.connect(false);
     api.state.loseAnswers = false;
     await view.connect(true);
     assert.equal(api.state.tasks[0]!.version, 2, 'it was saved once');
     assert.ok(view.says('Online'), 'nothing is waiting any more');
+    assert.ok(view.says('Saved.') && !view.says(english.savedLocally));
   } finally { await view.close(); }
 });
 
@@ -305,6 +321,27 @@ test('a task that someone else changed meanwhile still asks for a review', async
     assert.equal(api.state.tasks[0]!.status, 'blocked', 'nobody is overwritten');
     assert.ok(view.says(english.conflictHint));
     assert.ok(view.says('Online · 1 Pending'));
+  } finally { await view.close(); }
+});
+
+test('another farm does not ask for the review of a change that belongs to the first one', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]);
+  api.state.farms.push(api.neighbour);
+  const view = await open(await phone());
+  try {
+    api.hold(call => call.method === 'PATCH' && call.path.includes('/tasks/'));
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    Object.assign(api.state.tasks[0]!, { version: 2, status: 'blocked', reason: 'Too wet' });
+    await view.press('Isolated test farm');
+    await view.press('Second test farm');
+    api.hold(() => false);
+    for (const call of api.held) call.release();
+    await settle();
+    assert.equal(view.says(english.conflictHint), false);
+    await view.press('Second test farm');
+    await view.press('Isolated test farm');
+    assert.ok(view.says('Online · 1 Pending'), 'the change itself is kept');
   } finally { await view.close(); }
 });
 
@@ -384,6 +421,31 @@ test('a record that the server refuses leaves its task open to be finished or ed
     await view.press('task-done-as-planned');
     assert.equal(api.state.tasks[0]!.status, 'completed');
     assert.equal((await repository.mutations(api.farm.id)).length, 1, 'the refused record is still there');
+  } finally { await view.close(); }
+});
+
+test('a record saved on a good connection is not said to be sent later', async () => {
+  const api = server('owner', []), view = await open(await phone());
+  api.state.projects.push({ id: randomUUID(), name: 'Maize', enterprise_type: 'crop', version: 1 });
+  try {
+    await view.pullToRefresh();
+    await view.press('tab-record');
+    await view.type('record-note', 'Weeded');
+    await view.press('record-save');
+    assert.equal(api.sent('/activities').length, 1);
+    assert.ok(view.says('Saved.') && !view.says(english.savedLocally));
+    await view.connect(false);
+    await view.type('record-note', 'Watered');
+    await view.press('record-save');
+    assert.ok(view.says(english.savedLocally) && !view.says('Saved.'));
+
+    // A form that also works offline says the same under its button, and only as long as it is true.
+    await view.press('tab-more');
+    await view.press('more-weather');
+    assert.ok(view.says(english.savedLocally));
+    await view.connect(true);
+    assert.equal(api.sent('/activities').length, 2);
+    assert.ok(view.shows('Close') && !view.says(english.savedLocally));
   } finally { await view.close(); }
 });
 

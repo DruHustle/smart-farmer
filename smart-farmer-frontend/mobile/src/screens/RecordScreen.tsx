@@ -69,9 +69,9 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpe
       }
       const next = { ...newDraft(), projectId: value.projectId };
       await work.repository.enqueue({ id: value.id, farmId: work.farmId, kind: 'activity', body: { ...body }, state: 'pending', attempts: 0, lastError: null, createdAt: new Date().toISOString() }, next);
-      if (attached.current) { current.current = next; setDraft(next); work.setNotice('savedLocally'); }
+      if (attached.current) { current.current = next; setDraft(next); }
       await work.reloadLocal(work.farmId);
-      if (attached.current && work.online) void work.sync();
+      if (attached.current) { work.setNotice('savedLocally'); if (work.online) void work.sync(); }
     } catch (error) { if (attached.current) work.setError(error); } finally { submitting.current = false; if (attached.current) setSaving(false); }
   }
 
