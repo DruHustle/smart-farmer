@@ -21,6 +21,8 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
   const [blocked,setBlocked]=useState<BlockedAuthor[]>([]);
   const [thread,setThread]=useState<ForumThread|null>(null),[composer,setComposer]=useState<ForumComposer|null>(null),[action,setAction]=useState<ForumAction|null>(null);
   const [loading,setLoading]=useState(false),[loaded,setLoaded]=useState(false);
+  // Why the open form was not sent. A farm refresh can fail meanwhile, and work.error then tells about that instead.
+  const [failure,setFailure]=useState<unknown>(null);
   const alive=useRef(true),navigation=useRef(createForumNavigation()),saving=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;navigation.current.dispose();};},[]);
   // work.busy would also block the forum during a farm refresh or sync, which it does not need.
@@ -48,7 +50,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
     const next=navigation.current.transition(scope,available);
     setItems([]);setReports([]);setBlocked([]);setThread(null);setNext(null);setLoaded(false);setLoading(false);
     if(next.scopeChanged){setComposer(null);setAction(null);}
-    if(available)void work.onlineAction(()=>next.discussionId?openThread(next.discussionId):loadFeed());
+    if(available){setFailure(null);void work.onlineAction(()=>next.discussionId?openThread(next.discussionId):loadFeed());}
   },[scope,available]);
   async function openThread(id:string,cursor?:string) {
     if(!navigation.current.select(id,scope)||!available||!navigation.current.online)return;
@@ -58,18 +60,22 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       if(alive.current&&navigation.current.accepts(current))setThread(previous=>cursor&&previous?.discussion.id===id?{...page,replies:{...page.replies,items:[...previous.replies.items,...page.replies.items]}}:page);
     } finally {if(alive.current&&navigation.current.accepts(current))setLoading(false);}
   }
-  function start(kind:ForumComposer['kind'],entry?:ForumEntry){work.setError(null);setComposer({kind,id:Crypto.randomUUID(),entry,discussionId:thread?.discussion.id});}
-  function act(kind:ForumAction['kind'],entry:ForumEntry,reportId?:string){work.setError(null);setAction({kind,entry,id:Crypto.randomUUID(),reportId});}
+  function start(kind:ForumComposer['kind'],entry?:ForumEntry){work.setError(null);setFailure(null);setComposer({kind,id:Crypto.randomUUID(),entry,discussionId:thread?.discussion.id});}
+  function act(kind:ForumAction['kind'],entry:ForumEntry,reportId?:string){work.setError(null);setFailure(null);setAction({kind,entry,id:Crypto.randomUUID(),reportId});}
   async function refreshAfterWrite(entry?:ForumEntry) {
     if(entry?.kind==='discussion'&&entry.status==='visible')await openThread(entry.id);
     else if(thread)await openThread(thread.discussion.id);
     else await loadFeed();
   }
+  function send(write:()=>Promise<void>) {
+    setFailure(null);
+    return work.onlineAction(async()=>{try{await write();}catch(error){if(alive.current)setFailure(error);throw error;}});
+  }
   async function publish(values:Record<string,unknown>) {
     if(!composer||disabled||saving.current)return;saving.current=true;
     try {
       const current=composer;
-      const success=await work.onlineAction(async()=>{
+      const success=await send(async()=>{
         const path=current.kind==='edit'?`/entries/${current.entry!.id}`:current.kind==='reply'?`/discussions/${current.discussionId}/replies`:'/discussions';
         const entry=await work.api.request<ForumEntry>(base+path,current.kind==='edit'?'PATCH':'POST',{...values,shareWithCommunity:true,...(current.kind==='edit'?{version:current.entry!.version}:{id:current.id})});
         if(!alive.current||!navigation.current.matches(scope))return;setComposer(null);await refreshAfterWrite(entry);
@@ -81,7 +87,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
     if(!action||disabled||saving.current)return;saving.current=true;
     try {
       const current=action,version=current.entry.version;
-      const success=await work.onlineAction(async()=>{
+      const success=await send(async()=>{
         if(current.kind==='block')await work.api.request(`${base}/entries/${current.entry.id}/author-block`,'PUT');
         else if(current.kind==='delete')await work.api.request(`${base}/entries/${current.entry.id}`,'DELETE',{version});
         else if(current.kind==='report')await work.api.request(`${base}/entries/${current.entry.id}/reports`,'POST',{id:current.id,version,target:values.target,reason:values.reason,details:values.details});
@@ -149,10 +155,10 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       {available&&next?<Button title={f.more} secondary disabled={disabled} onPress={()=>{void work.onlineAction(()=>loadFeed(next));}}/>:null}
     </>}
     <Sheet title={composer?.kind==='discussion'?f.newDiscussion:composer?.kind==='reply'?f.reply:f.edit} visible={Boolean(composer)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.onlineBusy)setComposer(null);}}>
-      {composer?<Composer key={composer.id} composer={composer} language={language} disabled={disabled} offline={!available} error={work.error} onSubmit={publish}/>:null}
+      {composer?<Composer key={composer.id} composer={composer} language={language} disabled={disabled} offline={!available} error={failure} onSubmit={publish}/>:null}
     </Sheet>
     <Sheet title={action?{delete:f.remove,report:f.reportTitle,block:f.block,hide:f.hide,restore:f.restore,dismiss:f.dismiss}[action.kind]:f.reportTitle} visible={Boolean(action)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard} onClose={()=>{if(!work.onlineBusy)setAction(null);}}>
-      {action?<Decision key={action.id} action={action} language={language} disabled={disabled} error={work.error} onSubmit={decide}/>:null}
+      {action?<Decision key={action.id} action={action} language={language} disabled={disabled} error={failure} onSubmit={decide}/>:null}
     </Sheet>
   </>;
 }

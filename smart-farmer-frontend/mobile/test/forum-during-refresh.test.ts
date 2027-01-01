@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import React, { act, useLayoutEffect } from 'react';
 import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import type { BlockedAuthor, ForumEntry, ForumPage, ForumReport, ForumThread } from '../src/forum';
+import { errorText } from '../src/i18n';
 import { LocalRepository } from '../src/repository';
 import { WorkspaceScreen } from '../src/screens/WorkspaceScreen';
 import type { Farm, Role, Session } from '../src/types';
@@ -21,7 +22,7 @@ const entry = (title: string, more: Partial<ForumEntry> = {}): ForumEntry => ({
   createdAt: '2026-12-01T08:00:00.000Z', updatedAt: '2026-12-01T08:00:00.000Z', replyCount: 0, mine: false, canEdit: false, canModerate: false, ...more,
 });
 
-type Call = { method: string; path: string; query: URLSearchParams; body: Record<string, unknown> | undefined; held: boolean; release: (status?: number) => void };
+type Call = { method: string; path: string; query: URLSearchParams; body: Record<string, unknown> | undefined; held: boolean; release: (status?: number, error?: string) => void };
 
 /** Answers the app's real API client. Calls that match hold() wait until the test releases them. */
 function server() {
@@ -48,9 +49,9 @@ function server() {
     const call: Call = {
       method: init?.method || 'GET', path: url.pathname, query: url.searchParams, held: false,
       body: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined,
-      release(status = 200) {
+      release(status = 200, error = 'request_failed') {
         call.held = false;
-        if (status >= 400) { resolve(Response.json({ error: 'request_failed' }, { status })); return; }
+        if (status >= 400) { resolve(Response.json({ error }, { status })); return; }
         const value = answer(call);
         resolve(value === undefined ? new Response(null, { status: 204 }) : Response.json(value));
       },
@@ -91,13 +92,15 @@ async function openCommunity(api: Server) {
   await act(async () => { setConnected(true); root = create(view(false)); });
   await settle();
   const host = (match: (props: ReactTestInstance['props'], type: string) => boolean) => root.root.findAll(node => typeof node.type === 'string' && match(node.props, node.type as string));
+  const says = (node: ReactTestInstance, value: string) => node.findAll(({ type, props }) => type as unknown === 'Text' && [props.children].flat(9).join('') === value).length > 0;
   const find = (name: string) => host((props, type) => props.testID === name || type === 'Pressable' && props.accessibilityLabel === name);
   const control = (name: string) => { const [node] = find(name); assert.ok(node, `${name} is on screen`); return node; };
   const enabled = (name: string) => { const { props } = control(name); return !props.disabled && props.editable !== false; };
   const screen = {
     find, control, enabled,
     get syncBusy() { return control('workspace-sync').props.accessibilityState.busy as boolean; },
-    text: (value: string) => host((props, type) => type === 'Text' && [props.children].flat(9).join('') === value).length > 0,
+    text: (value: string) => says(root.root, value),
+    formText: (value: string) => host((_, type) => type === 'Modal').some(sheet => says(sheet, value)),
     /** Like a finger: a disabled control does not hear it. Two touches can arrive before React has drawn the first. */
     async press(name: string, touches = 1) {
       const { props } = control(name);
@@ -110,7 +113,7 @@ async function openCommunity(api: Server) {
     async pullToRefresh() { await act(async () => { host((_, type) => type === 'RefreshControl')[0]!.props.onRefresh(); }); await settle(); },
     async connect(value: boolean) { await act(async () => { setConnected(value); }); await settle(); },
     async nativePrompt(value: boolean) { await act(async () => { root.update(view(value)); }); },
-    async release(call: Call | undefined, status?: number) { assert.ok(call?.held, 'the request is still waiting'); call.release(status); await settle(); },
+    async release(call: Call | undefined, status?: number, error?: string) { assert.ok(call?.held, 'the request is still waiting'); call.release(status, error); await settle(); },
     async writeDiscussion() {
       await screen.press('forum-new');
       await screen.type('forum-compose-name', 'Synthetic farmer');
@@ -296,6 +299,38 @@ test('both sheets close during a farm refresh, but not while they send', async (
     await view.press('forum-action-submit');
     await view.press('sheet-close');
     assert.equal(view.find('forum-action-submit').length, 1);
+  } finally { await view.close(); }
+});
+
+test('a farm refresh that fails does not look like a failed post, and a refused post keeps its reason', async () => {
+  const api = server(), view = await openCommunity(api), id = api.state.first.id;
+  const refreshFailed = errorText('en', new Error('request_failed')), refused = errorText('en', new Error('rate_limited'));
+  try {
+    api.hold(call => farmDownload(call) || call.method !== 'GET');
+    for (const [fill, submit] of [
+      [() => view.writeDiscussion(), 'forum-compose-submit'],
+      [async () => { await view.press(`forum-report-${id}`); await view.agree('forum-action-consent'); }, 'forum-action-submit'],
+    ] as const) {
+      await view.pullToRefresh();
+      await fill();
+      await view.release(api.held[0], 503);
+      assert.ok(view.text(refreshFailed), 'the workspace says that the refresh failed');
+      assert.equal(view.formText(refreshFailed), false, 'nothing was sent from the form yet');
+      await view.press('sheet-close');
+
+      await view.pullToRefresh();
+      await fill();
+      await view.press(submit);
+      await view.release(api.held.find(call => call.method === 'POST'), 429, 'rate_limited');
+      assert.ok(view.formText(refused));
+      await view.release(api.held[0], 503);
+      assert.ok(view.formText(refused), 'the reason is still there when the refresh fails too');
+      assert.equal(view.formText(refreshFailed), false);
+      await view.press('sheet-close');
+      await view.press('forum-new');
+      assert.equal(view.formText(refused), false, 'the next form starts without it');
+      await view.press('sheet-close');
+    }
   } finally { await view.close(); }
 });
 
