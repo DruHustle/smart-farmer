@@ -68,22 +68,30 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
     else if(thread)await openThread(thread.discussion.id);
     else await loadFeed();
   }
-  /** One write at a time, also when a second touch arrives before the controls are drawn as off. */
-  async function send(write:()=>Promise<void>) {
+  /**
+   * One write at a time, also when a second touch arrives before the controls are drawn as off.
+   * It ends with the server's answer. What is read again afterwards is an ordinary read (loading).
+   */
+  async function send<T>(write:()=>Promise<T>,readAgain:(result:T)=>Promise<void>) {
     if(disabled||saving.current)return false;
     saving.current=true;setSending(true);setFailure(null);
+    let open=true;
+    const end=()=>{if(!open)return;open=false;saving.current=false;if(alive.current)setSending(false);};
     try {
-      return await work.onlineAction(async()=>{try{await write();}catch(error){if(alive.current)setFailure(error);throw error;}});
-    } finally {saving.current=false;if(alive.current)setSending(false);}
+      return await work.onlineAction(async()=>{
+        let result:T;
+        try{result=await write();}catch(error){if(alive.current)setFailure(error);throw error;}finally{end();}
+        if(alive.current&&navigation.current.matches(scope))await readAgain(result);
+      });
+    } finally {end();}
   }
   async function publish(values:Record<string,unknown>) {
     if(!composer)return;
     const current=composer;
-    const success=await send(async()=>{
+    const success=await send(()=>{
       const path=current.kind==='edit'?`/entries/${current.entry!.id}`:current.kind==='reply'?`/discussions/${current.discussionId}/replies`:'/discussions';
-      const entry=await work.api.request<ForumEntry>(base+path,current.kind==='edit'?'PATCH':'POST',{...values,shareWithCommunity:true,...(current.kind==='edit'?{version:current.entry!.version}:{id:current.id})});
-      if(!alive.current||!navigation.current.matches(scope))return;setComposer(null);await refreshAfterWrite(entry);
-    });
+      return work.api.request<ForumEntry>(base+path,current.kind==='edit'?'PATCH':'POST',{...values,shareWithCommunity:true,...(current.kind==='edit'?{version:current.entry!.version}:{id:current.id})});
+    },async entry=>{setComposer(null);await refreshAfterWrite(entry);});
     if(success&&alive.current)work.setNotice('forum_shared');
   }
   async function decide(values:{reason:string;details:string;target:'author'|'content'}) {
@@ -95,7 +103,8 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       else if(current.kind==='report')await work.api.request(`${base}/entries/${current.entry.id}/reports`,'POST',{id:current.id,version,target:values.target,reason:values.reason,details:values.details});
       else if(current.kind==='dismiss')await work.api.request(`${base}/reports/${current.reportId}/dismiss`,'POST',{version,reason:values.reason});
       else await work.api.request(`${base}/entries/${current.entry.id}/moderation`,'POST',{version,status:current.kind==='hide'?'hidden':'visible',reason:values.reason});
-      if(!alive.current||!navigation.current.matches(scope))return;setAction(null);
+    },async()=>{
+      setAction(null);
       if(current.kind==='block'||current.kind==='delete'&&current.entry.kind==='discussion'){navigation.current.select(null,scope);setThread(null);await loadFeed();}
       else if(mode==='reports'||mode==='hidden')await loadFeed();
       else await refreshAfterWrite();
@@ -133,6 +142,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       {thread.discussion.status==='visible'?<Button testID="forum-reply" title={f.reply} disabled={disabled} onPress={()=>start('reply')}/>:null}
       {thread.replies.items.map(entry=>entryCard(entry))}{!thread.replies.items.length?<Text style={styles.muted}>{f.noReplies}</Text>:null}
       {thread.replies.nextCursor?<Button title={f.more} secondary disabled={disabled} onPress={()=>read(()=>openThread(thread.discussion.id,thread.replies.nextCursor!))}/>:null}
+      {loading?<Text accessibilityLiveRegion="polite" style={styles.muted}>{t.loading}</Text>:null}
     </>:<>
       <Choice testID="forum-mode" disabled={disabled} label={f.title} value={mode} closeLabel={t.close} onChange={setMode} options={[{value:'all',label:f.discussions},{value:'mine',label:f.mine},{value:'blocked',label:f.blocked},...(work.selectedFarm?.role==='owner'?[{value:'reports' as const,label:f.reports},{value:'hidden' as const,label:f.hiddenEntries}]:[])]}/>
       {mode==='all'||mode==='mine'?<Card>
@@ -142,7 +152,7 @@ export function ForumScreen({work,language,nativeBusy}:{work:Workspace;language:
       </Card>:mode!=='blocked'?<Text style={styles.muted}>{f.moderationHint}</Text>:null}
       {loading?<Text accessibilityLiveRegion="polite" style={styles.muted}>{t.loading}</Text>:null}
       {available?(mode==='blocked'?blocked.map(author=><Card key={author.id} title={author.displayName}><Button title={f.unblock} secondary disabled={disabled} onPress={()=>{
-        void send(async()=>{await work.api.request(`${base}/blocked-authors/${author.id}`,'DELETE');await loadFeed();});
+        void send(()=>work.api.request(`${base}/blocked-authors/${author.id}`,'DELETE'),()=>loadFeed());
       }}/></Card>):mode==='reports'?reports.map(report=><Card key={report.id} title={`${report.target==='author'?f.author:f.content} · ${f[report.reason]}`}>
         <Text selectable style={styles.text}>{report.details}</Text><Text style={styles.caption}>{formatFarmTime(report.createdAt,work.selectedFarm?.timezone||'Africa/Harare',language)}</Text>
         {report.reportedVersion!==report.entry.version?<Notice text={f.changedSinceReport}/>:null}

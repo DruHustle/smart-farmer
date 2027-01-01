@@ -121,6 +121,12 @@ async function openCommunity(api: Server) {
       await screen.type('forum-compose-body', 'Synthetic post.');
       await screen.agreeToShare();
     },
+    async writeReply() {
+      await screen.press('forum-reply');
+      await screen.type('forum-compose-name', 'Synthetic farmer');
+      await screen.type('forum-compose-body', 'Synthetic reply.');
+      await screen.agreeToShare();
+    },
     async agreeToShare() { await screen.agree('forum-accept-rules'); await screen.agree('forum-compose-consent'); },
     async close() {
       api.hold(() => false); for (const call of api.held) call.release();
@@ -252,10 +258,7 @@ test('the newest read wins: an older answer cannot undo a reply or repeat a page
   const api = server(), view = await openCommunity(api), id = api.state.first.id, path = `${forum}/discussions/${id}`;
   try {
     await view.press(`forum-open-${id}`);
-    await view.press('forum-reply');
-    await view.type('forum-compose-name', 'Synthetic farmer');
-    await view.type('forum-compose-body', 'Synthetic reply.');
-    await view.agreeToShare();
+    await view.writeReply();
     api.hold(call => call.method === 'POST');
     await view.press('forum-compose-submit');
     await view.connect(false);
@@ -280,6 +283,46 @@ test('the newest read wins: an older answer cannot undo a reply or repeat a page
     await view.choose('forum-mode', 'blocked');
     await view.press('Show more', 2);
     assert.equal(view.find('Unblock author').length, 2, 'two touches on "Show more" add the next page once');
+  } finally { await view.close(); }
+});
+
+test('once a reply is sent, a read that hangs through a short connection loss does not hold the controls up', async () => {
+  const api = server(), view = await openCommunity(api), id = api.state.first.id, controls = ['forum-new', 'forum-back', 'forum-reply'];
+  try {
+    await view.press(`forum-open-${id}`);
+    await view.writeReply();
+    api.hold(call => call.path === `${forum}/discussions/${id}`);
+    await view.press('forum-compose-submit');
+    assert.equal(view.find('forum-compose-submit').length, 0, 'the reply was accepted');
+    assert.deepEqual(states(view, controls), all(false, controls), 'the discussion is being read again');
+    assert.ok(view.text('Loading…'));
+    await view.connect(false);
+    api.hold(() => false);
+    await view.connect(true);
+    assert.equal(api.held.length, 1, 'the old read still hangs');
+    assert.deepEqual(states(view, controls), all(true, controls));
+    api.hold(call => call.method === 'POST');
+    await view.writeReply();
+    await view.press('forum-compose-submit');
+    await view.release(api.held.find(call => call.method === 'GET'));
+    assert.equal(view.enabled('forum-compose-submit'), false, 'the old read does not release the next reply');
+  } finally { await view.close(); }
+});
+
+test('a post that is accepted while the phone is offline opens after the connection returns', async () => {
+  const api = server(), view = await openCommunity(api);
+  try {
+    await view.writeDiscussion();
+    api.hold(call => call.method === 'POST');
+    await view.press('forum-compose-submit');
+    await view.connect(false);
+    await view.release(api.held[0]);
+    assert.equal(view.find('forum-compose-submit').length, 0);
+    assert.equal(view.text('Shared during the refresh'), false, 'nothing is shown while offline');
+    await view.connect(true);
+    assert.ok(view.text('Shared during the refresh'), 'the new discussion is open');
+    assert.equal(view.enabled('forum-back'), true);
+    assert.equal(api.sent('POST', `${forum}/discussions`).length, 1);
   } finally { await view.close(); }
 });
 
