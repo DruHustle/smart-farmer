@@ -30,6 +30,7 @@ export const coreEnglish = {
   "request_in_review": "The request is already under review.",
   "invitationHint": "Ask a farm owner or manager for an invitation code.",
   "requestOnesaAdmin": "Request administrator access",
+  "lookAround": "Look around first",
   "createOnesaAccount": "Sign up",
   "onesaAccount": "Account",
   "onesaSignIn": "Sign in",
