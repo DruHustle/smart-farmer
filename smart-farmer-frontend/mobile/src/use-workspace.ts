@@ -86,10 +86,10 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     }
     await reloadLocal(id);
     setProgress(null);
-    if (result.failed && currentFarm.current === id) {
+    if (result.failed) {
       // A lost connection asks nothing of the person: the change waits here and goes out by itself.
       const queued = await repository.mutations(id);
-      setNotice(queued.some(item => item.state === 'pending') && !queued.some(item => item.state === 'conflict' || item.state === 'blocked') ? 'savedLocally' : 'conflictHint');
+      if (currentFarm.current === id) setNotice(queued.some(item => item.state === 'pending') && !queued.some(item => item.state === 'conflict' || item.state === 'blocked') ? 'savedLocally' : 'conflictHint');
     }
     return result;
   }
