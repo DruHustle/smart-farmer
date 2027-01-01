@@ -89,6 +89,13 @@ weather alerts. The tour makes no API calls. Each card opens its feature in the
 demo. An address ending in `#sign-in` (`/?page=market#sign-in`) starts Onesa sign-in
 and returns the visitor to that feature.
 
+When Onesa refuses a sign-in only because the email address is not confirmed yet, the
+page asks the person to open the link in our email and sign in again. Every other refusal
+keeps the general access message. Onesa's own error text is compared with one exact
+sentence and never shown. A sign-in started in the phone app reads the same advice on the
+return page; the link back to the app then also carries `reason=email_unconfirmed`, which
+app versions that do not read it ignore.
+
 A separate **Your farm, in your pocket** (mobile apps) section below the tour always identifies
 iPhone/iPad and Android. A shared coming-soon note names the stores whose apps are
 not yet published. Only verified public URLs in `src/components/app-store-listings.ts`

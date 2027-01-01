@@ -6,6 +6,7 @@ import {apiOrigin, request, jsonBody} from './lib/api';
 import {hasSavedFarmPasswordRecords, Vault} from './lib/vault';
 import {nativeReturnLink} from './lib/native-return';
 import {beginOnesa, finishOnesa, type OnesaConfig} from './lib/onesa';
+import {emailUnconfirmed} from './lib/browser-transaction';
 import {demoPath, destination, pagePath, registrationReturn, signInHash, registrationUrl, rememberRegistration, takeRegistration, type Page} from './lib/destination';
 import {PublicPreview} from './components/PublicPreview';
 import {GuestMarket} from './components/GuestMarket';
@@ -53,7 +54,11 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       const callback = new URL(location.href);
       history.replaceState(null, '', '/');
       const native = nativeReturnLink(callback);
-      if (native) { setNativeLink(native); return; }
+      if (native) {
+        if (emailUnconfirmed(callback)) setMessage(words.current.signInEmailUnconfirmed);
+        setNativeLink(native);
+        return;
+      }
       setBusy(true);
       void finishOnesa(callback).then(vault => {if (mounted) afterLogin.current(vault);})
         .catch(error => {if (mounted) setMessage(errorLabel(words.current,error));})
@@ -174,7 +179,7 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   const accountLinks: Mode[] = localCredentials ? ['join', 'recover'] : [];
   if (mode === 'offlineUnlock' && !localCredentials) accountLinks.push('signIn');
   if (mode !== 'offlineUnlock' && savedFarmRecords) accountLinks.push('offlineUnlock');
-  if (nativeLink) return <main className="auth-screen"><section className="auth-card"><h1><BrandLockup/></h1><a className="primary" href={nativeLink}>{t.returnToApp}</a></section></main>;
+  if (nativeLink) return <main className="auth-screen"><section className="auth-card"><h1><BrandLockup/></h1>{message && <p className="notice error" role="alert">{message}</p>}<a className="primary" href={nativeLink}>{t.returnToApp}</a></section></main>;
   if (createdAccount) return <div className="auth-screen"><main className="recovery-screen"><BrandLockup/><section className="auth-card"><h1>{t.recoveryCode}</h1><p>{t.keepCode}</p><div className="secret-result"><code>{createdAccount.recoveryCode}</code></div><p className="muted small">{t.recoveryHint}</p>{message && <p className="notice error" role="alert">{message}</p>}<button className="primary" disabled={busy} onClick={() => void continueAfterRegistration()}>{busy ? t.working : t.savedCode}</button></section></main></div>;
   if (challenge) return <div className="auth-screen"><main className="recovery-screen"><BrandLockup/><section className="auth-card"><h1>{t.recoverDrafts}</h1><p className="muted">{t.recoveryArchiveHint}</p><form className="form-grid" onSubmit={async e => {e.preventDefault(); const previous = String(new FormData(e.currentTarget).get('previousPassword')); setBusy(true); setMessage(''); try {const v = await Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial, previous); onLogin(v);} catch (error) {setMessage(errorLabel(t, error));} finally {setBusy(false);}}}><Field label={t.previousPassword}><input name="previousPassword" type="password" required autoComplete="current-password"/></Field><button className="primary" disabled={busy}>{t.recoverDrafts}</button><button type="button" className="secondary" disabled={busy} onClick={() => {setBusy(true); void Vault.recover(apiOrigin, challenge.username, challenge.password, challenge.initial).then(onLogin).catch(error => setMessage(errorLabel(t, error))).finally(() => setBusy(false));}}>{t.freshCache}</button>{message && <p className="notice error" role="alert">{message}</p>}</form></section></main></div>;
   return <div className="auth-screen"><div className="auth-hero"><div className="field-hero-photo" aria-hidden="true"/><header className="auth-top"><BrandLockup href="/"/><nav className="auth-section-links" aria-label={t.previewNavigation}><a href="#features">{t.previewFeatures}</a><a href="#mobile-apps">{t.previewMobileApps}</a></nav><Field label={t.language}><select aria-label={t.language} value={language} onChange={e => onLanguage(e.target.value as Lang)}>{languageOptions.map(({value, name}) => <option key={value} value={value}>{name}</option>)}</select></Field>{!deleting && signInButton}</header>

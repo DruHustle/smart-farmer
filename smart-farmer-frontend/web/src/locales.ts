@@ -50,6 +50,7 @@ export const phrases = {
   heroUpcoming: ['Zviri kuuya: mhinduro dzeAI nefungidziro yemamiriro ekunze.', 'Okuzayo: izimpendulo ze-AI lezibikezelo zezulu.'],
   returnToApp: ['Dzokera muOnesa Farmer', 'Buyela ku-Onesa Farmer'],
   signInAccessDenied: ['Hauna kupiwa mvumo yekupinda muOnesa Farmer. Kana uchida kupinda, bata mutungamiriri wako.', 'Awuphiwanga imvumo yokungena ku-Onesa Farmer. Nxa ufuna ukungena, xhumana lomphathi wakho.'],
+  signInEmailUnconfirmed: ['Tanga wasimbisa kero yako yetsambambozha. Vhura chinongedzo chiri mutsambambozha yatakakutumira, wobva wapinda zvakare.', 'Qinisekisa ikheli lakho le-imeyili kuqala. Vula isixhumanisi esiku-imeyili esikuthumele yona, ubusungena futhi.'],
   deletionTitle: ['Kudzima akaundi yeOnesa Farmer', 'Susa i-akhawunti ye-Onesa Farmer'],
   deletionInfo: ['Pinda kuti ukumbire kudzima akaundi yako yeOnesa Farmer nemashoko ako. Chikumbiro chichaongororwa. Akaundi yako yeOnesa icharamba iripo.', 'Ngena ukuze ucele ukuthi i-akhawunti yakho ye-Onesa Farmer lolwazi lwakho kususwe. Isicelo sizahlolwa. I-akhawunti yakho ye-Onesa izahlala ikhona.'],
   deletionConfirm: ['Ndinoda kukumbira kuti akaundi yangu nemashoko angu zvidzimwe.', 'Ngifuna ukucela ukususwa kwe-akhawunti yami lolwazi lwami.'],

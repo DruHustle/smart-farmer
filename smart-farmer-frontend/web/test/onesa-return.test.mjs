@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {nativeReturnLink} from '../src/lib/native-return.ts';
-import {consumeOnesaTransaction, onesaTransactionKey} from '../src/lib/browser-transaction.ts';
+import {consumeOnesaTransaction, emailUnconfirmed, onesaTransactionKey} from '../src/lib/browser-transaction.ts';
 
 test('native code returns only to the installed Farmer scheme, with state and issuer intact',()=>{
   const state='native_'+'a'.repeat(64),issuer='https://portal.example.test/api/v1/identity';
@@ -13,6 +13,24 @@ test('native code returns only to the installed Farmer scheme, with state and is
   url.searchParams.set('error','access_denied');assert.equal(new URL(nativeReturnLink(url)).searchParams.has('code'),false);
   url.searchParams.delete('error');url.searchParams.append('code','duplicate');assert.equal(nativeReturnLink(url),null);
   url.searchParams.set('state','ordinary-browser-state');assert.equal(nativeReturnLink(url),null);
+});
+
+test('only the exact unconfirmed-email refusal is recognized, and the app receives a fixed reason instead of the text',()=>{
+  const state='native_'+'a'.repeat(64),exact='Onesa email verification is required.';
+  const refusal=(error,...descriptions)=>{
+    const url=new URL('https://farmer.example.test/auth/onesa/callback');
+    url.search=new URLSearchParams([['state',state],['error',error],...descriptions.map(text=>['error_description',text])]);
+    return url;
+  };
+  const passedOn=url=>Object.fromEntries(new URL(nativeReturnLink(url)).searchParams);
+  assert.equal(emailUnconfirmed(refusal('access_denied',exact)),true);
+  assert.deepEqual(passedOn(refusal('access_denied',exact)),{state,error:'access_denied',reason:'email_unconfirmed'});
+  for (const url of [refusal('access_denied'),refusal('access_denied','Onesa access is unavailable for this application.'),
+    refusal('access_denied',exact+' More.'),refusal('access_denied',exact.toLowerCase()),refusal('access_denied',exact,exact),
+    refusal('server_error',exact)]) {
+    assert.equal(emailUnconfirmed(url),false);
+    assert.deepEqual(passedOn(url),{state,error:'access_denied'});
+  }
 });
 
 import {centralLogoutDestination, destination, registrationUrl, rememberRegistration, takeRegistration} from '../src/lib/destination.ts';

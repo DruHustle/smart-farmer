@@ -18,6 +18,12 @@ export function managedReauthenticationParameters(binding: OnesaReauthentication
 export function assertReauthenticatedAccount(binding: OnesaReauthentication | undefined, userId: string, origin: string) {
   if (binding && (!validOnesaReauthentication(binding) || binding.userId !== userId || binding.origin !== origin)) throw new Error('onesa_account_mismatch');
 }
+/** True only for Onesa's exact refusal of an unconfirmed email address. The provider's text itself is never shown or passed on. */
+export function emailUnconfirmed(callback: URL) {
+  const errors = callback.searchParams.getAll('error'), descriptions = callback.searchParams.getAll('error_description');
+  return errors.length === 1 && errors[0] === 'access_denied'
+    && descriptions.length === 1 && descriptions[0] === 'Onesa email verification is required.';
+}
 export type BrowserOnesaTransaction = {
   state: string;
   verifier: string;
