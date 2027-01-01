@@ -1,0 +1,301 @@
+import { setConnected } from './native';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import React, { act } from 'react';
+import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { completionText } from '../src/completion-i18n';
+import { textFor } from '../src/i18n';
+import { LocalRepository } from '../src/repository';
+import { WorkspaceScreen } from '../src/screens/WorkspaceScreen';
+import type { Farm, Language, Role, Session, Task } from '../src/types';
+import { TestDatabase } from './helpers';
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const session: Session = { token: 'synthetic-token', userId: randomUUID(), username: 'synthetic worker', language: 'sn', expiresAt: '2099-01-01T00:00:00.000Z', origin: 'https://api.farm.test' };
+const english = textFor('en');
+const task = (title: string, more: Partial<Task> = {}): Task => ({
+  id: randomUUID(), project_id: null, assignee_id: session.userId, title, instructions: '', due_at: null, status: 'planned', version: 1, evidence: '', required_evidence: '', ...more,
+});
+
+/** Switch the phone's connection, so that the app knows and requests really fail; call it inside act. */
+let signal = true;
+function connection(value: boolean) { signal = value; setConnected(value); }
+
+type Call = { method: string; path: string; body?: Record<string, unknown>; release: () => void; held: boolean };
+
+/** A farm that keeps tasks by the same rules as the real server: version first, then permission, then a non-empty answer. */
+function server(role: Role, tasks: Task[]) {
+  const farm: Farm = { id: randomUUID(), name: 'Isolated test farm', timezone: 'Africa/Harare', role };
+  const neighbour: Farm = { ...farm, id: randomUUID(), name: 'Second test farm' };
+  const calls: Call[] = [];
+  const state = { farms: [farm], tasks, loseAnswers: false };
+  let hold: (call: Call) => boolean = () => false;
+  function answer({ method, path, body = {} }: Call): Response {
+    if (path === '/v1/farms') return Response.json({ items: state.farms });
+    if (method === 'GET') return Response.json({ items: path === `/v1/farms/${farm.id}/tasks` ? state.tasks : [] });
+    if (path === '/v1/me') return Response.json({});
+    const saved = state.tasks.find(item => path === `/v1/farms/${farm.id}/tasks/${item.id}`);
+    if (!saved || !['owner', 'manager', 'worker'].includes(role)) return Response.json({ error: 'not_found' }, { status: 404 });
+    if (saved.version !== body.version) return Response.json({ error: 'version_conflict', current: saved }, { status: 409 });
+    if (role === 'worker' && saved.assignee_id !== session.userId) return Response.json({ error: 'task_permission_required' }, { status: 403 });
+    if (body.status === 'completed' && !String(body.evidence ?? '').trim()) return Response.json({ error: 'completion_evidence_required' }, { status: 400 });
+    Object.assign(saved, body, { version: saved.version + 1 });
+    return Response.json(saved);
+  }
+  globalThis.fetch = (input, init) => new Promise<Response>((resolve, reject) => {
+    const call: Call = {
+      method: init?.method || 'GET', path: new URL(String(input)).pathname, held: false,
+      body: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined,
+      release() {
+        call.held = false;
+        if (!signal) { reject(new TypeError('Network request failed')); return; }
+        const response = answer(call);
+        if (state.loseAnswers && call.method === 'PATCH') reject(new TypeError('Network request failed')); else resolve(response);
+      },
+    };
+    calls.push(call);
+    if (hold(call)) call.held = true; else call.release();
+  });
+  return {
+    farm, neighbour, state, calls,
+    hold(matches: (call: Call) => boolean) { hold = matches; },
+    get held() { return calls.filter(call => call.held); },
+    get changes() { return calls.filter(call => call.method === 'PATCH' && call.path.includes('/tasks/')).map(call => call.body); },
+  };
+}
+type Server = ReturnType<typeof server>;
+
+async function settle() { await act(async () => { for (let turn = 0; turn < 25; turn++) await new Promise(done => setImmediate(done)); }); }
+
+async function phone() {
+  const repository = new LocalRepository(new TestDatabase(':memory:'));
+  await repository.initialize();
+  return repository;
+}
+
+/** The real workspace on its Today screen. Opening it again on the same repository is the app after a restart. */
+async function open(repository: LocalRepository, language: Language = 'en', connected = true) {
+  const ignore = () => undefined;
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    connection(connected);
+    root = create(React.createElement(WorkspaceScreen, {
+      session, repository, language, nativeBusy: false, onLanguage: ignore, onLogout: ignore, onLock: ignore, onNativePrompt: ignore,
+      onExpired: () => assert.fail('no request in these tests is unauthorized'),
+      onReauthenticate: async () => assert.fail('no action in these tests asks for a fresh sign-in'),
+    }));
+  });
+  await settle();
+  const host = (match: (props: ReactTestInstance['props'], type: string) => boolean) => root.root.findAll(node => typeof node.type === 'string' && match(node.props, node.type as string));
+  const find = (name: string) => host((props, type) => props.testID === name || type === 'Pressable' && props.accessibilityLabel === name);
+  const control = (name: string) => { const [node] = find(name); assert.ok(node, `${name} is on screen`); return node; };
+  return {
+    shows: (name: string) => find(name).length > 0,
+    control,
+    says: (value: string) => host((props, type) => type === 'Text' && [props.children].flat(9).join('') === value).length > 0,
+    async press(name: string, touches = 1) {
+      const { props } = control(name);
+      await act(async () => { if (!props.disabled) for (let touch = 0; touch < touches; touch++) props.onPress(); });
+      await settle();
+    },
+    async type(name: string, value: string) { await act(async () => { control(name).props.onChangeText(value); }); },
+    async connect(value: boolean) { await act(async () => { connection(value); }); await settle(); },
+    async pullToRefresh() { await act(async () => { host((_, type) => type === 'RefreshControl')[0]!.props.onRefresh(); }); await settle(); },
+    async close() { await settle(); await act(async () => { root.unmount(); }); },
+  };
+}
+const done = (item: Task) => `task-done-${item.id}`;
+const answers = ['task-done-as-planned', 'task-done-partly'];
+
+test('a worker finishes a planned task in two taps, and a nervous double tap saves it once', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
+  try {
+    assert.equal(view.control(done(weeding)).props.accessibilityLabel, 'Done: Weed the rows');
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned', 3);
+    assert.deepEqual(api.changes, [{ version: 1, status: 'completed', evidence: 'Done as planned' }]);
+    assert.equal(api.state.tasks[0]!.status, 'completed');
+    assert.equal(view.shows('task-done-as-planned'), false, 'the sheet is closed');
+    assert.equal(view.says('Weed the rows'), false, 'a finished task leaves the list of open work');
+  } finally { await view.close(); }
+});
+
+test('without signal the answer waits on the phone, survives a restart and is sent once', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone();
+  const view = await open(repository);
+  await view.connect(false);
+  await view.press(done(weeding));
+  await view.press('task-done-as-planned', 2);
+  assert.ok(view.says(english.savedLocally));
+  assert.ok(view.says(english.taskPending), 'the task itself says that it is waiting');
+  assert.ok(view.says('Offline · 1 Pending'));
+  assert.equal(view.shows(done(weeding)), false, 'a waiting task cannot be finished again');
+  assert.equal(api.changes.length, 0);
+  await view.close();
+
+  const later = await open(repository, 'en', false);
+  try {
+    assert.ok(later.says(english.taskPending));
+    await later.connect(true);
+    assert.deepEqual(api.changes, [{ version: 1, status: 'completed', evidence: 'Done as planned' }]);
+    assert.equal(later.says('Weed the rows'), false);
+    await later.connect(false);
+    await later.connect(true);
+    assert.equal(api.changes.length, 1);
+  } finally { await later.close(); }
+});
+
+test('partly done keeps the task open, says so first and can be finished later', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
+  try {
+    await view.press(done(weeding));
+    assert.ok(view.says('The task stays open.'));
+    await view.type('task-note', ' Two rows left ');
+    await view.press('task-done-partly');
+    assert.deepEqual(api.changes, [{ version: 1, status: 'started', evidence: 'Done partly: Two rows left' }]);
+    assert.ok(view.says('Weed the rows') && view.says('Started'));
+    await view.press(done(weeding));
+    assert.equal(view.control('task-note').props.value, '', 'a new answer starts without the old note');
+    await view.press('task-done-as-planned');
+    assert.deepEqual(api.changes.at(-1), { version: 2, status: 'completed', evidence: 'Done as planned' });
+  } finally { await view.close(); }
+});
+
+test('a task that asks for something to be written down is not finished without it', async () => {
+  const scouting = task('Walk the field', { required_evidence: 'Number of plants' }), api = server('worker', [scouting]), view = await open(await phone());
+  try {
+    await view.press(done(scouting));
+    assert.ok(view.says('Required evidence') && view.says('Number of plants'));
+    await view.press('task-done-as-planned');
+    assert.ok(view.says(english.required));
+    assert.equal(api.changes.length, 0);
+    await view.type('task-note', '420 plants');
+    await view.press('task-done-as-planned');
+    assert.deepEqual(api.changes, [{ version: 1, status: 'completed', evidence: 'Done as planned: 420 plants' }]);
+  } finally { await view.close(); }
+});
+
+for (const [role, expected] of [['owner', [true, true]], ['manager', [true, true]], ['worker', [true, false]], ['adviser', [false, false]], ['veterinarian', [false, false]]] as const) {
+  test(`${role}: Done is offered only where the server accepts it`, async () => {
+    const own = task('Own task'), other = task('Task of someone else', { assignee_id: randomUUID() }), closed = task('Finished task', { status: 'completed', evidence: 'Done' });
+    server(role, [own, other, closed]);
+    const view = await open(await phone());
+    try {
+      await view.press('History');
+      assert.ok(view.says('Finished task'));
+      assert.deepEqual([own, other, closed].map(item => view.shows(done(item))), [...expected, false]);
+    } finally { await view.close(); }
+  });
+}
+
+test('an answer that the server took but the phone never heard of is not reported as a conflict', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
+  try {
+    api.state.loseAnswers = true;
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    assert.equal(api.state.tasks[0]!.status, 'completed', 'the server has it');
+    assert.ok(view.says('Online · 1 Pending'), 'the phone does not know yet');
+    await view.connect(false);
+    api.state.loseAnswers = false;
+    await view.connect(true);
+    assert.equal(api.state.tasks[0]!.version, 2, 'it was saved once');
+    assert.ok(view.says('Online'), 'nothing is waiting any more');
+  } finally { await view.close(); }
+});
+
+test('a finished task stays finished on the phone when the farm cannot be loaded again', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
+  try {
+    api.hold(call => call.method === 'GET' && call.path.startsWith(`/v1/farms/${api.farm.id}/`));
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    assert.equal(api.changes.length, 1);
+    assert.ok(api.held.length, 'the fresh list has not arrived');
+    assert.equal(view.says('Weed the rows'), false, 'the old list does not offer it a second time');
+    await view.connect(false);
+    api.hold(() => false);
+    await act(async () => { for (const call of api.held) call.release(); });
+    await settle();
+    assert.equal(view.says('Weed the rows'), false);
+  } finally { await view.close(); }
+});
+
+test('a task that someone else changed meanwhile still asks for a review', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
+  try {
+    await view.connect(false);
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    Object.assign(api.state.tasks[0]!, { version: 2, status: 'blocked', evidence: '' });
+    await view.connect(true);
+    assert.equal(api.state.tasks[0]!.status, 'blocked', 'nobody is overwritten');
+    assert.ok(view.says(english.conflictHint));
+    assert.ok(view.says('Online · 1 Pending'));
+  } finally { await view.close(); }
+});
+
+test('the sheet closes when the task is finished by someone else or another farm is opened', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]);
+  api.state.farms.push(api.neighbour);
+  const view = await open(await phone());
+  try {
+    await view.press(done(weeding));
+    await view.press('Isolated test farm');
+    await view.press('Second test farm');
+    assert.deepEqual(answers.map(view.shows), [false, false], 'the other farm does not inherit the open sheet');
+    await view.press('Second test farm');
+    await view.press('Isolated test farm');
+    assert.deepEqual(answers.map(view.shows), [false, false]);
+
+    await view.press(done(weeding));
+    assert.deepEqual(answers.map(view.shows), [true, true]);
+    Object.assign(api.state.tasks[0]!, { version: 2, status: 'completed', evidence: 'Done' });
+    await view.pullToRefresh();
+    assert.deepEqual(answers.map(view.shows), [false, false]);
+    assert.equal(api.changes.length, 0);
+  } finally { await view.close(); }
+});
+
+test('an answer given while the farm is still loading goes out as soon as that ends', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
+  try {
+    api.hold(call => call.path.endsWith('/projects'));
+    await view.pullToRefresh();
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    assert.equal(api.changes.length, 0);
+    api.hold(() => false);
+    for (const call of api.held) call.release();
+    await settle();
+    assert.deepEqual(api.changes, [{ version: 1, status: 'completed', evidence: 'Done as planned' }]);
+    assert.ok(view.says('Online'));
+  } finally { await view.close(); }
+});
+
+test('a record that already names the task counts as its answer', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), id = randomUUID();
+  const view = await open(repository);
+  try {
+    await view.connect(false);
+    await repository.enqueue({ id, farmId: api.farm.id, kind: 'activity', body: { id, projectId: randomUUID(), kind: 'work', observedAt: '2026-12-01T08:00:00.000Z', note: 'Weeded', taskId: weeding.id, taskVersion: 1 }, state: 'pending', attempts: 0, lastError: null, createdAt: '2026-12-01T08:00:00.000Z' });
+    await view.close();
+    const later = await open(repository, 'en', false);
+    assert.equal(later.shows(done(weeding)), false);
+    assert.ok(later.says(english.taskPending));
+    await later.close();
+  } finally { await repository.close(); }
+});
+
+test('Shona and Ndebele farms keep the answer in their own words', async () => {
+  for (const language of ['sn', 'nd'] as const) {
+    const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone(), language);
+    try {
+      await view.press(done(weeding));
+      await view.press('task-done-as-planned');
+      assert.deepEqual(api.changes, [{ version: 1, status: 'completed', evidence: completionText(language, 'doneAsPlanned') }]);
+    } finally { await view.close(); }
+  }
+});

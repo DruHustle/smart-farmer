@@ -86,10 +86,11 @@ export function FarmerBrand({ tone }: { tone?: { text: string; product: string }
   </View>;
 }
 
-export function Button({ title, onPress, secondary = false, danger = false, disabled = false, busy = false, testID,
-  onTouchStart, onTouchEnd, onTouchCancel, onPressIn, onPressOut }: { title: string; onPress: () => void; secondary?: boolean; danger?: boolean; disabled?: boolean; busy?: boolean; testID?: string } & ButtonObservers) {
+/** `accessibilityLabel` starts with the title; use it where several buttons on a screen show the same word. */
+export function Button({ title, accessibilityLabel = title, onPress, secondary = false, danger = false, disabled = false, busy = false, testID,
+  onTouchStart, onTouchEnd, onTouchCancel, onPressIn, onPressOut }: { title: string; accessibilityLabel?: string; onPress: () => void; secondary?: boolean; danger?: boolean; disabled?: boolean; busy?: boolean; testID?: string } & ButtonObservers) {
   return <Pressable onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel} onPressIn={onPressIn} onPressOut={onPressOut}
-    testID={testID} accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, danger && styles.danger, (disabled || busy) && styles.disabled, pressed && (secondary || danger ? { opacity: 0.75 } : { backgroundColor: colors.fillPressed })]}>
+    testID={testID} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, danger && styles.danger, (disabled || busy) && styles.disabled, pressed && (secondary || danger ? { opacity: 0.75 } : { backgroundColor: colors.fillPressed })]}>
     <Text style={[styles.buttonText, secondary && styles.secondaryText, danger && styles.dangerText, busy && { opacity: 0 }]}>{title}</Text>
     {busy ? <ActivityIndicator style={StyleSheet.absoluteFill} color={secondary ? colors.green : danger ? colors.red : colors.onFill} /> : null}
   </Pressable>;

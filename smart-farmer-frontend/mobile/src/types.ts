@@ -26,6 +26,8 @@ export type TaskStatus = 'planned' | 'started' | 'completed' | 'blocked' | 'canc
 export type Task = {
   id: string; project_id: string | null; assignee_id: string | null; title: string; instructions: string;
   due_at: string | null; status: TaskStatus; version: number; evidence: string | null;
+  /** What the farm plan asks the person to write down. Farms saved on the phone by an older app may lack it. */
+  required_evidence?: string;
 };
 export const stockUnits = ['kg', 'g', 'l', 'ml', 'count', 'egg', 'bird', 'rabbit', 'fish'] as const;
 export type Stock = { id: string; name: string; unit: typeof stockUnits[number]; quantity: string; project_id: string | null; unit_cost?: string | null; currency?: string | null };
