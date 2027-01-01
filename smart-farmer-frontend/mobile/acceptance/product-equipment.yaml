@@ -64,12 +64,14 @@ appId: onesa.smartfarmer
     timeout: 30000
 - tapOn:
     id: "command-start"
-- scrollUntilVisible:
-    centerElement: true
-    element:
-      id: "command-confirm"
-    direction: DOWN
-    timeout: 30000
+- runFlow:
+    file: review-sheet.yaml
+    env:
+      OPENED_BY: command-start
+- runFlow:
+    file: show-in-sheet.yaml
+    env:
+      TARGET: command-confirm
 - tapOn:
     id: "command-confirm"
 - extendedWaitUntil:

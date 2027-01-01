@@ -1,0 +1,20 @@
+appId: onesa.smartfarmer
+---
+# OPENED_BY comes only from the calling runFlow, straight after the single tap
+# on that control. On iPhone everything behind an open sheet leaves the
+# accessibility tree, so the review is open once that control is gone. Main run
+# 53103380625 took about 20 s to show the expense review. The scroll for its
+# confirm button spent that time swiping, then tried to centre a button the
+# sheet could not move (737 to 787, in full view) until its 30 s ran out.
+# Wait without swiping and let the sheet come to rest: the caller then uses
+# show-in-sheet.yaml and presses confirm once, because confirming saves.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            id: '${OPENED_BY}'
+          timeout: 60000
+      - waitForAnimationToEnd:
+          timeout: 5000

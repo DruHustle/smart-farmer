@@ -236,6 +236,32 @@ class LocalFlowRecovery(unittest.TestCase):
             self.assertIn(f"file: open-choice.yaml\n    env:\n      CHOICE_ID: {choice}\n      CHOICE_OPTION: {option}", text)
             self.assertNotIn(f"id: {choice}-option-", text)
 
+    def test_choice_sheets_get_one_last_ios_tap_only_once_the_app_is_usable_again(self):
+        # Run 53119710125: the system cancelled the first touch, and the second
+        # came 0.7 s after the simulator lost its network for three seconds. The
+        # Forum disables its controls while it is offline, busy or loading, so an
+        # enabled control is the sign that a further read-only tap can be heard.
+        flow = self.read("open-choice.yaml")
+        self.assertEqual(flow.count("- tapOn:\n"), 4)
+        self.assertEqual(flow.count("          id: ${CHOICE_ID}\n"), 3)
+        second, last = flow.split("- tapOn:\n          id: ${CHOICE_ID}\n          enabled: true\n", 1)
+        self.assertNotIn("platform: iOS", second)
+        # The last tap sits inside the gated second one, so an opened sheet never pays for it.
+        self.assertTrue(last.startswith("      - runFlow:\n          when:\n            platform: iOS\n          commands:\n"
+                                        "            - extendedWaitUntil:\n                visible:\n                  id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n"
+                                        "                timeout: 15000\n                optional: true\n"))
+        self.assertIn("                when:\n                  visible:\n                    id: ${CHOICE_ID}\n                    enabled: true\n"
+                      "                  notVisible:\n                    id: sheet-close\n                commands:\n"
+                      "                  - tapOn:\n                      id: ${CHOICE_ID}\n                      enabled: true\n"
+                      "- tapOn:\n    id: ${CHOICE_ID}-option-${CHOICE_OPTION}\n", last)
+        self.assertNotIn("repeat:", flow)
+        forum = (ROOT.parent / "src" / "screens" / "ForumScreen.tsx").read_text()
+        self.assertIn("const available=work.online&&Boolean(work.farmId),disabled=!available||work.busy||loading||nativeBusy;", forum)
+        for choice in ("forum-mode", "forum-filter-topic", "forum-report-reason"):
+            self.assertIn(f'<Choice testID="{choice}" disabled={{disabled}}', forum)
+        ui = (ROOT.parent / "src" / "ui.tsx").read_text()
+        self.assertIn("accessibilityState={{ disabled: Boolean(disabled) }} disabled={disabled} onPress={() => setOpen(true)}", ui)
+
     def test_photos_picker_is_reopened_once_only_while_apple_shows_its_loading_view(self):
         # Run 49165351520 (main, ios invoice): the picker stayed on Apple's
         # PUPickerUnavailableView ("Loading...") for the whole 60 s wait.
@@ -310,11 +336,35 @@ class LocalFlowRecovery(unittest.TestCase):
         self.assertIn("centerElement: true", android)
         self.assertEqual(helper.count("id: '${TARGET}'"), 2)
         self.assertNotIn("tapOn", helper)
-        for name, target in [("product-finance.yaml", "form-amount"), ("accounting-payment.yaml", "form-reference"),
-                             ("product-accounting.yaml", "invoice-preview"), ("product-services.yaml", "product-review")]:
+        for name, target, uses in [("product-finance.yaml", "form-amount", 2), ("accounting-payment.yaml", "form-reference", 1),
+                                   ("product-accounting.yaml", "invoice-preview", 1), ("product-services.yaml", "product-review", 2)]:
             flow = self.read(name)
-            self.assertEqual(flow.count("show-in-sheet.yaml"), 1, name)
+            self.assertEqual(flow.count("show-in-sheet.yaml"), uses, name)
             self.assertIn("    file: show-in-sheet.yaml\n    env:\n      TARGET: " + target + '\n- tapOn:\n    id: "' + target + '"\n', flow)
+
+    def test_a_review_is_awaited_without_swiping_and_confirmed_once(self):
+        # Main run 53103380625: the expense review took about 20 s to appear, and
+        # centring then swiped at a confirm button the sheet could not move until
+        # its 30 s ran out. Confirming saves, so it is never pressed again.
+        helper = self.read("review-sheet.yaml")
+        self.assertEqual(helper.count("platform: iOS"), 1)
+        self.assertNotIn("Android", helper)
+        self.assertIn("      - extendedWaitUntil:\n          notVisible:\n            id: '${OPENED_BY}'\n          timeout: 60000\n"
+                      "      - waitForAnimationToEnd:\n          timeout: 5000\n", helper)
+        for word in ("tapOn", "swipe:", "scrollUntilVisible", "optional", "env:"):
+            self.assertNotIn(word, helper)
+        for name, opener, confirm in [("product-finance.yaml", "product-review", "product-confirm"),
+                                      ("product-market.yaml", "product-review", "product-confirm"),
+                                      ("product-services.yaml", "product-review", "product-confirm"),
+                                      ("product-equipment.yaml", "command-start", "command-confirm")]:
+            flow = self.read(name)
+            self.assertEqual(flow.count("review-sheet.yaml"), 1, name)
+            self.assertEqual(flow.count(f'- tapOn:\n    id: "{confirm}"\n'), 1, name)
+            self.assertIn(f'- tapOn:\n    id: "{opener}"\n- runFlow:\n    file: review-sheet.yaml\n    env:\n      OPENED_BY: {opener}\n'
+                          f"- runFlow:\n    file: show-in-sheet.yaml\n    env:\n      TARGET: {confirm}\n"
+                          f'- tapOn:\n    id: "{confirm}"\n- extendedWaitUntil:\n    notVisible:\n      id: "{confirm}"\n    timeout: 45000\n', flow, name)
+            # One TARGET, one tap and the wait for the saved review to close.
+            self.assertEqual(flow.count(confirm), 3, name)
 
     def test_tablet_farm_entry_is_awaited_after_each_read_only_tab_tap(self):
         # Run 49086940375: the farm's project entry arrived after the 5 s wait on
