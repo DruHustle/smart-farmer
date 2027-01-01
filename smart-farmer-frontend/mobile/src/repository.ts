@@ -1,5 +1,5 @@
 import { localActivity } from './today';
-import type { Attachment, FarmSnapshot, Mutation, OutboxState, RecordDraft } from './types';
+import type { Attachment, FarmSnapshot, Mutation, OutboxState, RecordDraft, TaskStatus } from './types';
 
 type Parameter = string | number | null;
 export interface SqlDatabase {
@@ -172,7 +172,7 @@ export class LocalRepository {
     return this.exclusive(async () => {
       await this.db.execAsync('BEGIN IMMEDIATE');
       try {
-        if (mutation.kind === 'activity') {
+        if (mutation.kind === 'activity' || mutation.kind === 'task-status') {
           // A receipt can arrive before a reconnecting device can fetch a fresh list.
           const row = await this.db.getFirstAsync<JsonRow>('SELECT value FROM snapshots WHERE farm_id = ?', mutation.farmId);
           if (row) {
@@ -181,6 +181,14 @@ export class LocalRepository {
             if (activity && !snapshot.activities.some(item => item.id === activity.id)) {
               snapshot.activities.push(activity);
               snapshot.activities.sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
+              await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
+            }
+            const { status, evidence, version } = mutation.body;
+            const task = mutation.kind === 'task-status' ? snapshot.tasks.find(item => item.id === mutation.resourceId && item.version === version) : undefined;
+            if (task) {
+              task.version += 1;
+              if (status) task.status = status as TaskStatus;
+              if (typeof evidence === 'string') task.evidence = evidence;
               await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
             }
           }

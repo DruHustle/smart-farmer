@@ -17,6 +17,14 @@ export function mutationRequest(mutation: Mutation): { path: string; method: str
   }
 }
 
+/** The answer to an earlier try was lost on the way back: the task already carries exactly this change. */
+function alreadySaved(mutation: Mutation, error: unknown): boolean {
+  if (mutation.kind !== 'task-status' || !(error instanceof ApiError) || error.code !== 'version_conflict') return false;
+  const { body } = mutation, current = (error.current ?? {}) as Record<string, unknown>;
+  return current.id === mutation.resourceId && current.version === Number(body.version) + 1 && current.status === body.status
+    && current.evidence === body.evidence && (body.reason === undefined || current.reason === body.reason);
+}
+
 export type SyncResult = { accepted: number; failed: number; unauthorized: boolean; mediaUploaded: number };
 export class Synchronizer {
   private readonly running = new Map<string, Promise<SyncResult>>();
@@ -51,6 +59,7 @@ export class Synchronizer {
         result.accepted++;
       } catch (error) {
         if (accessChanged()) return result;
+        if (alreadySaved(mutation, error)) { await this.repository.accept(mutation); result.accepted++; continue; }
         const status = error instanceof ApiError ? error.status : 0;
         const code = error instanceof ApiError ? error.code : 'network_error';
         await this.repository.updateMutation({ ...mutation, state: code === 'retry_transaction' && mutation.attempts < 5 ? 'pending' : retryState(status, mutation.attempts), lastError: code });

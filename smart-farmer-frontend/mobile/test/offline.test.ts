@@ -250,3 +250,31 @@ test('field records require a matching acknowledgement and task edits match the 
     assert.deepEqual(await repository.mutations(record.farmId), []);
   } finally { await repository.close(); }
 });
+
+test('a task change whose answer was lost is accepted once; a change by someone else stays a conflict', async () => {
+  const repository = new LocalRepository(new TestDatabase(':memory:')); await repository.initialize();
+  try {
+    const base = activity(), id = String(base.body.projectId), farm = base.farmId;
+    const task = { id, project_id: null, assignee_id: null, title: 'Weed the rows', instructions: '', due_at: null, status: 'planned' as const, version: 2, evidence: '' };
+    const change: Mutation = { ...base, kind: 'task-status', resourceId: id, body: { version: 2, status: 'completed', evidence: 'Done as planned' } };
+    await repository.saveSnapshot({ farm: { id: farm, name: 'Isolated fixture farm', role: 'owner', timezone: 'Africa/Harare' }, projects: [], tasks: [task], activities: [], stock: [], members: [], assets: [], syncedAt: base.createdAt });
+    await repository.enqueue(change);
+    const saved = { ...task, status: 'completed', version: 3, evidence: 'Done as planned' };
+    const answers: unknown[] = [undefined, { ...saved, evidence: 'Done by a neighbour' }, { ...saved, version: 4 }, { ...saved, status: 'blocked' }, null];
+    let current: unknown;
+    const sync = new Synchronizer(repository, api(async () => { throw new ApiError(409, 'version_conflict', current); }));
+    for (current of answers) {
+      assert.equal((await sync.flush(farm)).accepted, 0);
+      assert.equal((await repository.mutations(farm))[0]!.state, 'conflict');
+      await repository.updateMutation(change);
+    }
+    assert.deepEqual((await repository.snapshot(farm))!.tasks, [task]);
+    current = saved;
+    assert.deepEqual(await sync.flush(farm), { accepted: 1, failed: 0, unauthorized: false, mediaUploaded: 0 });
+    assert.deepEqual(await repository.mutations(farm), []);
+    assert.deepEqual((await repository.snapshot(farm))!.tasks, [saved], 'the saved farm shows it without a new download');
+
+    await repository.accept(change);
+    assert.deepEqual((await repository.snapshot(farm))!.tasks, [saved], 'an answer for an older version does not touch a newer task');
+  } finally { await repository.close(); }
+});

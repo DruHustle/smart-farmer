@@ -1,5 +1,6 @@
 export class ApiError extends Error {
-  constructor(public readonly status: number, public readonly code: string) { super(code); }
+  /** current: the record as the server holds it now, sent with a version conflict. */
+  constructor(public readonly status: number, public readonly code: string, public readonly current?: unknown) { super(code); }
 }
 
 export function isLocalApiHost(hostname: string): boolean {
@@ -41,9 +42,9 @@ export function createApi(origin: string, token?: string): ApiClient {
       try {
         const response = await fetch(origin + path, { method, headers: headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal, redirect: 'error' });
         if (response.status === 204) return undefined as T;
-        let result: { error?: string };
+        let result: { error?: string; current?: unknown };
         try { result = await response.json(); } catch { throw new ApiError(response.status, 'invalid_response'); }
-        if (!response.ok) throw new ApiError(response.status, result.error || 'request_failed');
+        if (!response.ok) throw new ApiError(response.status, result.error || 'request_failed', result.current);
         return result as T;
       } finally { clearTimeout(timer); }
     },

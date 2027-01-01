@@ -33,10 +33,11 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   const alive = useRef(true);
   const currentFarm = useRef('');
   const currentFarms = useRef<Farm[]>([]);
-  const settings = useRef({ dataSaver, reminders, language, online, wifi: network.type === NetworkStateType.WIFI });
-  settings.current = { dataSaver, reminders, language, online, wifi: network.type === NetworkStateType.WIFI };
+  const settings = useRef({ dataSaver, reminders, language, online, busy, wifi: network.type === NetworkStateType.WIFI });
+  settings.current = { dataSaver, reminders, language, online, busy, wifi: network.type === NetworkStateType.WIFI };
   const refreshQueue = useRef(createCoalescedRefresh());
   const ready = useRef(false);
+  const sendNext = useRef(false);
 
   const reportError = useCallback((value: unknown) => {
     if (!alive.current) return;
@@ -139,7 +140,9 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }
 
   async function sync(forceMedia = false) {
-    if (busy || !alive.current) return;
+    if (!alive.current) return;
+    // Work saved while the farm is still loading goes out as soon as that ends.
+    if (settings.current.busy) { sendNext.current = true; return; }
     if (!settings.current.online) { setError(new Error('onlineRequired')); return; }
     // A failed first membership request leaves no selected farm to flush.
     // Sync must still let this account reload its memberships and invitations.
@@ -153,6 +156,12 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     } catch (value) { reportError(value); }
     finally { if (alive.current) { setRunning(count => count - 1); setProgress(null); } }
   }
+
+  useEffect(() => {
+    if (busy || !sendNext.current) return;
+    sendNext.current = false;
+    if (settings.current.online) void sync();
+  }, [busy]);
 
   /** background: a read whose own screen shows that it is loading. It does not make the workspace busy. */
   async function onlineAction(action: () => Promise<void>, { background = false }: { background?: boolean } = {}) {
