@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
+import {guestPaths, guestTabs} from '../src/lib/preview.ts';
 
 // Signed-out journeys. The Onesa issuer and code exchange are synthetic boundaries, as in the
 // registration journey; the market and service offers come from the real API and database.
@@ -53,6 +54,9 @@ export async function accessible(page, selector) {
   assert.deepEqual(result.violations.filter(item => ['critical', 'serious'].includes(item.impact)).map(item => ({id: item.id, nodes: item.nodes.length})), [], selector);
 }
 
+/** What the first page asks each public list before it offers to browse it. */
+export const offerQuestion = (api, tab) => `${api}${guestPaths[tab]}?limit=1`;
+
 async function openContext(browser, language, width) {
   const context = await browser.newContext({serviceWorkers: 'block', viewport: {width, height: 900}});
   if (language) await context.addInitScript(lang => localStorage.setItem('smart-farmer-language', lang), language);
@@ -85,8 +89,12 @@ export async function previewJourney(browser, ui, api, catalog) {
         const box = await preview.getByRole('link', {name: `${t.demoOpenPage}: ${title}`, exact: true}).boundingBox();
         assert.ok(box && box.height >= 44, `${title} action is a full-size tap target`);
       }
-      // Only the features with public offers offer guest browsing.
-      assert.equal(await preview.getByRole('button', {name: new RegExp('^' + t.guestBrowse + ':')}).count(), 2);
+      // Only a public list that has something in it can be browsed from here.
+      await page.waitForLoadState('networkidle');
+      for (const tab of guestTabs) {
+        const {items} = await (await fetch(offerQuestion(api, tab))).json();
+        assert.equal(await preview.getByRole('button', {name: `${t.guestBrowse}: ${t[tab]}`, exact: true}).count(), items.length ? 1 : 0, tab);
+      }
       const navigation = page.getByRole('navigation', {name: t.previewNavigation});
       await navigation.getByRole('link', {name: t.previewMobileApps, exact: true}).click();
       assert.equal(new URL(page.url()).hash, '#mobile-apps');
@@ -121,6 +129,70 @@ export async function previewJourney(browser, ui, api, catalog) {
       assert.ok((await current.innerText()).includes(t.market), 'sign-in returns to the chosen feature');
       assert.equal(await page.locator('html').getAttribute('lang'), language);
       assert.equal(await page.evaluate(() => localStorage.getItem('smart-farmer-language')), language);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+/**
+ * The first page never leads into an empty list. Browsing appears per list once there is something in it;
+ * an empty, slow or failing answer changes nothing else on the page. The API's answers are synthetic.
+ */
+export async function offersJourney(browser, ui, api, catalog) {
+  const headers = {'Access-Control-Allow-Origin': ui};
+  const offer = {id: '11111111-1111-4111-8111-111111111111', title: 'Synthetic maize offer', price: 12, currency: 'USD', price_quantity: 50, unit: 'kg',
+    available_quantity: 200, collection_area: 'Synthetic area', seller_name: 'Synthetic seller', photo_media_ids: [], expected_harvest: false, terms: ''};
+  for (const [language, width] of [['en', 1280], ['sn', 390], ['nd', 320]]) {
+    const t = catalog[language];
+    const context = await openContext(browser, language, width);
+    try {
+      const page = await context.newPage(), lists = {};
+      page.setDefaultTimeout(15000);
+      await syntheticOnesa(page, ui, api, language === 'en' ? 'sn' : language);
+      for (const tab of guestTabs) await page.route(url => url.href.startsWith(api + guestPaths[tab] + '?'), route => lists[tab](route));
+      const answer = items => route => route.fulfill({headers, json: {items, nextCursor: null}});
+      const browse = tab => page.getByRole('button', {name: `${t.guestBrowse}: ${t[tab]}`, exact: true});
+      const sample = tab => page.getByRole('link', {name: `${t.demoOpenPage}: ${t[tab]}`, exact: true});
+      const visit = async () => {
+        await page.goto(ui);
+        await page.locator('.auth-top .onesa-signin:enabled').waitFor();
+      };
+
+      Object.assign(lists, {market: answer([]), services: answer([])});
+      await visit();
+      await page.waitForLoadState('networkidle');
+      for (const tab of guestTabs) {
+        assert.equal(await browse(tab).count(), 0, `${tab} is empty, so nobody is sent there`);
+        assert.ok((await sample(tab).boundingBox()).height >= 44, `${tab} keeps its sample in the demo`);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll at ${width}px`);
+      await accessible(page, '.public-preview');
+
+      // Signing in and the demo never wait for the lists, and one slow list does not hold the other up.
+      let release;
+      const slow = new Promise(done => {release = done;});
+      Object.assign(lists, {market: answer([offer]), services: async route => {await slow; await answer([{id: offer.id, name: 'Synthetic tractor'}])(route);}});
+      await visit();
+      await browse('market').waitFor();
+      assert.equal(await browse('services').count(), 0, 'nothing is promised before the answer');
+      assert.ok((await browse('market').boundingBox()).height >= 44);
+      release();
+      await browse('services').waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `no sideways scroll with both lists at ${width}px`);
+      await accessible(page, '.public-preview');
+      await browse('market').click();
+      await page.getByRole('region', {name: t.guestTitle}).getByRole('article', {name: offer.title}).waitFor();
+      assert.equal(new URL(page.url()).search, '?page=market');
+
+      Object.assign(lists, {market: route => route.fulfill({status: 503, headers, json: {error: 'internal_error'}}), services: route => route.abort('failed')});
+      await visit();
+      await page.waitForLoadState('networkidle');
+      for (const tab of guestTabs) {
+        assert.equal(await browse(tab).count(), 0, `${tab} is unavailable`);
+        assert.ok(await sample(tab).isVisible());
+      }
+      assert.equal(await page.getByRole('alert').count(), 0, 'a list that fails is no error for the visitor');
     } finally {
       await context.close();
     }

@@ -4,7 +4,8 @@ import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {demoPagePath, demoPages} from '../src/lib/destination.ts';
-import {accessible, syntheticOnesa} from './browser-preview.mjs';
+import {guestTabs} from '../src/lib/preview.ts';
+import {accessible, offerQuestion, offersJourney, syntheticOnesa} from './browser-preview.mjs';
 
 // The open demo in a real browser. Nothing here needs the API: the demo must never call it, and the
 // one real session uses the synthetic Onesa issuer with synthetic farm answers.
@@ -52,7 +53,11 @@ export async function demoJourney(browser, ui, api, catalog) {
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
       await syntheticOnesa(page, ui, api, language === 'en' ? 'sn' : language);
+      // The first page asks whether the public lists have something in them. Both questions are over before the demo is watched.
+      for (const tab of guestTabs) await page.route(offerQuestion(api, tab), route => route.fulfill({headers: {'Access-Control-Allow-Origin': ui}, json: {items: [], nextCursor: null}}));
+      const asked = Promise.all(guestTabs.map(tab => page.waitForResponse(offerQuestion(api, tab))));
       await page.goto(ui);
+      await asked;
       const explore = page.getByRole('link', {name: t.exploreDemo, exact: true});
       const signIn = page.locator('.auth-top .onesa-signin');
       await signIn.waitFor();
@@ -289,6 +294,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     browser = await chromium.launch({headless: true, ...(process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : {})});
     await demoJourney(browser, ui, api, catalog);
     console.log('PASS: The demo opens from the first page and by address, reloads, shows every page, changes in memory, asks for an account and calls no API (en 1360px, sn 390px, nd 320px)');
+    await offersJourney(browser, ui, api, catalog);
+    console.log('PASS: The first page offers to browse only public lists that have something in them, without waiting for them (en 1280px, sn 390px, nd 320px)');
     await demoAddressJourney(browser, ui);
     console.log('PASS: A shared demo address leaves no cookie, session, storage or service worker behind');
     await signedInTodayJourney(browser, ui, api, catalog);

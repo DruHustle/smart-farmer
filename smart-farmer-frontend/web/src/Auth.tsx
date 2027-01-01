@@ -10,7 +10,8 @@ import {emailUnconfirmed} from './lib/browser-transaction';
 import {demoPath, destination, pagePath, registrationReturn, signInHash, registrationUrl, rememberRegistration, takeRegistration, type Page} from './lib/destination';
 import {PublicPreview} from './components/PublicPreview';
 import {GuestMarket} from './components/GuestMarket';
-import {isGuestTab, type GuestTab} from './lib/preview';
+import {guestTabs, isGuestTab, type GuestTab} from './lib/preview';
+import {hasOffers} from './lib/public-offers';
 import {BrandLockup, Field, Icon} from './components/ui';
 type Mode = 'signIn' | 'register' | 'join' | 'recover' | 'offlineUnlock';
 // Script-driven scrolling must honour the reduced-motion preference like CSS does.
@@ -31,6 +32,8 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
   const [target, setTarget] = useState<Page | null>(() => {const d = destination(location); return d.path !== '/' && d.page !== 'account-deletion' ? d.page : null;});
   // Guests may browse public market and service offers; a shared listing link opens straight into it.
   const [guestTab, setGuestTab] = useState<GuestTab | null>(() => {const page = destination(location).page; return isGuestTab(page) ? page : null;});
+  // Browsing is offered only for a public list that has something in it.
+  const [offers, setOffers] = useState<readonly GuestTab[]>([]);
   const [sharedListing] = useState(() => new URLSearchParams(location.search).get('listing'));
   // A shared listing or a market/services link opens with the public offers in view.
   const guestSection = useRef(Boolean(new URLSearchParams(location.search).get('listing')) || isGuestTab(destination(location).page));
@@ -96,6 +99,14 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
     arrivedToSignIn.current = false;
     // signInFor puts the address without the hash in the history, so Back shows this page and does not start again.
     signInFor(location.pathname + location.search);
+  }, [onesa, localCredentials, configFailure]);
+
+  useEffect(() => {
+    // Signing in comes first on a slow connection, so the lists are asked once its settings are here.
+    if (!onesa && !localCredentials && !configFailure) return;
+    let active = true;
+    for (const tab of guestTabs) void hasOffers(tab).then(found => {if (active && found) setOffers(old => [...new Set([...old, tab])]);});
+    return () => {active = false;};
   }, [onesa, localCredentials, configFailure]);
 
   useEffect(() => {
@@ -207,7 +218,7 @@ export function Auth({language, onLanguage, onLogin}: {language: Lang; onLanguag
       <div className="guide-copy"><img src="/images/smart-farmer-avatar.webp" width="56" height="56" alt="" loading="lazy"/><div><h2 id="sample-harvest">{t.harvestExample}</h2><p>{t.harvestExampleDetail}</p></div></div>
       <dl className="sample-record"><div><dt>{t.project}</dt><dd>{t.sampleMaizeField}</dd></div><div><dt>{t.harvest}</dt><dd>120 kg</dd></div></dl>
     </section>
-    <PublicPreview t={t} busy={busy} target={target} onOpen={openFeature} onBrowse={browse}/><AppAvailability heading={t.mobileTitle} comingSoon={t.mobileComingSoon}/>{guestTab && <GuestMarket key={guestTab} t={t} lang={language} tab={guestTab} shared={sharedListing} busy={busy} onTab={browse} onSignIn={signInFor}/>}
+    <PublicPreview t={t} busy={busy} target={target} offers={offers} onOpen={openFeature} onBrowse={browse}/><AppAvailability heading={t.mobileTitle} comingSoon={t.mobileComingSoon}/>{guestTab && <GuestMarket key={guestTab} t={t} lang={language} tab={guestTab} shared={sharedListing} busy={busy} onTab={browse} onSignIn={signInFor}/>}
     <footer className="auth-footer">{t.footerLine}{language !== 'en' && <> · {t.translationNote}</>} · <a href="/privacy">Privacy policy</a> · <a href="/community-guidelines">Community guidelines</a> · <a href="/account-deletion">{t.deletionTitle}</a></footer>
   </div>;
 }

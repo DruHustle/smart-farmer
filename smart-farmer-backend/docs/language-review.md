@@ -10,6 +10,8 @@ Web strings added in the December 2026 workflow review live in `smart-farmer-fro
 
 The 11 December 2026 copy refresh rewrote the signed-out page as short, inspiring lines, with one short line per card. In the web catalogs it changed `welcome`, `intro`, `harvestExample`, `harvestExampleDetail`, `previewTitle`, `previewIntro`, `mobileTitle`, the nine `preview…` card lines and the new `footerLine`. In the native catalogs it changed `welcome` and `intro`. Their Shona and Ndebele text is a new draft. A reviewer should check that each reads naturally, stays short and keeps the English meaning, for example "From first light to market day", "Every kilo counts", "Tools that grow with you", "Your farm, in your pocket" and "Sown with care". Taglines must not name a place or a nationality. The Shona and Ndebele footer still shows the translation-review notice after the tagline.
 
+On 1 January 2027 finishing a task in two taps, the demo link on the app's first screen and the truthful public wording added or changed these strings. They are new drafts. Mobile: `doneAsPlanned`, `donePartly`, `donePartlyHint`, `optionalNote` and `lookAround`. Web: `previewFarmTitle`. Both: `marketSearchExample`, which no longer names cattle. A reviewer should check that "Done as planned" and "Done partly" read as short answers a worker would give, because the chosen answer is also stored as the record of the work, and that "The task stays open" is clear. The web catalog calls rabbits `onogwaja` and the mobile catalog `imvundla`; one of them should be chosen.
+
 | Concept | Shona draft | Northern Ndebele draft | Meaning to preserve |
 | --- | --- | --- | --- |
 | Farm | Purazi | Ipulazi | A farm with its own members and private records |

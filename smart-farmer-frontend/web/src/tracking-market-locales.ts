@@ -80,7 +80,7 @@ export const trackingMarketPhrases = {
   "marketSearchHint": ["Chengeta zvaunotsvaga zvekurima kuti uone zvinhu zvitsva zvinoenderana nazvo muapp. Zviziviso zvinogara muapp kusvikira mupi wekuzvitumira afanogadzirirwa.", "Gcina okudingayo kwezokulima ukuze ubone izinto ezintsha ezihambelana lakho ku-app. Izaziso zihlala ku-app kuze kulungiswe umnikezi wokuzithumela."],
   "marketSaveSearch": ["Chengeta zvaunotsvaga", "Gcina okudingayo"],
   "marketSearchWords": ["Mashoko ekutsvaga", "Amagama okudinga"],
-  "marketSearchExample": ["Chibage, mombe, pombi yekudiridza…", "Umumbu, inkomo, iphampu yokuthelela…"],
+  "marketSearchExample": ["Chibage, huku, pombi yekudiridza…", "Umumbu, inkukhu, iphampu yokuthelela…"],
   "marketAllCategories": ["Marudzi ose", "Zonke inhlobo"],
   "marketAllAreas": ["Nzvimbo dzose", "Zonke indawo"],
   "marketAllCurrencies": ["Mhando dzemari dzose", "Zonke inhlobo zemali"],
