@@ -2,7 +2,7 @@ import type {AccountLanguage, SessionIdentity, Snapshot} from '../types';
 import {apiOrigin, jsonBody, request} from './api.ts';
 import {Vault} from './vault.ts';
 import {destination} from './destination.ts';
-import {assertReauthenticatedAccount, consumeOnesaTransaction, managedReauthenticationParameters, onesaTransactionKey, type OnesaReauthentication} from './browser-transaction.ts';
+import {assertReauthenticatedAccount, consumeOnesaTransaction, emailUnconfirmed, managedReauthenticationParameters, onesaTransactionKey, type OnesaReauthentication} from './browser-transaction.ts';
 
 export type OnesaConfig = {audience?: string; issuer: string; clientId: string; callback: string; signup?: boolean};
 const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
@@ -39,7 +39,7 @@ export async function finishOnesa(url: URL): Promise<Vault> {
     if (target.origin === location.origin) history.replaceState(null, '', destination(target).path);
   }
   const providerError = singleton('error');
-  if (providerError === 'access_denied') throw new Error('signInAccessDenied');
+  if (providerError === 'access_denied') throw new Error(emailUnconfirmed(url) ? 'signInEmailUnconfirmed' : 'signInAccessDenied');
   if (providerError === 'temporarily_unavailable' || providerError === 'server_error') throw new Error('onesa_unavailable');
   if (!code || url.searchParams.has('error')) throw new Error('unauthorized');
   const {vaultKey, ...identity} = await request<SessionIdentity & {vaultKey:string}>('/v1/onesa/sessions','',

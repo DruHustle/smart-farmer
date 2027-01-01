@@ -103,7 +103,7 @@ export async function deniedSignInJourney(browser, ui, api, words) {
     const issuer = 'https://farmer-provider.example.test/';
     const callback = ui + '/auth/onesa/callback';
     const destination = ui + '/?page=reports';
-    let providerError = 'access_denied';
+    let providerError = 'access_denied', description = '';
     let exchanges = 0;
     await page.addInitScript(() => localStorage.setItem('smart-farmer-language','en'));
     await page.route(api + '/v1/onesa/config', route => route.fulfill({
@@ -117,19 +117,39 @@ export async function deniedSignInJourney(browser, ui, api, words) {
     await page.route(issuer + 'authorize?**', route => {
       const state = new URL(route.request().url()).searchParams.get('state');
       const url = new URL(callback);
-      url.search = new URLSearchParams({state,iss:issuer,error:providerError,error_description:'private fixture detail'});
+      url.search = new URLSearchParams({state,iss:issuer,error:providerError,error_description:description});
       return route.fulfill({status:302,headers:{Location:url.href}});
     });
     await page.goto(destination);
-    for (const [error, label] of [['access_denied', words.signInAccessDenied], ['temporarily_unavailable', words.onesa_unavailable]]) {
+    const hidden = 'private fixture detail', unconfirmed = 'Onesa email verification is required.';
+    // Neighbouring cases show different messages, so a notice left from the last attempt never passes for the next.
+    for (const [error, text, label] of [
+      ['access_denied', hidden, words.signInAccessDenied],
+      ['access_denied', unconfirmed, words.signInEmailUnconfirmed],
+      ['access_denied', 'Onesa access is unavailable for this application.', words.signInAccessDenied],
+      ['temporarily_unavailable', unconfirmed, words.onesa_unavailable],
+      ['access_denied', unconfirmed + ' ' + hidden, words.signInAccessDenied],
+    ]) {
       providerError = error;
+      description = text;
       await page.getByRole('button',{name:words.onesaSignIn,exact:true}).click();
       const notice = page.getByRole('alert').filter({hasText:label});
       await notice.waitFor();
       assert.equal(await notice.innerText(),label);
       assert.equal(page.url(),destination);
-      assert.doesNotMatch(await page.locator('body').innerText(),/private fixture detail/);
+      assert.doesNotMatch(await page.locator('body').innerText(),/private fixture detail|Onesa email verification|Onesa access is unavailable/);
       assert.equal(exchanges,0);
+    }
+    // A sign-in started in the phone app returns through this page: the same advice, and only fixed codes in the link.
+    const state = 'native_' + 'a'.repeat(64);
+    for (const [text, reason] of [[unconfirmed, 'email_unconfirmed'], [hidden, null]]) {
+      await page.goto(callback + '?' + new URLSearchParams({state,iss:issuer,error:'access_denied',error_description:text}));
+      const link = page.getByRole('link',{name:words.returnToApp,exact:true});
+      await link.waitFor();
+      assert.deepEqual(Object.fromEntries(new URL(await link.getAttribute('href')).searchParams),
+        {state,iss:issuer,error:'access_denied',...(reason && {reason})});
+      assert.deepEqual(await page.getByRole('alert').allInnerTexts(),reason ? [words.signInEmailUnconfirmed] : []);
+      assert.doesNotMatch(await page.locator('body').innerText(),/private fixture detail|Onesa email verification/);
     }
   } finally { await context.close(); }
 }
