@@ -3,6 +3,7 @@ import { NetworkStateType, useNetworkState } from 'expo-network';
 import { createCoalescedRefresh } from './refresh-coordinator';
 import { ApiError, createApi } from './api';
 import { allPages } from './product';
+import { filesToSend, pauseBeforeTry } from './outbox';
 import { LocalRepository } from './repository';
 import { Synchronizer } from './sync';
 import { clearReminders, enableReminders, scheduleTaskReminders } from './reminders';
@@ -15,6 +16,7 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   const synchronizer = useMemo(() => new Synchronizer(repository, api), [repository, api]);
   const network = useNetworkState();
   const online = network.isConnected === true && network.isInternetReachable !== false;
+  const wifi = network.type === NetworkStateType.WIFI;
   const [farmsLoaded, setFarmsLoaded] = useState(false);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [farmId, setFarmId] = useState('');
@@ -33,10 +35,11 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   const alive = useRef(true);
   const currentFarm = useRef('');
   const currentFarms = useRef<Farm[]>([]);
-  const settings = useRef({ dataSaver, reminders, language, online, wifi: network.type === NetworkStateType.WIFI });
-  settings.current = { dataSaver, reminders, language, online, wifi: network.type === NetworkStateType.WIFI };
+  const settings = useRef({ dataSaver, reminders, language, online, busy, wifi });
+  settings.current = { dataSaver, reminders, language, online, busy, wifi };
   const refreshQueue = useRef(createCoalescedRefresh());
   const ready = useRef(false);
+  const sendNext = useRef<{ filesOf: string; sent: (() => void)[] } | null>(null);
 
   const reportError = useCallback((value: unknown) => {
     if (!alive.current) return;
@@ -69,10 +72,11 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     if (settings.current.reminders) await scheduleTaskReminders(next.tasks.filter(task => task.assignee_id === session.userId), settings.current.language);
   }
 
-  async function flush(id: string, forceMedia = false) {
+  /** quiet: nobody asked for this try, so it speaks up only when something needs a person. */
+  async function flush(id: string, { media = !settings.current.dataSaver || settings.current.wifi, quiet = false } = {}) {
     if (!id) return;
     const result = await synchronizer.flush(id, {
-      media: forceMedia || !settings.current.dataSaver || settings.current.wifi,
+      media, unasked: quiet,
       onProgress: (mediaId, percent) => { if (alive.current) setProgress({ id: mediaId, percent }); },
     });
     if (!alive.current) return;
@@ -85,7 +89,8 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     }
     await reloadLocal(id);
     setProgress(null);
-    if (result.failed) setNotice('conflictHint');
+    // A lost connection asks nothing of the person: what waits here goes out by itself.
+    if (result.failed && (result.review || !quiet) && currentFarm.current === id) setNotice(result.review ? 'conflictHint' : 'savedLocally');
     return result;
   }
 
@@ -139,7 +144,15 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }
 
   async function sync(forceMedia = false) {
-    if (busy || !alive.current) return;
+    if (!alive.current) return;
+    // Work saved while the farm is still loading goes out as soon as that ends, and its files too if they were asked for.
+    if (settings.current.busy) {
+      const next = sendNext.current ??= { filesOf: '', sent: [] };
+      if (!forceMedia) return;
+      next.filesOf = currentFarm.current;
+      // Whoever sends files reads the list of them afterwards.
+      return new Promise<void>(resolve => { next.sent.push(resolve); });
+    }
     if (!settings.current.online) { setError(new Error('onlineRequired')); return; }
     // A failed first membership request leaves no selected farm to flush.
     // Sync must still let this account reload its memberships and invitations.
@@ -147,11 +160,49 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
     setRunning(count => count + 1); setError(null);
     try {
       const id = currentFarm.current;
-      const result = await flush(id, forceMedia);
+      const result = await flush(id, forceMedia ? { media: true } : {});
       const farm = currentFarms.current.find(item => item.id === id);
       if (farm && !result?.unauthorized) await download(farm);
     } catch (value) { reportError(value); }
     finally { if (alive.current) { setRunning(count => count - 1); setProgress(null); } }
+  }
+
+  useEffect(() => {
+    const next = sendNext.current;
+    if (busy || !next) return;
+    sendNext.current = null;
+    const files = Boolean(next.filesOf) && next.filesOf === currentFarm.current;
+    void (settings.current.online || files ? sync(files) : Promise.resolve()).then(() => next.sent.forEach(resolve => resolve()));
+  }, [busy]);
+
+  // On a weak signal the phone can say that it is online while nothing gets through, and nothing tells it when that ends.
+  // So waiting work is tried again while the app is open, after half a minute at first and every eight minutes in the end.
+  // A server in trouble gets the longest pause at once. A try ends with the first change that does not get through: a dead
+  // connection costs one request, or a file and one small request. Files wait for Wi-Fi.
+  const [tries, setTries] = useState(0);
+  const pause = online ? pauseBeforeTry(tries, mutations, wifi ? attachments : []) : undefined;
+  useEffect(() => {
+    if (pause === undefined) { setTries(0); return; }
+    const timer = setTimeout(() => { void tryAgain().finally(() => setTries(count => count + 1)); }, pause);
+    return () => clearTimeout(timer);
+  }, [pause, tries]);
+
+  async function tryAgain() {
+    if (!alive.current || settings.current.busy) return;
+    setRunning(count => count + 1);
+    try {
+      const id = currentFarm.current;
+      const result = await flush(id, { media: settings.current.wifi, quiet: true });
+      const farm = currentFarms.current.find(item => item.id === id);
+      // The signal is back, so the farm is loaded again too, and an earlier message about the connection goes.
+      if (farm && (result?.accepted || result?.mediaUploaded)) {
+        setError(null);
+        // The files of these records have not been tried yet off Wi-Fi. Without data saving they go now.
+        if (!settings.current.wifi && !settings.current.dataSaver) await flush(id, { quiet: true });
+        await download(farm);
+      }
+    } catch (value) { reportError(value); }
+    finally { if (alive.current) setRunning(count => count - 1); }
   }
 
   /** background: a read whose own screen shows that it is loading. It does not make the workspace busy. */
@@ -208,8 +259,11 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }, [language, repository]);
 
   const selectedFarm = farms.find(farm => farm.id === farmId);
+  // The note follows what is still on this phone: the record goes first, and its photos and voice notes may wait for Wi-Fi.
+  const shownNotice = notice !== 'savedLocally' || mutations.some(item => item.state === 'pending') ? notice
+    : !filesToSend(attachments, mutations).some(file => file.activityId) ? 'saved' : dataSaver && !wifi ? 'savedFilesWait' : notice;
   return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy, online, network,
-    error, setError: reportError, notice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
+    error, setError: reportError, notice: shownNotice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
     selectFarm, reloadLocal, refresh, sync, onlineAction, canManage: selectedFarm?.role === 'owner' || selectedFarm?.role === 'manager' };
 }
 export type Workspace = ReturnType<typeof useWorkspace>;

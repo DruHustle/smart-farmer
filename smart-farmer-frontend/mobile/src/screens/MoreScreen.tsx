@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { isLocalApiHost } from '../api';
 import { errorText, label, textFor } from '../i18n';
+import { retried } from '../outbox';
 import { formatFarmTime } from '../time';
 import type { Language, Mutation, Task } from '../types';
 import { Button, Card, Choice, Field, Notice, Sheet, Toggle, styles, MenuRow } from '../ui';
@@ -58,7 +59,7 @@ export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt, o
     await work.onlineAction(async () => { const response = await work.api.request<{ recoveryCode: string }>('/v1/recovery-codes', 'POST', { password }); setPassword(''); setCode(response.recoveryCode); });
   }
   async function retry(item: Mutation) {
-    await work.repository.updateMutation({ ...item, state: 'pending', attempts: 0, lastError: null });
+    await work.repository.updateMutation(retried(item, work.snapshot?.tasks || [], work.mutations));
     await work.reloadLocal(); if (work.online) await work.sync();
   }
   async function review(item: Mutation) {
@@ -77,7 +78,7 @@ export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt, o
   async function applyReviewed() {
     if (!conflict || !serverTask) return;
     const success = await work.onlineAction(async () => {
-      await work.api.request(`/v1/farms/${work.farmId}/tasks/${serverTask.id}`, 'PATCH', { ...conflict.body, version: serverTask.version, reason: String(conflict.body.reason || t.resolve) });
+      await work.api.request(`/v1/farms/${work.farmId}/tasks/${serverTask.id}`, 'PATCH', { ...conflict.body, version: serverTask.version, reason: conflict.body.reason || (serverTask.status === 'blocked' ? undefined : t.resolve) });
       await work.repository.updateMutation({ ...conflict, state: 'resolved' });
     });
     if (success) { setConflict(null); await work.reloadLocal(); await work.refresh(); }
@@ -142,7 +143,7 @@ export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt, o
     </Sheet>
     <Sheet title={t.resolve} visible={Boolean(conflict)} onClose={() => setConflict(null)} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard}>
       {work.error ? <Notice error text={errorText(language, work.error)} /> : null}<Text style={styles.muted}>{t.conflictHint}</Text>
-      <Card title={t.proposedChange}><Text style={styles.text}>{conflict ? label(language, String(conflict.body.status || conflict.body.kind || conflict.body.type || 'observation')) : ''}</Text><Text style={styles.text}>{String(conflict?.body.note || conflict?.body.evidence || '')}</Text></Card>
+      <Card title={t.proposedChange}><Text style={styles.text}>{conflict ? label(language, String(conflict.body.status || conflict.body.kind || conflict.body.type || (conflict.kind === 'task-status' ? 'task' : 'observation'))) : ''}</Text><Text style={styles.text}>{String(conflict?.body.note || conflict?.body.evidence || '')}</Text></Card>
       {serverTask ? <Card title={t.currentServer}><Text style={styles.text}>{serverTask.title} · {label(language, serverTask.status)}</Text><Text style={styles.muted}>{serverTask.evidence}</Text><Button title={t.applyReviewed} busy={work.busy} onPress={() => { void applyReviewed(); }} /></Card> : null}
       <Button secondary title={t.keepServer} onPress={() => { void keepServer().catch(work.setError); }} />
     </Sheet>

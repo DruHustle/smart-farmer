@@ -63,3 +63,37 @@ test('guests browse only the offers the API publishes without a token, and every
   for (const lang of ['sn', 'nd', 'en']) for (const key of ['guestBrowse', 'guestTitle', 'guestNote', 'guestBuy', 'guestBook', 'guestSeller', 'guestShared', 'guestUnavailable'])
     assert.ok(catalog[lang][key]?.trim(), `${lang}.${key}`);
 });
+
+test('browsing is offered only for a public list that has something in it', async () => {
+  const {hasOffers} = await import('../src/lib/public-offers.ts');
+  const original = globalThis.fetch, asked = [];
+  const answer = reply => {globalThis.fetch = async (url, options) => {asked.push({url: new URL(url), options}); return reply();};};
+  try {
+    answer(() => Response.json({items: [{id: 'synthetic'}], nextCursor: null}));
+    assert.equal(await hasOffers('market'), true);
+    assert.equal(await hasOffers('services'), true);
+    assert.deepEqual(asked.map(({url}) => url.pathname + url.search), ['/v1/market/listings?limit=1', '/v1/services?limit=1']);
+    for (const {options} of asked) {
+      assert.equal(options.headers.Authorization, undefined);
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.method, undefined, 'it only reads');
+    }
+    for (const reply of [() => Response.json({items: [], nextCursor: null}), () => Response.json({}), () => Response.json(null), () => Response.json({error: 'internal_error'}, {status: 500}),
+      () => new Response('<!doctype html>', {status: 200}), () => {throw new TypeError('Failed to fetch');}]) {
+      answer(reply);
+      assert.equal(await hasOffers('market'), false);
+    }
+  } finally {globalThis.fetch = original;}
+  const auth = readFileSync(new URL('../src/Auth.tsx', import.meta.url), 'utf8'), component = readFileSync(new URL('../src/components/PublicPreview.tsx', import.meta.url), 'utf8');
+  assert.match(auth, /useState<readonly GuestTab\[\]>\(\[\]\)/, 'nothing is offered before the answer is here');
+  assert.match(component, /offers\.includes\(feature\.page\) && <button/);
+});
+
+test('the public pages name only the animals that farms can keep here', async () => {
+  const {previewPhrases} = await import('../src/preview-locales.ts');
+  const other = {en: /\b(livestock|cattle|cows?|goats?|sheep|pigs?)\b/i, sn: /zvipfuyo|mombe|mbudzi|hwai|nguruve/i, nd: /izifuyo|lezifuyo|inkomo|imbuzi|izimvu|ingulube/i};
+  for (const [lang, words] of Object.entries(other)) for (const key of [...Object.keys(previewPhrases), 'welcome', 'intro', 'harvestExample', 'harvestExampleDetail', 'marketSearchExample']) {
+    assert.doesNotMatch(catalog[lang][key], words, `${lang}.${key}`);
+  }
+  assert.equal(catalog.en.previewFarmTitle, 'Crops, chickens, rabbits and fish');
+});

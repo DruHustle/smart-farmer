@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { label, textFor } from '../i18n';
 import { MediaCapture } from '../media';
 import { farmNow, farmTimeToIso, optionalNumber } from '../time';
+import { taskWaits } from '../outbox';
 import { activityKinds, type ActivityPayload, type Language, type RecordDraft } from '../types';
 import { Button, Card, Choice, Field, Notice, styles } from '../ui';
 import { decimalText } from '../product';
@@ -19,6 +20,8 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpe
   const snapshot = work.snapshot;
   const adviser = work.selectedFarm?.role === 'adviser';
   const projects = snapshot?.projects.filter(project => project.status !== 'closed') || [];
+  /** What a record can still finish. The server refuses a record for a task that another change reaches first. */
+  const openTasks = (projectId: string) => (snapshot?.tasks || []).filter(task => !taskWaits(task.id, work.mutations) && task.project_id === projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));
   const newDraft = (): RecordDraft => ({ id: Crypto.randomUUID(), projectId: projects[0]?.id || '', kind: adviser ? 'observation' : 'work', observedLocal: farmNow(snapshot?.farm.timezone || 'Africa/Harare'), note: '', quantity: '', unit: '', stockItemId: '', amount: '', currency: '', taskId: '' });
 
   useEffect(() => {
@@ -61,16 +64,14 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpe
         if (amount === null || !/^[A-Z]{3}$/.test(value.currency)) throw new Error('required');
         body.amount = amount; body.currency = value.currency;
       }
-      if (value.taskId) {
-        const task = snapshot.tasks.find(task => task.id === value.taskId && task.project_id === value.projectId);
-        if (!task) throw new Error('invalid_input');
-        body.taskId = task.id; body.taskVersion = task.version;
-      }
+      // A task chosen earlier that is no longer offered is not on screen either, and naming it would get the record refused.
+      const task = openTasks(value.projectId).find(item => item.id === value.taskId);
+      if (task) { body.taskId = task.id; body.taskVersion = task.version; }
       const next = { ...newDraft(), projectId: value.projectId };
       await work.repository.enqueue({ id: value.id, farmId: work.farmId, kind: 'activity', body: { ...body }, state: 'pending', attempts: 0, lastError: null, createdAt: new Date().toISOString() }, next);
-      if (attached.current) { current.current = next; setDraft(next); work.setNotice('savedLocally'); }
+      if (attached.current) { current.current = next; setDraft(next); }
       await work.reloadLocal(work.farmId);
-      if (attached.current && work.online) void work.sync();
+      if (attached.current) { work.setNotice('savedLocally'); if (work.online) void work.sync(); }
     } catch (error) { if (attached.current) work.setError(error); } finally { submitting.current = false; if (attached.current) setSaving(false); }
   }
 
@@ -78,7 +79,7 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpe
   if (!projects.length) return <Card title={t.record}><Text style={styles.text}>{t.empty}</Text><Button secondary title={t.farm} onPress={onOpenFarm} /></Card>;
   if (!draft) return <Text style={styles.text}>{t.loading}</Text>;
   if (draft.kind === 'cost' && !work.canManage) return <Notice text={t.access_revoked} />;
-  const projectTasks = snapshot.tasks.filter(task => task.project_id === draft.projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));
+  const projectTasks = openTasks(draft.projectId);
   const stock = snapshot.stock.filter(item => draft.kind !== 'harvest' || item.project_id === draft.projectId);
   return <Card title={t.record}>
     <Choice testID="record-project" label={t.project} value={draft.projectId} onChange={projectId => update({ projectId, taskId: '', stockItemId: '' })} closeLabel={t.close} options={projects.map(project => ({ value: project.id, label: project.name }))} />

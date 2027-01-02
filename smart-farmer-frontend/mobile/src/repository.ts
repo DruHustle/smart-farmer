@@ -1,5 +1,5 @@
 import { localActivity } from './today';
-import type { Attachment, FarmSnapshot, Mutation, OutboxState, RecordDraft } from './types';
+import type { Attachment, FarmSnapshot, Mutation, RecordDraft, TaskStatus } from './types';
 
 type Parameter = string | number | null;
 export interface SqlDatabase {
@@ -47,6 +47,11 @@ export class LocalRepository {
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL, activity_id TEXT NOT NULL, value TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS attachments_activity ON attachments(farm_id, activity_id);
+      -- An older app blocked work after five tries without a connection, and when the session had ended. It waits again and goes out by itself.
+      UPDATE outbox SET value = json_set(value, '$.state', 'pending', '$.attempts', 0, '$.lastError', NULL) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') IN ('network_error', 'unauthorized', 'onesa_sign_in_required');
+      UPDATE attachments SET value = json_set(value, '$.state', 'pending', '$.attempts', 0, '$.lastError', NULL) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') IN ('network_error', 'unauthorized', 'onesa_sign_in_required');
+      -- It did not note down that the server had refused a change. Any other change was blocked only at the fifth try.
+      UPDATE outbox SET value = json_set(value, '$.refused', json('true')) WHERE json_extract(value, '$.state') = 'blocked' AND json_type(value, '$.refused') IS NULL AND json_extract(value, '$.attempts') < 5 AND json_extract(value, '$.lastError') <> 'access_revoked';
     `));
   }
 
@@ -172,7 +177,7 @@ export class LocalRepository {
     return this.exclusive(async () => {
       await this.db.execAsync('BEGIN IMMEDIATE');
       try {
-        if (mutation.kind === 'activity') {
+        if (mutation.kind === 'activity' || mutation.kind === 'task-status') {
           // A receipt can arrive before a reconnecting device can fetch a fresh list.
           const row = await this.db.getFirstAsync<JsonRow>('SELECT value FROM snapshots WHERE farm_id = ?', mutation.farmId);
           if (row) {
@@ -181,6 +186,16 @@ export class LocalRepository {
             if (activity && !snapshot.activities.some(item => item.id === activity.id)) {
               snapshot.activities.push(activity);
               snapshot.activities.sort((a, b) => Date.parse(b.observed_at) - Date.parse(a.observed_at));
+              await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
+            }
+            // A record that names a task has finished it on the server as well.
+            const record = mutation.kind === 'activity', { body } = mutation;
+            const change = record ? { status: 'completed', evidence: `activity:${mutation.id}` } : body;
+            const task = snapshot.tasks.find(item => item.id === (record ? body.taskId : mutation.resourceId) && item.version === (record ? body.taskVersion : body.version));
+            if (task) {
+              task.version += 1;
+              if (change.status) task.status = change.status as TaskStatus;
+              if (typeof change.evidence === 'string') task.evidence = change.evidence;
               await this.db.runAsync('UPDATE snapshots SET value = ? WHERE farm_id = ?', JSON.stringify(snapshot), mutation.farmId);
             }
           }
@@ -261,10 +276,4 @@ export class LocalRepository {
   }
 
   async close(): Promise<void> { await this.exclusive(() => this.db.closeAsync()); }
-}
-
-export function retryState(status: number, attempts: number): OutboxState {
-  if (status === 409) return 'conflict';
-  if ((status >= 400 && status < 500 && status !== 408 && status !== 429) || attempts >= 5) return 'blocked';
-  return 'pending';
 }

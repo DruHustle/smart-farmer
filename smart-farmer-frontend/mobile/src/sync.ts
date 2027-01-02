@@ -1,5 +1,6 @@
 import { ApiError, type ApiClient } from './api';
-import { LocalRepository, retryState, validateMutation } from './repository';
+import { afterFailure, undecided } from './outbox';
+import { LocalRepository, validateMutation } from './repository';
 import type { Mutation } from './types';
 
 export function mutationRequest(mutation: Mutation): { path: string; method: string } {
@@ -17,12 +18,23 @@ export function mutationRequest(mutation: Mutation): { path: string; method: str
   }
 }
 
-export type SyncResult = { accepted: number; failed: number; unauthorized: boolean; mediaUploaded: number };
+/** The answer to an earlier try was lost on the way back: the task already carries exactly this change. */
+function alreadySaved(mutation: Mutation, error: unknown): boolean {
+  if (mutation.kind !== 'task-status' || !(error instanceof ApiError) || error.code !== 'version_conflict') return false;
+  const { body } = mutation, current = (error.current ?? {}) as Record<string, unknown>;
+  return current.id === mutation.resourceId && current.version === Number(body.version) + 1
+    && ['status', 'evidence', 'reason'].every(key => body[key] === undefined || current[key] === body[key]);
+}
+
+/** review: the server refused something, or had nothing but errors for it. It does not go out again by itself. */
+export type SyncResult = { accepted: number; failed: number; review: boolean; unauthorized: boolean; mediaUploaded: number };
+/** unasked: a try that the app makes by itself. */
+type SendOptions = { media?: boolean; unasked?: boolean; onProgress?: (id: string, percent: number) => void };
 export class Synchronizer {
   private readonly running = new Map<string, Promise<SyncResult>>();
   constructor(private readonly repository: LocalRepository, private readonly api: ApiClient) {}
 
-  flush(farmId: string, options: { media?: boolean; onProgress?: (id: string, percent: number) => void } = {}): Promise<SyncResult> {
+  flush(farmId: string, options: SendOptions = {}): Promise<SyncResult> {
     const current = this.running.get(farmId);
     if (current) return current;
     const work = this.run(farmId, options).finally(() => { this.running.delete(farmId); });
@@ -30,17 +42,14 @@ export class Synchronizer {
     return work;
   }
 
-  private async run(farmId: string, options: { media?: boolean; onProgress?: (id: string, percent: number) => void }): Promise<SyncResult> {
-    const result: SyncResult = { accepted: 0, failed: 0, unauthorized: false, mediaUploaded: 0 };
+  private async run(farmId: string, options: SendOptions): Promise<SyncResult> {
+    const result: SyncResult = { accepted: 0, failed: 0, review: false, unauthorized: false, mediaUploaded: 0 };
     const revision = this.repository.farmRevision(farmId);
     const accessChanged = () => revision !== this.repository.farmRevision(farmId);
     const mutations = await this.repository.mutations(farmId);
-    for (const original of mutations) {
+    for (const mutation of mutations) {
       if (accessChanged()) return result;
-      if (original.state !== 'pending') continue;
-      // Older clients persisted an attempt before sending. A pending fifth attempt
-      // after a restart has an unknown outcome and must retry with its original ID.
-      const mutation = { ...original, attempts: Math.min(5, original.attempts + 1) };
+      if (mutation.state !== 'pending') continue;
       try {
         const { path, method } = mutationRequest(mutation);
         const receipt = await this.api.request<{ id?: string }>(path, method, mutation.body);
@@ -51,15 +60,18 @@ export class Synchronizer {
         result.accepted++;
       } catch (error) {
         if (accessChanged()) return result;
+        if (alreadySaved(mutation, error)) { await this.repository.accept(mutation); result.accepted++; continue; }
         const status = error instanceof ApiError ? error.status : 0;
-        const code = error instanceof ApiError ? error.code : 'network_error';
-        await this.repository.updateMutation({ ...mutation, state: code === 'retry_transaction' && mutation.attempts < 5 ? 'pending' : retryState(status, mutation.attempts), lastError: code });
-        result.failed++;
+        const failure = afterFailure(mutation.attempts, error, !options.unasked);
+        await this.repository.updateMutation({ ...mutation, ...failure });
+        result.failed++; result.review ||= failure.state !== 'pending';
         if (status === 401) { result.unauthorized = true; return result; }
         if (status === 0 || status === 429 || status >= 500) return result;
       }
     }
     if (!options.media) return result;
+    // Two files in a row without a proper answer: more than one file is in trouble. The try ends and only the first one counts.
+    let missed = false;
     for (const original of await this.repository.attachments(farmId)) {
       if (original.state !== 'pending' || !original.accountingDocument && !original.assetId && (!original.activityId || !await this.repository.accepted(farmId, original.activityId))) continue;
       if (accessChanged()) return result;
@@ -73,15 +85,21 @@ export class Synchronizer {
         if (!attachment.accountingDocument && (uploaded?.id !== attachment.id || uploaded.status !== 'stored')) throw new ApiError(502, 'invalid_response');
         if (attachment.accountingDocument && (!uploaded?.document?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(uploaded.document.id))) throw new ApiError(502, 'invalid_response');
         await this.repository.updateAttachment({ ...attachment, ...(attachment.accountingDocument ? { documentId: uploaded.document!.id } : {}), state: 'synced', dataBase64: '', lastError: null });
-        result.mediaUploaded++;
-      } catch (error) {
+        result.mediaUploaded++; missed = false;
+      } catch (cause) {
         if (accessChanged()) return result;
-        const status = error instanceof ApiError ? error.status : 0;
-        const state = retryState(status, attachment.attempts);
-        await this.repository.updateAttachment({ ...attachment, state: state === 'resolved' ? 'blocked' : state, lastError: error instanceof ApiError ? error.code : 'network_error' });
-        result.failed++;
+        // Does nothing get through, or only this file?
+        const farmAnswers = !undecided(cause) || await this.api.request('/v1/farms').then(() => true, () => false);
+        if (accessChanged()) return result;
+        const status = cause instanceof ApiError ? cause.status : 0;
+        const error = farmAnswers && status === 0 ? new ApiError(408, 'request_failed') : cause;
+        const again = missed && undecided(error);
+        const { state, attempts, lastError } = afterFailure(original.attempts, error, farmAnswers && !again);
+        await this.repository.updateAttachment({ ...original, state, attempts, lastError });
+        result.failed++; result.review ||= state !== 'pending';
         if (status === 401) { result.unauthorized = true; return result; }
-        if (status === 0 || status === 429 || status >= 500) return result;
+        if (!farmAnswers || again) return result;
+        missed = undecided(error);
       }
     }
     return result;

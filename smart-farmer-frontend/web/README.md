@@ -79,15 +79,14 @@ Ndebele strings remain draft translations pending fluent-language review. Text c
 wrap at narrow widths and enlarged text sizes without changing sign-in destinations.
 
 The first screen works without an account. The existing feature tour now covers
-nine destinations: daily work, crops and livestock, advice and guidance, weather
+nine destinations: daily work, crops, chickens, rabbits and fish, advice and guidance, weather
 and alerts, market, services, money and accounts, records and insights, and forum.
 Each compact icon card has one short capability line; synthetic prices, counts,
 task lists and progress bars have been removed. The first-page pictures look like
 photographs but were AI-generated for Onesa ([credits](src/assets/photos/CREDITS.md)).
 Advice describes guidance from recorded facts and reviewed references; AI answers
 are marked as coming soon. Weather describes hourly forecasts (MET Norway) and
-weather alerts. The tour makes no API calls. Each card opens its feature in the
-demo. An address ending in `#sign-in` (`/?page=market#sign-in`) starts Onesa sign-in
+weather alerts. Each card opens its feature in the demo and shows no farm data. An address ending in `#sign-in` (`/?page=market#sign-in`) starts Onesa sign-in
 and returns the visitor to that feature.
 
 When Onesa refuses a sign-in only because the email address is not confirmed yet, the
@@ -105,6 +104,12 @@ without download buttons or store badges. The browser journey checks the section
 anchors, 320px layout, accessible tour and mobile section, and feature return route.
 
 Guests can also browse what the API already publishes without credentials: active market listings (`GET /v1/market/listings`, with photos) and service offers (`GET /v1/services`). A shared listing link (`/?listing=<id>`) opens that listing for a guest. Guests never send credentials and cannot write anything. Buying, asking, offering and booking start sign-in and return to the same listing or to services. Farm records, the forum, reports and every management or device action stay behind sign-in. The API answers those with 401 when there is no session.
+
+The first page never leads into an empty list. Once the sign-in settings are there, it asks both lists for one entry (`src/lib/public-offers.ts`). **Browse as a guest** appears on the market or services card only when that list has something in it. An empty, slow or failing answer leaves the card with its demo link and delays nothing. Public texts name only what farms can keep here: crops, chickens, rabbits and fish.
+
+### Search engines
+
+`public/robots.txt` opens the public pages: the first page, the demo, the privacy and community pages, and the market and services with the lists they read. Sign-in, the pages of a signed-in farm (`/?page=…`) and the rest of the API are kept out. A new signed-in page is kept out by the same rule; a new public page with a `?page=` address needs its own line. `public/sitemap.xml` lists only the first page, because the IndexNow job accepts nothing else. `test/vercel-routing.test.mjs` checks the rules against the app's own routes.
 
 ### Open demo
 

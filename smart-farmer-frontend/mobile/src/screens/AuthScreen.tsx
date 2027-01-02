@@ -5,6 +5,7 @@ import * as ScreenCapture from 'expo-screen-capture';
 import Opening, { OpeningButton } from '../Opening';
 import { openingTheme } from '../palette';
 import { openOnesa, redeemOnesa, registerOnesa, registrationReturn, resumeRegistration, type OnesaConfig } from '../onesa';
+import { DemoLink } from '../DemoLink';
 import { PolicyLink } from '../PolicyLink';
 import { createApi, isLocalApiHost } from '../api';
 import {readPublicOnesaConfig} from '../onesa-config';
@@ -158,6 +159,7 @@ export function AuthScreen({ origin, language, onLanguage, onSession }: { origin
     </> : onesa ? <OpeningButton testID="auth-onesa" theme={openingTheme} disabled={busy} busy={busy} onPress={signIn}>{t.signIn}</OpeningButton>
       : <OpeningButton theme={openingTheme} disabled busy>{t.loading}</OpeningButton>}
     <OpeningButton kind="secondary" theme={openingTheme} disabled={busy} onPress={() => { void createAccount(); }}>{t.createOnesaAccount}</OpeningButton>
+    <DemoLink language={language} theme={openingTheme}/>
   </Opening>;
 
   return <SafeAreaView style={styles.page}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { maxWidth: 580, paddingTop: 28 }]}>

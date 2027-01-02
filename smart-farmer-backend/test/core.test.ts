@@ -186,6 +186,35 @@ test('maize facts, version conflict, offline-ID retry, transactional stock/cost/
   }finally{await f.close();}
 });
 
+// The phone app keeps the codes below as its proof that a record is not on the farm (src/outbox.ts).
+test('a refused field record leaves nothing behind and can follow without its task; a saved one keeps its content',async()=>{
+  const f=await fixture();try{
+    const p=await f.project(),feed=await f.stock('Measured input','kg',1,{unitCost:2,currency:'USD'}),crop=await f.stock('Harvested maize','kg',0,{projectId:p.id});
+    const task=await f.post('/tasks',{id:randomUUID(),projectId:p.id,title:'Feed the maize'});
+    const work={id:randomUUID(),projectId:p.id,kind:'input_use',observedAt,note:'Applied',stockItemId:feed.id,quantity:5,unit:'kg'},named={...work,taskId:task.id,taskVersion:1};
+    const refused=async(payload:Payload,code:string)=>{
+      const r=await f.send('POST','/activities',payload);assert.deepEqual([r.statusCode,r.json().error],[409,code]);
+      for(const [table,column] of [['activities','id'],['stock_movements','source_id'],['financial_entries','source_id']])assert.equal((await f.db.query(`SELECT 1 FROM ${table} WHERE ${column}=$1`,[payload.id])).rowCount,0,`${code}: ${table}`);
+    };
+    await refused(named,'insufficient_stock');
+    await f.post(`/stock/${feed.id}/movements`,{id:randomUUID(),kind:'adjustment',quantity:9,unit:'kg',observedAt,reason:'Counted again'});
+    for(const [version,status] of [[1,'closed'],[2,'active']] as const){
+      if(status==='active')await refused(named,'project_closed');
+      assert.equal((await f.send('PATCH',`/projects/${p.id}`,{version,status,reason:'Season reviewed'})).statusCode,200);
+    }
+    await f.db.query("INSERT INTO treatment_restrictions(id,farm_id,project_id,starts_at,ends_at,scope,reason,authorized_by,created_by) VALUES($1,$2,$3,now()-interval '1 hour',now()+interval '1 day','harvest','Recorded instruction','Test authorised professional',$4)",[randomUUID(),f.farmId,p.id,f.registration.userId]);
+    await refused({id:randomUUID(),projectId:p.id,kind:'harvest',observedAt,stockItemId:crop.id,quantity:3,unit:'kg',taskId:task.id,taskVersion:1},'treatment_restriction');
+    assert.equal((await f.send('PATCH',`/tasks/${task.id}`,{version:1,status:'completed',evidence:'Done as planned'})).statusCode,200);
+    await refused(named,'version_conflict');await refused({...named,taskVersion:2},'task_already_final');
+    assert.equal(await f.balance(feed.id),10);
+
+    await f.post('/activities',work);await f.post('/activities',work,200);
+    const changed=await f.send('POST','/activities',named);assert.deepEqual([changed.statusCode,changed.json().error],[409,'idempotency_conflict']);
+    assert.equal(await f.balance(feed.id),5);assert.equal((await f.get('/activities')).items.length,1);
+    const kept=(await f.get('/tasks')).items[0];assert.deepEqual([kept.version,kept.status,kept.evidence],[2,'completed','Done as planned']);
+  }finally{await f.close();}
+});
+
 test('worker assignment and financial isolation include linked animal cost metadata; incidents keep audit',async()=>{
   const f=await fixture();try{
     const p=await f.project();const inv=await f.post('/invitations',{role:'worker'});
