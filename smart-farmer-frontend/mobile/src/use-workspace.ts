@@ -3,7 +3,7 @@ import { NetworkStateType, useNetworkState } from 'expo-network';
 import { createCoalescedRefresh } from './refresh-coordinator';
 import { ApiError, createApi } from './api';
 import { allPages } from './product';
-import { waitsForSignal } from './outbox';
+import { filesToSend, waitsForSignal } from './outbox';
 import { LocalRepository } from './repository';
 import { Synchronizer } from './sync';
 import { clearReminders, enableReminders, scheduleTaskReminders } from './reminders';
@@ -251,8 +251,9 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   }, [language, repository]);
 
   const selectedFarm = farms.find(farm => farm.id === farmId);
-  // The promise to send something later ends with the last change that waits for it.
-  const shownNotice = notice === 'savedLocally' && !mutations.some(item => item.state === 'pending') ? 'saved' : notice;
+  // The note follows what is still on this phone: the record goes first, and its photos and voice notes may wait for Wi-Fi.
+  const shownNotice = notice !== 'savedLocally' || mutations.some(item => item.state === 'pending') ? notice
+    : !filesToSend(attachments, mutations).some(file => file.activityId) ? 'saved' : dataSaver && !wifi ? 'savedFilesWait' : notice;
   return { api, repository, session, farms, farmsLoaded, farmId, selectedFarm, snapshot, mutations, attachments, busy, online, network,
     error, setError: reportError, notice: shownNotice, setNotice, progress, dataSaver, setDataSaver, reminders, setReminders,
     selectFarm, reloadLocal, refresh, sync, onlineAction, canManage: selectedFarm?.role === 'owner' || selectedFarm?.role === 'manager' };

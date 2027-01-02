@@ -681,6 +681,62 @@ test('a refused record still finishes its task by Retry when nothing else did', 
   } finally { await view.close(); }
 });
 
+/** Save a field record with a photo on the Record screen. */
+async function recordWithPhoto(view: Awaited<ReturnType<typeof open>>, repository: LocalRepository, farmId: string) {
+  await view.press('tab-record');
+  await view.type('record-note', 'Weeded');
+  const draft = (await repository.draft(farmId))!;
+  await repository.attach(attachment({ ...workRecord(farmId, task('Weed')), id: draft.id }));
+  await view.press('record-save');
+}
+
+test('the note tells the truth about photos that wait for Wi-Fi, and they go out when it is there', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const api = server('owner', []), repository = await phone(), view = await open(repository);
+  api.state.projects.push({ id: randomUUID(), name: 'Maize', enterprise_type: 'crop', version: 1 });
+  try {
+    await view.pullToRefresh();
+    signal = false;
+    await recordWithPhoto(view, repository, api.farm.id);
+    assert.ok(view.says(english.savedLocally));
+    signal = true;
+    await pass(t, 1);
+    assert.deepEqual([Object.keys(api.state.records).length, api.sent('/media').length], [1, 0], 'the record goes out by itself, its photo does not use mobile data');
+    assert.ok(view.says('Saved. Photos and voice notes are sent on Wi-Fi.') && !view.says('Saved.'));
+    await pass(t, 10);
+    assert.equal(api.sent('/media').length, 0, 'mobile data is not used for files unasked');
+    await view.connect('wifi');
+    await pass(t, 1);
+    assert.equal(api.sent('/media').length, 1);
+    assert.ok(view.says('Saved.'));
+  } finally { await view.close(); }
+});
+
+test('a photo that loses the connection asks for no review, one that is refused does', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const api = server('owner', []), repository = await phone(), view = await open(repository);
+  api.state.projects.push({ id: randomUUID(), name: 'Maize', enterprise_type: 'crop', version: 1 });
+  try {
+    await view.connect('wifi');
+    await view.pullToRefresh();
+    api.hold(call => call.path.endsWith('/media'));
+    await recordWithPhoto(view, repository, api.farm.id);
+    signal = false;
+    api.hold(() => false);
+    for (const call of api.held) call.release();
+    await settle();
+    assert.ok(view.says(english.savedLocally) && !view.says(english.conflictHint));
+    signal = true;
+    await pass(t, 1);
+    assert.equal((await repository.attachments(api.farm.id))[0]!.state, 'synced');
+    assert.ok(view.says('Saved.') && !view.says(english.conflictHint));
+
+    api.state.fail = path => path.endsWith('/media') ? [400, 'invalid_media'] : undefined;
+    await recordWithPhoto(view, repository, api.farm.id);
+    assert.ok(view.says(english.conflictHint));
+  } finally { await view.close(); }
+});
+
 test('Shona and Ndebele farms keep the answer in their own words', async () => {
   for (const language of ['sn', 'nd'] as const) {
     const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone(), language);

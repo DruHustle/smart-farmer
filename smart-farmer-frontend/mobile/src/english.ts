@@ -896,6 +896,7 @@ export const completionEnglish = {
   "records": "Records",
   "details": "Details",
   "saved": "Saved.",
+  "savedFilesWait": "Saved. Photos and voice notes are sent on Wi-Fi.",
   "onlineOnly": "Requires an internet connection",
   "source": "Source",
   "sourceDate": "Source date",
