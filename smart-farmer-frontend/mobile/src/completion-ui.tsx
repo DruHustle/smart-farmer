@@ -41,6 +41,7 @@ export function Form({ work, language, title, fields, initial = {}, submit, onSa
   const [review, setReview] = useState<Row | null>(null);
   const [reviewVisible, setReviewVisible] = useState(false); const [reviewToken, setReviewToken] = useState(0);
   const [sending, setSending] = useState(false);
+  const [savedId, setSavedId] = useState('');
   const completion = useRef(createFormCompletion(Platform.OS === 'ios')).current;
   useEffect(() => { completion.attach(); return () => completion.dispose(); }, [completion]);
   const id = useRef(Crypto.randomUUID()); const t = textFor(language);
@@ -69,7 +70,7 @@ export function Form({ work, language, title, fields, initial = {}, submit, onSa
         if (offline) { try { await run(); success = true; } catch (error) { work.setError(error); } } else success = await work.onlineAction(run);
         return success ? { accepted: true, result } : { accepted: false };
       },
-      accepted: () => { id.current = Crypto.randomUUID(); },
+      accepted: () => { setSavedId(id.current); id.current = Crypto.randomUUID(); },
       reset: () => updateValues(initials(fields, initial)),
       hideReview, saved: onSaved, busy: setSending, error: work.setError,
     });
@@ -79,12 +80,12 @@ export function Form({ work, language, title, fields, initial = {}, submit, onSa
     const body = parseFields(fields, reviewedValues, work.snapshot?.farm.timezone || 'Africa/Harare'); if (confirmation) { const token = completion.openReview(); if (token !== null) { onReview?.(); setReviewToken(token); setReview(body); setReviewVisible(true); } } else void send(body);
   } catch (error) { work.setError(error); } }
   if (!draftLoaded) return <Card title={title}>{work.error ? <Notice error text={errorText(language, work.error)} /> : <Text style={styles.muted}>{t.loading}</Text>}</Card>;
-  // The line about sending later stands only while that is true.
-  const unsent = !work.online || work.mutations.some(item => item.state === 'pending');
+  // "Saved on this device" is true only of what was saved with this form, and only until it is sent.
+  const waits = work.mutations.some(item => item.id === savedId && item.state === 'pending');
   return <Card title={title}>{work.error ? <Notice error text={errorText(language, work.error)} /> : null}{hint ? <Notice text={hint} /> : null}
     {retainedAttempt ? <FormSummary fields={fields} value={retainedAttempt.values} language={language} timezone={work.snapshot?.farm.timezone || 'Africa/Harare'} /> : null}
     <Fields fields={retainedAttempt ? fields.filter(field => field.type === 'password') : fields} value={values} onChange={updateValues} language={language} />
-    <Button testID="product-review" title={offline ? t.save : c(language, confirmation ? 'review' : 'confirm')} disabled={disabled || !offline && !work.online} busy={sending} onPress={prepare} />{offline && !unsent ? null : <Text style={styles.caption}>{offline ? t.savedLocally : c(language, 'onlineOnly')}</Text>}<Sheet key={reviewToken} title={c(language, 'review')} visible={reviewVisible} onClose={() => { completion.closeReview(reviewToken, hideReview); }} onDismiss={() => { if (completion.dismissed(reviewToken)) setReview(null); }} dismissible={!sending} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard}>{work.error ? <Notice error text={errorText(language, work.error)} /> : null}{review ? <FormSummary fields={fields} value={review} language={language} timezone={work.snapshot?.farm.timezone || 'Africa/Harare'} /> : null}<Button testID="product-confirm" title={c(language, 'confirm')} disabled={disabled || !offline && !work.online} busy={sending} onPress={() => { if (review) void send(review); }} /></Sheet></Card>;
+    <Button testID="product-review" title={offline ? t.save : c(language, confirmation ? 'review' : 'confirm')} disabled={disabled || !offline && !work.online} busy={sending} onPress={prepare} />{offline && !waits ? null : <Text style={styles.caption}>{offline ? t.savedLocally : c(language, 'onlineOnly')}</Text>}<Sheet key={reviewToken} title={c(language, 'review')} visible={reviewVisible} onClose={() => { completion.closeReview(reviewToken, hideReview); }} onDismiss={() => { if (completion.dismissed(reviewToken)) setReview(null); }} dismissible={!sending} closeLabel={t.close} keyboardDismissLabel={t.hideKeyboard}>{work.error ? <Notice error text={errorText(language, work.error)} /> : null}{review ? <FormSummary fields={fields} value={review} language={language} timezone={work.snapshot?.farm.timezone || 'Africa/Harare'} /> : null}<Button testID="product-confirm" title={c(language, 'confirm')} disabled={disabled || !offline && !work.online} busy={sending} onPress={() => { if (review) void send(review); }} /></Sheet></Card>;
 }
 function FormSummary({ fields, value, language, timezone }: { fields: FormField[]; value: Row; language: Language; timezone: string }) {
   return <>{fields.filter(field => field.type !== 'password' && value[field.key] !== undefined).map(field => <View key={field.key} style={styles.item}><Text style={styles.label}>{field.label || c(language, field.key)}</Text>{field.type === 'rows' ? rows(value[field.key]).map((item, i) => <Card key={i}><FormSummary fields={field.fields || []} value={item} language={language} timezone={timezone} /></Card>) : <Text style={styles.text}>{field.type === 'boolean' ? c(language, value[field.key] ? 'yes' : 'no') : field.type === 'datetime' ? formatFarmTime(string(value[field.key]), timezone, language) : field.type === 'choice' ? field.options?.find(option => option.value === value[field.key])?.label : field.type === 'multi' ? (value[field.key] as string[]).map(item => field.options?.find(option => option.value === item)?.label).join(' · ') : string(value[field.key])}</Text>}</View>)}</>;

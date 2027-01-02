@@ -37,6 +37,7 @@ function server(role: Role, tasks: Task[]) {
     if (path === '/v1/farms') return Response.json({ items: state.farms });
     if (method === 'GET') return Response.json({ items: path === `/v1/farms/${farm.id}/tasks` ? state.tasks : path === `/v1/farms/${farm.id}/projects` ? state.projects : [] });
     if (path === '/v1/me') return Response.json({});
+    if (path === `/v1/farms/${farm.id}/weather/observations`) return Response.json({ id: body.id });
     if (path === `/v1/farms/${farm.id}/media`) return Response.json({ id: body.id, status: 'stored' });
     if (path === `/v1/farms/${farm.id}/activities`) {
       if (state.refuseRecords) return Response.json({ error: state.refuseRecords }, { status: 409 });
@@ -506,12 +507,19 @@ test('a record saved on a good connection is not said to be sent later', async (
     await view.press('record-save');
     assert.ok(view.says(english.savedLocally) && !view.says('Saved.'));
 
-    // A form that also works offline says the same under its button, and only as long as it is true.
+    // A form that also works offline says so under its button only once it has saved something, and until that is sent.
     await view.press('tab-more');
     await view.press('more-weather');
-    assert.ok(view.says(english.savedLocally));
+    assert.ok(!view.sheet.includes(english.savedLocally), 'nothing of this form is saved yet, although a record waits');
+    await view.press('form-kind'); await view.press('Rainfall');
+    await view.type('form-value', '12');
+    await view.type('form-unit', 'mm');
+    assert.ok(!view.sheet.includes(english.savedLocally));
+    await view.press('Save');
+    assert.ok(view.sheet.includes(english.savedLocally));
     await view.connect(true);
     assert.equal(api.sent('/activities').length, 2);
+    assert.deepEqual(api.sent('/weather/observations').map(body => [body!.kind, body!.value]), [['rainfall', 12]]);
     assert.ok(view.shows('Close') && !view.says(english.savedLocally));
   } finally { await view.close(); }
 });
