@@ -30,7 +30,8 @@ test('a try that never reached the server does not count; five server errors blo
   // The app asked by itself: a server error is noted, and only a real answer changes anything.
   assert.deepEqual(afterFailure(4, no(503, 'unavailable'), false), { state: 'pending', attempts: 4, lastError: 'unavailable', refused: false });
   assert.deepEqual(afterFailure(0, no(403, 'forbidden'), false), { state: 'blocked', attempts: 1, lastError: 'forbidden', refused: true });
-  assert.deepEqual(states(no(401, 'unauthorized')), ['blocked', 1, false]);
+  // The session had ended, whatever the server calls that.
+  for (const code of ['unauthorized', 'onesa_sign_in_required']) assert.deepEqual(afterFailure(4, no(401, code)), { state: 'pending', attempts: 4, lastError: null, refused: false });
 });
 
 test('a task is free again only when its answer was refused, given up or can never be sent', () => {
@@ -79,6 +80,7 @@ test('waiting work is tried again soon and then less often, at once seldom after
   const soon = [0.5, 1, 2, 4, 8, 8], seldom = [8, 8, 8, 8, 8, 8], never = soon.map(() => NaN);
   assert.deepEqual(minutes([]), never);
   assert.deepEqual(minutes([after()]), soon);
+  assert.deepEqual(minutes([after(no(401, 'unauthorized'))]), soon);
   assert.deepEqual(minutes([after(no(500, 'internal_error')), after()]), seldom, 'the oldest goes first, and the server was in trouble');
   assert.deepEqual(minutes([after(no(409, 'insufficient_stock')), after(no(503, 'unavailable'), unreached)]), soon);
   assert.deepEqual(minutes([after(no(409, 'insufficient_stock'))], [photo]), never, 'the photo waits for its record');

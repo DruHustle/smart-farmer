@@ -11,6 +11,7 @@ import type { Attachment, Mutation, Task } from './types';
  * conflict   Refused, because the farm is no longer as it was. Somebody reviews it, or taps Retry.
  * resolved   Somebody kept the version of the farm. Never sent again.
  *
+ * A session that has ended decides nothing: the change stays as it was and goes out after the next sign-in.
  * One file can be too much for a connection, or for a server, that is fine otherwise. So when a file gets no proper
  * answer, the sender asks the farm for something small. If the farm answers, the try counts for that file, asked for or
  * not, and the next file has its turn; if not, nothing counts and the other files wait as well.
@@ -35,15 +36,15 @@ export function undecided(error: unknown): boolean {
 }
 
 /** counts: whether a server error is one of the five. */
-export function afterFailure(attempts: number, error: unknown, counts = true): { state: 'pending' | 'conflict' | 'blocked'; attempts: number; lastError: string; refused: boolean } {
+export function afterFailure(attempts: number, error: unknown, counts = true): { state: 'pending' | 'conflict' | 'blocked'; attempts: number; lastError: string | null; refused: boolean } {
   const status = error instanceof ApiError ? error.status : 0;
   const lastError = error instanceof ApiError ? error.code : 'network_error';
+  if (status === 401) return { state: 'pending', attempts, lastError: null, refused: false };
   if (status === 0 || undecided(error) && !counts) return { state: 'pending', attempts, lastError, refused: false };
   // An older app counted a try before sending it, so a waiting change can already stand at five.
   const tries = Math.min(5, attempts + 1);
   if (undecided(error)) return { state: tries < 5 ? 'pending' : 'blocked', attempts: tries, lastError, refused: false };
-  // 401 ends the session and says nothing about the change.
-  return { state: status === 409 ? 'conflict' : 'blocked', attempts: tries, lastError, refused: status !== 401 };
+  return { state: status === 409 ? 'conflict' : 'blocked', attempts: tries, lastError, refused: true };
 }
 
 /** An answer to this task is on its way: a change of the task, or a record that names it and so finishes it. */

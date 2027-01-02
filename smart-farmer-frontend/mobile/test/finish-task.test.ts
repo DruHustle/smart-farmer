@@ -108,14 +108,14 @@ async function phone() {
 }
 
 /** The real workspace on its Today screen. Opening it again on the same repository is the app after a restart. */
-async function open(repository: LocalRepository, language: Language = 'en', connected = true) {
+async function open(repository: LocalRepository, language: Language = 'en', connected = true, expired: () => void = () => assert.fail('no request here is unauthorized')) {
   const ignore = () => undefined;
   let root!: ReactTestRenderer;
   await act(async () => {
     connection(connected);
     root = create(React.createElement(WorkspaceScreen, {
       session, repository, language, nativeBusy: false, onLanguage: ignore, onLogout: ignore, onLock: ignore, onNativePrompt: ignore,
-      onExpired: () => assert.fail('no request in these tests is unauthorized'),
+      onExpired: expired,
       onReauthenticate: async () => assert.fail('no action in these tests asks for a fresh sign-in'),
     }));
   });
@@ -584,6 +584,87 @@ test('a server in trouble is asked again seldom, its errors do not use up the fi
     assert.ok(view.says('Online') && view.says('Saved.'));
   } finally { await view.close(); }
 });
+
+/**
+ * Every state that unsent work can be in, reached the way it happens on a phone, once for a field record that names a task
+ * and once for a tap on Done. "older" rows were written by an app that did not note down a refusal.
+ */
+type Place = { api: Server; save: () => Promise<void>; connect: (value: boolean) => Promise<void>; press: (name: string) => Promise<void>; reopen: (connected: boolean) => Promise<void>; older: (lastError: string, attempts: number) => Promise<void> };
+const failing = (status: number, error: string) => async ({ api, save }: Place) => { api.state.fail = path => /activities$|tasks\//.test(path) ? [status, error] : undefined; await save(); };
+const older = (lastError: string, attempts: number) => async (place: Place) => { await place.connect(false); await place.save(); await place.older(lastError, attempts); };
+const states: [state: string, reach: (place: Place) => Promise<void>, expected: { waiting: boolean; recordHolds: boolean; changeHolds: boolean; byItself: boolean; note: 'savedLocally' | 'conflictHint' | 'none' }][] = [
+  ['pending, no signal', async place => { await place.connect(false); await place.save(); },
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: true, note: 'savedLocally' }],
+  ['pending, never answered', async place => { signal = false; await place.save(); },
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: true, note: 'savedLocally' }],
+  ['pending after a server error', failing(503, 'unavailable'),
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: true, note: 'savedLocally' }],
+  ['pending after the session ended', async place => { await failing(401, 'unauthorized')(place); await place.reopen(false); },
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: true, note: 'none' }],
+  ['blocked after five server errors', async place => { await failing(500, 'internal_error')(place); for (let turn = 0; turn < 4; turn++) await place.press('Synchronize now'); },
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: false, note: 'conflictHint' }],
+  ['blocked, refused', failing(403, 'forbidden'),
+    { waiting: true, recordHolds: false, changeHolds: true, byItself: false, note: 'conflictHint' }],
+  ['conflict', failing(409, 'version_conflict'),
+    { waiting: true, recordHolds: false, changeHolds: true, byItself: false, note: 'conflictHint' }],
+  ['resolved', async place => { await failing(409, 'version_conflict')(place); for (const name of ['tab-more', 'more-sync', english.resolve, english.keepServer, 'Close', 'tab-today']) await place.press(name); },
+    { waiting: false, recordHolds: false, changeHolds: false, byItself: false, note: 'none' }],
+  ['blocked, access revoked', async place => { await place.connect(false); await place.save(); place.api.state.farms = []; await place.connect(true); place.api.state.farms = [place.api.farm]; await place.reopen(true); },
+    { waiting: true, recordHolds: false, changeHolds: false, byItself: false, note: 'none' }],
+  ['older row, no connection', older('network_error', 5),
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: true, note: 'none' }],
+  ['older row, session ended', older('unauthorized', 1),
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: true, note: 'none' }],
+  ['older row, five server errors', older('internal_error', 5),
+    { waiting: true, recordHolds: true, changeHolds: true, byItself: false, note: 'none' }],
+  ['older row, refused', older('invalid_input', 1),
+    { waiting: true, recordHolds: false, changeHolds: true, byItself: false, note: 'none' }],
+];
+for (const [state, reach, expected] of states) for (const kind of ['record', 'change'] as const) {
+  test(`unsent ${kind}, ${state}: on screen, for its task and when everything is well again`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const project = { id: randomUUID(), name: 'Maize', enterprise_type: 'crop' as const, version: 1 };
+    const weeding = task('Weed the rows', { project_id: project.id }), api = server('worker', [weeding]), repository = await phone();
+    api.state.projects.push(project);
+    let ended = false, view = await open(repository, 'en', true, () => { ended = true; });
+    const reopen = async (connected: boolean) => { await view.close(); view = await open(repository, 'en', connected); };
+    try {
+      await reach({
+        api, reopen, connect: value => view.connect(value), press: name => view.press(name),
+        async save() {
+          if (kind === 'change') { await view.press(done(weeding)); await view.press('task-done-as-planned'); return; }
+          await view.press('tab-record');
+          await view.type('record-note', 'Weeded');
+          await view.press('—');
+          await view.press('Weed the rows · Planned');
+          await view.press('record-save');
+        },
+        /** The app is updated: the same saved work is opened by this version. */
+        async older(lastError, attempts) {
+          const { refused, ...row } = (await repository.mutations(api.farm.id))[0]!;
+          await repository.updateMutation({ ...row, state: 'blocked', attempts, lastError });
+          await repository.initialize();
+          await reopen(false);
+        },
+      });
+      assert.equal(ended, state.endsWith('the session ended') && !state.startsWith('older'));
+      assert.equal(view.says('Online · 1 Pending') || view.says('Offline · 1 Pending'), expected.waiting);
+      assert.deepEqual([english.savedLocally, english.conflictHint, 'Saved.'].filter(view.says), expected.note === 'none' ? [] : [english[expected.note]]);
+      if (kind === 'record') await view.press('tab-today'); // Another tab starts without the note.
+      const holds = kind === 'record' ? expected.recordHolds : expected.changeHolds;
+      assert.deepEqual([view.says(english.taskPending), view.shows(done(weeding)), view.shows('Edit')], [holds, !holds, !holds]);
+
+      // Everything is well again, and nobody touches the phone.
+      api.state.fail = undefined;
+      const before = api.calls.length;
+      await view.connect(true);
+      await pass(t, 10);
+      assert.equal(api.calls.slice(before).filter(call => /activities$|tasks\//.test(call.path) && call.method !== 'GET').length, expected.byItself ? 1 : 0);
+      assert.deepEqual([view.says('Online'), api.state.tasks[0]!.status], [expected.byItself || !expected.waiting, expected.byItself ? 'completed' : 'planned']);
+      if (kind === 'change') assert.equal(view.says('Saved.'), expected.byItself && expected.note === 'savedLocally');
+    } finally { await view.close(); }
+  });
+}
 
 /** Open the list of unsent work under More and tap Retry there. */
 async function retry(view: Awaited<ReturnType<typeof open>>) {

@@ -47,9 +47,11 @@ export class LocalRepository {
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL, activity_id TEXT NOT NULL, value TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS attachments_activity ON attachments(farm_id, activity_id);
-      -- An older app blocked work after five tries without a connection. It waits again and goes out by itself.
-      UPDATE outbox SET value = json_set(value, '$.state', 'pending', '$.attempts', 0) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') = 'network_error';
-      UPDATE attachments SET value = json_set(value, '$.state', 'pending', '$.attempts', 0) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') = 'network_error';
+      -- An older app blocked work after five tries without a connection, and when the session had ended. It waits again and goes out by itself.
+      UPDATE outbox SET value = json_set(value, '$.state', 'pending', '$.attempts', 0, '$.lastError', NULL) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') IN ('network_error', 'unauthorized', 'onesa_sign_in_required');
+      UPDATE attachments SET value = json_set(value, '$.state', 'pending', '$.attempts', 0, '$.lastError', NULL) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') IN ('network_error', 'unauthorized', 'onesa_sign_in_required');
+      -- It did not note down that the server had refused a change. Any other change was blocked only at the fifth try.
+      UPDATE outbox SET value = json_set(value, '$.refused', json('true')) WHERE json_extract(value, '$.state') = 'blocked' AND json_type(value, '$.refused') IS NULL AND json_extract(value, '$.attempts') < 5 AND json_extract(value, '$.lastError') <> 'access_revoked';
     `));
   }
 
