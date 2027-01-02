@@ -37,10 +37,7 @@ function FinishTask({ work, language, task, onSaved }: { work: Workspace; langua
     <Button testID="task-done-as-planned" title={c(language, 'doneAsPlanned')} disabled={busy} onPress={() => { void save({ status: 'completed' }, c(language, 'doneAsPlanned')); }} />
     {/* A task has no "partly" state. The work is under way, so it stays open as started, with this answer on it.
         A blocked task stays blocked: the change names no status, so the server keeps the block and its reason. */}
-    <View style={{ gap: 6 }}>
-      <Button secondary testID="task-done-partly" title={c(language, 'donePartly')} disabled={busy} onPress={() => { void save(task.status === 'blocked' ? {} : { status: 'started' }, c(language, 'donePartly')); }} />
-      <Text style={styles.caption}>{c(language, 'donePartlyHint')}</Text>
-    </View>
+    <Button secondary testID="task-done-partly" title={c(language, 'donePartly')} disabled={busy} onPress={() => { void save(task.status === 'blocked' ? {} : { status: 'started' }, c(language, 'donePartly')); }} />
   </>;
 }
 

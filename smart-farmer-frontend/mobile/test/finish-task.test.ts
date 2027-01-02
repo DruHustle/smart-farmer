@@ -122,6 +122,8 @@ async function open(repository: LocalRepository, language: Language = 'en', conn
     },
     async type(name: string, value: string) { await act(async () => { control(name).props.onChangeText(value); }); },
     async connect(value: boolean) { await act(async () => { connection(value); }); await settle(); },
+    /** The texts of the sheet that is open. */
+    get sheet() { return host((_, type) => type === 'Modal').flatMap(node => node.findAll(item => String(item.type) === 'Text').map(item => [item.props.children].flat(9).join(''))); },
     async pullToRefresh() { await act(async () => { host((_, type) => type === 'RefreshControl')[0]!.props.onRefresh(); }); await settle(); },
     async close() { await settle(); await act(async () => { root.unmount(); }); },
   };
@@ -216,11 +218,11 @@ test('a record does not name a task whose own change is still waiting, because t
   } finally { await view.close(); }
 });
 
-test('partly done keeps the task open, says so first and can be finished later', async () => {
+test('partly done keeps the task open and can be finished later', async () => {
   const weeding = task('Weed the rows'), api = server('worker', [weeding]), view = await open(await phone());
   try {
     await view.press(done(weeding));
-    assert.ok(view.says('The task stays open.'));
+    assert.deepEqual(view.sheet.filter(text => text !== 'Close' && text !== 'Hide keyboard'), ['Weed the rows', 'Note (optional)', 'Done as planned', 'Done partly'], 'the sheet needs no explanation');
     await view.type('task-note', ' Two rows left ');
     await view.press('task-done-partly');
     assert.deepEqual(api.changes, [{ version: 1, status: 'started', evidence: 'Done partly: Two rows left' }]);

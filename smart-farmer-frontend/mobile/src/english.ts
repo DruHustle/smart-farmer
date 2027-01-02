@@ -967,7 +967,6 @@ export const completionEnglish = {
   "done": "Done",
   "doneAsPlanned": "Done as planned",
   "donePartly": "Done partly",
-  "donePartlyHint": "The task stays open.",
   "optionalNote": "Note (optional)",
   "startedAt": "Started at",
   "endedAt": "Ended at",

@@ -26,7 +26,6 @@ export const completionMessages: Record<string, readonly [string, string]> = {
   // Finishing a task on Today. The two answers are also what the farm keeps as the record of the work.
   doneAsPlanned: ['Zvaitwa sezvakarongwa', 'Kwenziwe njengokuhleliweyo'],
   donePartly: ['Chikamu chaitwa', 'Kwenziwe ingxenye'],
-  donePartlyHint: ['Basa rinoramba rakavhurika.', 'Umsebenzi uhlala uvuliwe.'],
   optionalNote: ['Cherechedzo (kana zvichidiwa)', 'Umbhalo (nxa kudingeka)'],
 
   planning: ['Kuronga', 'Ukuhlela'], assessments: ['Ongororo yepurazi', 'Ukuhlola ipulazi'], performance: ['Zvabuda muchirongwa', 'Okuphume kuhlelo'], history: ['Nhoroondo yose', 'Imbali yonke'], finance: ['Mari nezvirongwa zvayo', 'Imali lezinhlelo zayo'], reports: ['Mishumo', 'Imibiko'], incidents: ['Matambudziko', 'Izehlakalo ezihluphayo'], weather: ['Mamiriro ekunze', 'Umumo womkhathi'], security: ['Kuchengetedzwa kwepurazi', 'Ukuvikelwa kwepulazi'], maintenance: ['Kuchengetedza midziyo', 'Ukunakekela imishini'], locations: ['Nzvimbo dzepapurazi', 'Izindawo zepulazi'], settings: ['Marongero epurazi', 'Izilungiselelo zepulazi'], notifications: ['Zviziviso', 'Izaziso'], preferences: ['Zvaunosarudza', 'Okukhethayo'], references: ['Mashoko akavimbwa nawo', 'Ulwazi olusetshenzisiweyo'],
