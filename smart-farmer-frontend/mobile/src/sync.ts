@@ -28,11 +28,13 @@ function alreadySaved(mutation: Mutation, error: unknown): boolean {
 
 /** review: the server refused something, or had nothing but errors for it. It does not go out again by itself. */
 export type SyncResult = { accepted: number; failed: number; review: boolean; unauthorized: boolean; mediaUploaded: number };
+/** unasked: a try that the app makes by itself. */
+type SendOptions = { media?: boolean; unasked?: boolean; onProgress?: (id: string, percent: number) => void };
 export class Synchronizer {
   private readonly running = new Map<string, Promise<SyncResult>>();
   constructor(private readonly repository: LocalRepository, private readonly api: ApiClient) {}
 
-  flush(farmId: string, options: { media?: boolean; onProgress?: (id: string, percent: number) => void } = {}): Promise<SyncResult> {
+  flush(farmId: string, options: SendOptions = {}): Promise<SyncResult> {
     const current = this.running.get(farmId);
     if (current) return current;
     const work = this.run(farmId, options).finally(() => { this.running.delete(farmId); });
@@ -40,7 +42,7 @@ export class Synchronizer {
     return work;
   }
 
-  private async run(farmId: string, options: { media?: boolean; onProgress?: (id: string, percent: number) => void }): Promise<SyncResult> {
+  private async run(farmId: string, options: SendOptions): Promise<SyncResult> {
     const result: SyncResult = { accepted: 0, failed: 0, review: false, unauthorized: false, mediaUploaded: 0 };
     const revision = this.repository.farmRevision(farmId);
     const accessChanged = () => revision !== this.repository.farmRevision(farmId);
@@ -60,7 +62,7 @@ export class Synchronizer {
         if (accessChanged()) return result;
         if (alreadySaved(mutation, error)) { await this.repository.accept(mutation); result.accepted++; continue; }
         const status = error instanceof ApiError ? error.status : 0;
-        const failure = afterFailure(mutation.attempts, error);
+        const failure = afterFailure(mutation.attempts, error, !options.unasked);
         await this.repository.updateMutation({ ...mutation, ...failure });
         result.failed++; result.review ||= failure.state !== 'pending';
         if (status === 401) { result.unauthorized = true; return result; }

@@ -4,8 +4,8 @@ import type { Attachment, Mutation, Task } from './types';
 /**
  * The rules for work that is saved on this phone until the farm has it. The sender and the screens ask here.
  *
- * pending    Waits and goes out by itself, oldest first. A try that never reached the server does not count;
- *            after five server errors the change is blocked.
+ * pending    Waits and goes out by itself, oldest first. A try that never reached the server does not count, nor does
+ *            a server error on a try that nobody asked for; after five other server errors the change is blocked.
  * blocked    Goes out again only when somebody taps Retry: the server had nothing but errors, or it refused the
  *            change (`refused`). Work of a farm that this person lost (access_revoked) is never sent again.
  * conflict   Refused, because the farm is no longer as it was. Somebody reviews it, or taps Retry.
@@ -24,13 +24,20 @@ import type { Attachment, Mutation, Task } from './types';
  */
 const notOnFarm = ['version_conflict', 'task_already_final', 'insufficient_stock', 'project_closed', 'treatment_restriction'];
 
-export function afterFailure(attempts: number, error: unknown): { state: 'pending' | 'conflict' | 'blocked'; attempts: number; lastError: string; refused: boolean } {
+/** There was no answer, or an error instead of one. The same change can get through another time. */
+function undecided(error: unknown): boolean {
+  const { status, code } = error instanceof ApiError ? error : { status: 0, code: '' };
+  return status < 400 || status === 408 || status === 429 || status >= 500 || code === 'retry_transaction';
+}
+
+/** counts: whether a server error is one of the five. */
+export function afterFailure(attempts: number, error: unknown, counts = true): { state: 'pending' | 'conflict' | 'blocked'; attempts: number; lastError: string; refused: boolean } {
   const status = error instanceof ApiError ? error.status : 0;
   const lastError = error instanceof ApiError ? error.code : 'network_error';
-  if (status === 0) return { state: 'pending', attempts, lastError, refused: false };
+  if (status === 0 || undecided(error) && !counts) return { state: 'pending', attempts, lastError, refused: false };
   // An older app counted a try before sending it, so a waiting change can already stand at five.
   const tries = Math.min(5, attempts + 1);
-  if (status < 400 || status === 408 || status === 429 || status >= 500 || lastError === 'retry_transaction') return { state: tries < 5 ? 'pending' : 'blocked', attempts: tries, lastError, refused: false };
+  if (undecided(error)) return { state: tries < 5 ? 'pending' : 'blocked', attempts: tries, lastError, refused: false };
   // 401 ends the session and says nothing about the change.
   return { state: status === 409 ? 'conflict' : 'blocked', attempts: tries, lastError, refused: status !== 401 };
 }
@@ -57,8 +64,12 @@ export function filesToSend(files: Attachment[], mutations: Mutation[]): Attachm
   return files.filter(file => file.state === 'pending' && !mutations.some(item => item.id === file.activityId));
 }
 
-/** What goes out next needs nothing but a connection. After a server error it is not repeated unasked, so an outage cannot use up the five tries. */
-export function waitsForSignal(mutations: Mutation[], files: Attachment[]): boolean {
-  const next = mutations.find(item => item.state === 'pending') ?? filesToSend(files, mutations)[0];
-  return next !== undefined && (!next.lastError || next.lastError === 'network_error');
+/**
+ * How long waiting work rests before it is tried again unasked; undefined when nothing waits. What lacks only a connection
+ * goes after half a minute, then less and less often. A server in trouble is left in peace for the longest pause each time.
+ */
+export function pauseBeforeTry(tries: number, mutations: Mutation[], files: Attachment[]): number | undefined {
+  const change = mutations.find(item => item.state === 'pending'), next = change ? [change] : filesToSend(files, mutations);
+  if (!next.length) return undefined;
+  return next.some(item => !item.lastError || item.lastError === 'network_error') ? Math.min(30_000 * 2 ** tries, 480_000) : 480_000;
 }

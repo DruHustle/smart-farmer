@@ -563,18 +563,25 @@ test('tasks finished on a weak signal reach the farm by themselves, once and in 
   } finally { await view.close(); }
 });
 
-test('a server in trouble is not asked again unasked, so an outage cannot use up the five tries', async t => {
+test('a server in trouble is asked again seldom, its errors do not use up the five tries, and the work arrives when it is well', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const weeding = task('Weed the rows'), api = server('worker', [weeding, task('Water the rows')]), view = await open(await phone());
+  const tasks = ['Weed', 'Water'].map(title => task(title)), api = server('worker', tasks), repository = await phone(), view = await open(repository);
+  const tries = async () => (await repository.mutations(api.farm.id)).map(item => [item.state, item.attempts]);
   try {
     api.state.fail = path => path.includes('/tasks/') ? [503, 'unavailable'] : undefined;
-    await view.press(done(weeding));
-    await view.press('task-done-as-planned');
-    await view.press(done(api.state.tasks[1]!));
-    await view.press('task-done-as-planned');
-    const before = api.changes.length;
-    await pass(t, 60);
-    assert.equal(api.changes.length, before);
+    for (const item of tasks) { await view.press(done(item)); await view.press('task-done-as-planned'); }
+    assert.ok(view.says('Online · 2 Pending') && view.says(english.savedLocally));
+    const before = api.changes.length, counted = await tries();
+    await pass(t, 7);
+    assert.equal(api.changes.length, before, 'it is left in peace at first');
+    await pass(t, 73);
+    assert.equal(api.changes.length, before + 10, 'once in eight minutes, and only the oldest change');
+    assert.deepEqual(await tries(), counted);
+    assert.ok(view.says(english.savedLocally), 'and that is still true');
+    api.state.fail = undefined;
+    await pass(t, 8);
+    assert.deepEqual(api.state.tasks.map(item => [item.status, item.version]), tasks.map(() => ['completed', 2]));
+    assert.ok(view.says('Online') && view.says('Saved.'));
   } finally { await view.close(); }
 });
 
@@ -709,6 +716,22 @@ test('the note tells the truth about photos that wait for Wi-Fi, and they go out
     await pass(t, 1);
     assert.equal(api.sent('/media').length, 1);
     assert.ok(view.says('Saved.'));
+  } finally { await view.close(); }
+});
+
+test('without data saving the photos of a record follow it on mobile data as soon as the signal is back', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const api = server('owner', []), repository = await phone();
+  api.state.projects.push({ id: randomUUID(), name: 'Maize', enterprise_type: 'crop', version: 1 });
+  await repository.setPreference('dataSaver', false);
+  const view = await open(repository);
+  try {
+    signal = false;
+    await recordWithPhoto(view, repository, api.farm.id);
+    signal = true;
+    await pass(t, 1);
+    assert.deepEqual([Object.keys(api.state.records).length, api.sent('/media').length], [1, 1]);
+    assert.ok(view.says('Online') && view.says('Saved.') && !view.says(english.request_failed));
   } finally { await view.close(); }
 });
 

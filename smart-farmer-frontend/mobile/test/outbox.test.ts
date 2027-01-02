@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../src/api';
-import { afterFailure, filesToSend, retried, taskWaits, waitsForSignal } from '../src/outbox';
+import { afterFailure, filesToSend, pauseBeforeTry, retried, taskWaits } from '../src/outbox';
 import type { Attachment, Mutation, Task } from '../src/types';
 import { activity, attachment } from './helpers';
 
@@ -27,6 +27,9 @@ test('a try that never reached the server does not count; five server errors blo
   }
   assert.deepEqual(states(no(409, 'insufficient_stock')), ['conflict', 1, true]);
   assert.deepEqual(states(no(400, 'invalid_input')), ['blocked', 1, true]);
+  // The app asked by itself: a server error is noted, and only a real answer changes anything.
+  assert.deepEqual(afterFailure(4, no(503, 'unavailable'), false), { state: 'pending', attempts: 4, lastError: 'unavailable', refused: false });
+  assert.deepEqual(afterFailure(0, no(403, 'forbidden'), false), { state: 'blocked', attempts: 1, lastError: 'forbidden', refused: true });
   assert.deepEqual(states(no(401, 'unauthorized')), ['blocked', 1, false]);
 });
 
@@ -70,14 +73,17 @@ test('Retry changes a record only when the server has proved that it is not on t
   assert.deepEqual(sent(change, [finished]), done.body);
 });
 
-test('only work that lacks nothing but a connection is repeated unasked, and files follow their record', () => {
-  const photo: Attachment = { ...attachment(base), state: 'pending' };
-  assert.equal(waitsForSignal([], []), false);
-  assert.equal(waitsForSignal([after()], []), true);
-  assert.equal(waitsForSignal([after(no(500, 'internal_error')), after()], []), false, 'the oldest goes first, and the server was in trouble');
-  assert.equal(waitsForSignal([after(no(409, 'insufficient_stock')), after(no(503, 'unavailable'), unreached)], []), true);
-  assert.equal(waitsForSignal([after(no(409, 'insufficient_stock'))], [photo]), false, 'the photo waits for its record');
-  assert.equal(waitsForSignal([], [photo]), true);
-  assert.equal(waitsForSignal([], [{ ...photo, lastError: 'unavailable', attempts: 1 }]), false);
+test('waiting work is tried again soon and then less often, at once seldom after a server error, and files follow their record', () => {
+  const photo: Attachment = { ...attachment(base), state: 'pending' }, tooMuch = { ...photo, lastError: 'request_failed', attempts: 1 };
+  const minutes = (mutations: Mutation[], files: Attachment[] = []) => [0, 1, 2, 3, 4, 9].map(tries => (pauseBeforeTry(tries, mutations, files) ?? NaN) / 60_000);
+  const soon = [0.5, 1, 2, 4, 8, 8], seldom = [8, 8, 8, 8, 8, 8], never = soon.map(() => NaN);
+  assert.deepEqual(minutes([]), never);
+  assert.deepEqual(minutes([after()]), soon);
+  assert.deepEqual(minutes([after(no(500, 'internal_error')), after()]), seldom, 'the oldest goes first, and the server was in trouble');
+  assert.deepEqual(minutes([after(no(409, 'insufficient_stock')), after(no(503, 'unavailable'), unreached)]), soon);
+  assert.deepEqual(minutes([after(no(409, 'insufficient_stock'))], [photo]), never, 'the photo waits for its record');
+  assert.deepEqual(minutes([], [photo]), soon);
+  assert.deepEqual(minutes([], [tooMuch]), seldom);
+  assert.deepEqual(minutes([], [tooMuch, photo]), soon, 'one file does not slow down the others');
   assert.deepEqual(filesToSend([photo, { ...photo, state: 'draft' }, { ...photo, state: 'synced' }, { ...photo, state: 'blocked' }], [{ ...activity(base.farmId) }]), [photo]);
 });

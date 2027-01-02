@@ -3,7 +3,7 @@ import { NetworkStateType, useNetworkState } from 'expo-network';
 import { createCoalescedRefresh } from './refresh-coordinator';
 import { ApiError, createApi } from './api';
 import { allPages } from './product';
-import { filesToSend, waitsForSignal } from './outbox';
+import { filesToSend, pauseBeforeTry } from './outbox';
 import { LocalRepository } from './repository';
 import { Synchronizer } from './sync';
 import { clearReminders, enableReminders, scheduleTaskReminders } from './reminders';
@@ -76,7 +76,7 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   async function flush(id: string, { media = !settings.current.dataSaver || settings.current.wifi, quiet = false } = {}) {
     if (!id) return;
     const result = await synchronizer.flush(id, {
-      media,
+      media, unasked: quiet,
       onProgress: (mediaId, percent) => { if (alive.current) setProgress({ id: mediaId, percent }); },
     });
     if (!alive.current) return;
@@ -177,22 +177,30 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
 
   // On a weak signal the phone can say that it is online while nothing gets through, and nothing tells it when that ends.
   // So waiting work is tried again while the app is open, after half a minute at first and every eight minutes in the end.
-  // A try ends with the first change that does not get through: a dead connection costs one request. Files wait for Wi-Fi.
-  const unheard = online && waitsForSignal(mutations, wifi ? attachments : []);
+  // A server in trouble gets the longest pause at once. A try ends with the first change that does not get through: a dead
+  // connection costs one request. Files wait for Wi-Fi.
   const [tries, setTries] = useState(0);
+  const pause = online ? pauseBeforeTry(tries, mutations, wifi ? attachments : []) : undefined;
   useEffect(() => {
-    if (!unheard) { setTries(0); return; }
-    const timer = setTimeout(() => { void tryAgain().finally(() => setTries(count => count + 1)); }, Math.min(30_000 * 2 ** tries, 480_000));
+    if (pause === undefined) { setTries(0); return; }
+    const timer = setTimeout(() => { void tryAgain().finally(() => setTries(count => count + 1)); }, pause);
     return () => clearTimeout(timer);
-  }, [unheard, tries]);
+  }, [pause, tries]);
 
   async function tryAgain() {
     if (!alive.current || settings.current.busy) return;
     setRunning(count => count + 1);
     try {
-      const result = await flush(currentFarm.current, { media: settings.current.wifi, quiet: true });
+      const id = currentFarm.current;
+      const result = await flush(id, { media: settings.current.wifi, quiet: true });
+      const farm = currentFarms.current.find(item => item.id === id);
       // The signal is back, so the farm is loaded again too, and an earlier message about the connection goes.
-      if (result?.accepted || result?.mediaUploaded) sendNext.current ??= { filesOf: '', sent: [] };
+      if (farm && (result?.accepted || result?.mediaUploaded)) {
+        setError(null);
+        // The files of these records have not been tried yet off Wi-Fi. Without data saving they go now.
+        if (!settings.current.wifi && !settings.current.dataSaver) await flush(id, { quiet: true });
+        await download(farm);
+      }
     } catch (value) { reportError(value); }
     finally { if (alive.current) setRunning(count => count - 1); }
   }
