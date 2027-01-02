@@ -1,5 +1,5 @@
 import { ApiError, type ApiClient } from './api';
-import { afterFailure } from './outbox';
+import { afterFailure, undecided } from './outbox';
 import { LocalRepository, validateMutation } from './repository';
 import type { Mutation } from './types';
 
@@ -84,14 +84,18 @@ export class Synchronizer {
         if (attachment.accountingDocument && (!uploaded?.document?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(uploaded.document.id))) throw new ApiError(502, 'invalid_response');
         await this.repository.updateAttachment({ ...attachment, ...(attachment.accountingDocument ? { documentId: uploaded.document!.id } : {}), state: 'synced', dataBase64: '', lastError: null });
         result.mediaUploaded++;
-      } catch (error) {
+      } catch (cause) {
         if (accessChanged()) return result;
-        const status = error instanceof ApiError ? error.status : 0;
-        const { state, attempts, lastError } = afterFailure(original.attempts, error);
+        // Does nothing get through, or only this file?
+        const farmAnswers = !undecided(cause) || await this.api.request('/v1/farms').then(() => true, () => false);
+        if (accessChanged()) return result;
+        const status = cause instanceof ApiError ? cause.status : 0;
+        const error = farmAnswers && status === 0 ? new ApiError(408, 'request_failed') : cause;
+        const { state, attempts, lastError } = afterFailure(original.attempts, error, farmAnswers);
         await this.repository.updateAttachment({ ...original, state, attempts, lastError });
         result.failed++; result.review ||= state !== 'pending';
         if (status === 401) { result.unauthorized = true; return result; }
-        if (status === 0 || status === 429 || status >= 500) return result;
+        if (!farmAnswers) return result;
       }
     }
     return result;

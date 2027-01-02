@@ -32,7 +32,7 @@ function server(role: Role, tasks: Task[]) {
   const farm: Farm = { id: randomUUID(), name: 'Isolated test farm', timezone: 'Africa/Harare', role };
   const neighbour: Farm = { ...farm, id: randomUUID(), name: 'Second test farm' };
   const calls: Call[] = [];
-  const state = { farms: [farm], tasks, loseAnswers: false, refuseRecords: '', fail: undefined as ((path: string) => [status: number, error: string] | undefined) | undefined, records: {} as Record<string, unknown>, projects: [] as Partial<Project>[] };
+  const state = { farms: [farm], tasks, loseAnswers: false, refuseRecords: '', fail: undefined as ((path: string) => [status: number, error: string] | undefined) | undefined, tooHeavy: '', records: {} as Record<string, unknown>, projects: [] as Partial<Project>[] };
   let hold: (call: Call) => boolean = () => false;
   function answer({ method, path, body = {} }: Call): Response {
     if (path === '/v1/farms') return Response.json({ items: state.farms });
@@ -68,7 +68,7 @@ function server(role: Role, tasks: Task[]) {
       body: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined,
       release() {
         call.held = false;
-        if (!signal) { reject(new TypeError('Network request failed')); return; }
+        if (!signal || call.body && call.body.id === state.tooHeavy) { reject(new TypeError('Network request failed')); return; }
         const response = answer(call);
         if (state.loseAnswers && call.method !== 'GET') reject(new TypeError('Network request failed')); else resolve(response);
       },
@@ -716,6 +716,37 @@ test('the note tells the truth about photos that wait for Wi-Fi, and they go out
     await pass(t, 1);
     assert.equal(api.sent('/media').length, 1);
     assert.ok(view.says('Saved.'));
+  } finally { await view.close(); }
+});
+
+test('a file that is too much for the Wi-Fi stops after five tries and keeps no other file waiting', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const api = server('owner', []), repository = await phone(), view = await open(repository);
+  api.state.projects.push({ id: randomUUID(), name: 'Maize', enterprise_type: 'crop', version: 1 });
+  const uploads = (id: string) => api.sent('/media').filter(body => body!.id === id).length;
+  try {
+    const invoice = { ...attachment(workRecord(api.farm.id, task('Weed'))), activityId: undefined, assetId: randomUUID(), state: 'pending' as const };
+    await repository.attach(invoice);
+    api.state.tooHeavy = invoice.id;
+    await view.connect('wifi');
+    await view.pullToRefresh();
+    await recordWithPhoto(view, repository, api.farm.id);
+    const photo = (await repository.attachments(api.farm.id))[1]!;
+    assert.deepEqual([uploads(invoice.id), uploads(photo.id), photo.state], [2, 1, 'synced']);
+    assert.ok(!view.says(english.conflictHint));
+    await pass(t, 120);
+    assert.deepEqual([uploads(invoice.id), uploads(photo.id)], [5, 1]);
+    assert.ok(view.says(english.conflictHint), 'now somebody has to look at it');
+    const calls = api.calls.length;
+    await pass(t, 60);
+    assert.equal(api.calls.length, calls, 'then the phone is quiet');
+    // On a better connection Retry sends it.
+    api.state.tooHeavy = '';
+    await view.press('tab-more');
+    await view.press('more-sync');
+    await view.press('Retry');
+    await pass(t, 1);
+    assert.deepEqual((await repository.attachments(api.farm.id)).map(item => item.state), ['synced', 'synced']);
   } finally { await view.close(); }
 });
 

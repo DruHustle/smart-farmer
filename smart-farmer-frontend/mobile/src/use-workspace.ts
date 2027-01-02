@@ -178,7 +178,7 @@ export function useWorkspace(session: Session, repository: LocalRepository, lang
   // On a weak signal the phone can say that it is online while nothing gets through, and nothing tells it when that ends.
   // So waiting work is tried again while the app is open, after half a minute at first and every eight minutes in the end.
   // A server in trouble gets the longest pause at once. A try ends with the first change that does not get through: a dead
-  // connection costs one request. Files wait for Wi-Fi.
+  // connection costs one request, or a file and one small request. Files wait for Wi-Fi.
   const [tries, setTries] = useState(0);
   const pause = online ? pauseBeforeTry(tries, mutations, wifi ? attachments : []) : undefined;
   useEffect(() => {

@@ -49,7 +49,7 @@ test('media failures retain the photograph without repeating accepted metadata',
     const mutation = activity(); const file = attachment(mutation);
     await repository.attach(file); await repository.enqueue(mutation);
     let activities = 0; let uploads = 0;
-    const transport = api(async () => { activities++; return { id: mutation.id }; }, async () => { uploads++; if (uploads === 1) throw new ApiError(503, 'unavailable'); return { id: file.id, status: 'stored' }; });
+    const transport = api(async (_path, method) => { if (method === 'POST') activities++; return { id: mutation.id }; }, async () => { uploads++; if (uploads === 1) throw new ApiError(503, 'unavailable'); return { id: file.id, status: 'stored' }; });
     const sync = new Synchronizer(repository, transport);
     await sync.flush(mutation.farmId, { media: true });
     assert.equal(activities, 1); assert.equal((await repository.attachments(mutation.farmId))[0]!.dataBase64, file.dataBase64);
@@ -86,6 +86,49 @@ test('expired access stops synchronisation and leaves the record recoverable', a
     await repository.updateMutation({ ...records[0]!, state: 'pending', attempts: 0, lastError: null });
     await signedIn.flush(first.farmId); assert.deepEqual(submitted, [second.id, first.id]);
   } finally { await repository.close(); }
+});
+
+test('a file that never gets through holds nobody up and is sent five times at most; without a connection nothing counts', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'smart-farmer-heavy-file-'));
+  const filename = join(directory, 'account.db');
+  let repository = new LocalRepository(new TestDatabase(filename)); await repository.initialize();
+  try {
+    for (const trouble of [new ApiError(0, 'network_error'), new ApiError(500, 'internal_error')]) {
+      const record = activity(), heavy = attachment(record), photo = attachment(record), later = attachment(record);
+      let farm: 'answers' | 'unreachable' | 'in trouble' = 'unreachable'; const uploads: string[] = []; let asked = 0;
+      const ask = () => { asked++; if (farm !== 'answers') throw farm === 'unreachable' ? new ApiError(0, 'network_error') : new ApiError(503, 'unavailable'); };
+      const sync = () => new Synchronizer(repository, api(async path => { assert.equal(path, '/v1/farms', 'a small read, nothing else'); ask(); return { items: [] }; }, async (_path, body) => {
+        const { id } = body as { id: string }; uploads.push(id);
+        if (farm === 'in trouble') throw new ApiError(503, 'unavailable');
+        if (farm === 'unreachable') throw new ApiError(0, 'network_error');
+        if (id === heavy.id) throw trouble;
+        return { id, status: 'stored' };
+      }));
+      const files = async () => (await repository.attachments(record.farmId)).map(item => [item.state, item.attempts, item.lastError]);
+      for (const file of [heavy, photo]) await repository.attach({ ...file, activityId: undefined, assetId: record.id, state: 'pending' });
+      for (const [state, lastError] of [['unreachable', 'network_error'], ['in trouble', 'unavailable']] as const) {
+        farm = state; uploads.length = 0; asked = 0;
+        for (let turn = 0; turn < 7; turn++) assert.equal((await sync().flush(record.farmId, { media: true, unasked: turn % 2 === 0 })).review, false);
+        assert.deepEqual([uploads, asked], [Array(7).fill(heavy.id), 7], 'a try ends with the first file when nothing gets through');
+        assert.deepEqual(await files(), [['pending', 0, lastError], ['pending', 0, null]]);
+      }
+
+      farm = 'answers'; uploads.length = 0;
+      await sync().flush(record.farmId, { media: true });
+      assert.deepEqual(uploads, [heavy.id, photo.id], 'the next file goes in the same try');
+      await repository.attach({ ...later, activityId: undefined, assetId: record.id, state: 'pending' });
+      const reviews: boolean[] = [];
+      for (let turn = 0; turn < 12; turn++) reviews.push((await sync().flush(record.farmId, { media: true, unasked: turn % 2 === 0 })).review);
+      assert.deepEqual([heavy, photo, later].map(file => uploads.filter(id => id === file.id).length), [5, 1, 1]);
+      assert.deepEqual(reviews.map(Number), [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], 'somebody hears of it once');
+      const set = [['blocked', 5, trouble.status ? 'internal_error' : 'request_failed'], ['synced', 1, null], ['synced', 1, null]];
+      assert.deepEqual(await files(), set);
+      await repository.close();
+      repository = new LocalRepository(new TestDatabase(filename)); await repository.initialize();
+      await sync().flush(record.farmId, { media: true });
+      assert.deepEqual([await files(), uploads.length], [set, 7], 'opening the app again does not start over');
+    }
+  } finally { await repository.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test('concurrent flushes coalesce and an entry added during upload is not lost', async () => {
@@ -198,7 +241,7 @@ test('restart resumes legacy pending records and photos interrupted on their fif
 });
 
 test('a late response cannot reopen a revoked queue or send later work under an old role', async () => {
-  for (const during of ['record', 'photo'] as const) {
+  for (const during of ['record', 'photo', 'question'] as const) {
     const repository = new LocalRepository(new TestDatabase(':memory:')); await repository.initialize();
     try {
       const first = activity(); const second = activity(first.farmId);
@@ -209,7 +252,8 @@ test('a late response cannot reopen a revoked queue or send later work under an 
       const lateFailure = async () => {
         calls++; await repository.revokeFarm(first.farmId); throw new ApiError(503, 'unavailable');
       };
-      const sync = new Synchronizer(repository, api(during === 'record' ? lateFailure : async (_path, _method, body) => ({ id: (body as { id: string }).id }), lateFailure));
+      const sync = new Synchronizer(repository, api(during === 'record' ? lateFailure : async (path, _method, body) => path === '/v1/farms' ? lateFailure() : { id: (body as { id: string }).id },
+        during === 'photo' ? lateFailure : async () => { throw new ApiError(0, 'network_error'); }));
       await sync.flush(first.farmId, { media: true });
       assert.equal(calls, 1);
       const pending = await repository.mutations(first.farmId);

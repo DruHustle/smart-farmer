@@ -11,6 +11,10 @@ import type { Attachment, Mutation, Task } from './types';
  * conflict   Refused, because the farm is no longer as it was. Somebody reviews it, or taps Retry.
  * resolved   Somebody kept the version of the farm. Never sent again.
  *
+ * One file can be too much for a connection, or for a server, that is fine otherwise. So when a file gets no proper
+ * answer, the sender asks the farm for something small. If the farm answers, the try counts for that file, asked for or
+ * not, and the next file has its turn; if not, nothing counts and the other files wait as well.
+ *
  * Until the server refuses a change, it may have arrived with only the answer lost. So it goes out again under the
  * same id with the same content, and its task is not offered for a second answer.
  * A refused field record leaves its task free. If that task has moved on when somebody taps Retry, the record goes
@@ -25,7 +29,7 @@ import type { Attachment, Mutation, Task } from './types';
 const notOnFarm = ['version_conflict', 'task_already_final', 'insufficient_stock', 'project_closed', 'treatment_restriction'];
 
 /** There was no answer, or an error instead of one. The same change can get through another time. */
-function undecided(error: unknown): boolean {
+export function undecided(error: unknown): boolean {
   const { status, code } = error instanceof ApiError ? error : { status: 0, code: '' };
   return status < 400 || status === 408 || status === 429 || status >= 500 || code === 'retry_transaction';
 }
