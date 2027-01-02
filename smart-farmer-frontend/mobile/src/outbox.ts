@@ -14,7 +14,8 @@ import type { Attachment, Mutation, Task } from './types';
  * A session that has ended decides nothing: the change stays as it was and goes out after the next sign-in.
  * One file can be too much for a connection, or for a server, that is fine otherwise. So when a file gets no proper
  * answer, the sender asks the farm for something small. If the farm answers, the try counts for that file, asked for or
- * not, and the next file has its turn; if not, nothing counts and the other files wait as well.
+ * not, and the next file has its turn; if not, nothing counts and the other files wait as well. If the next file gets
+ * no proper answer either, the try ends there and does not count for it, so a bad spell sets aside one file at a time.
  *
  * Until the server refuses a change, it may have arrived with only the answer lost. So it goes out again under the
  * same id with the same content, and its task is not offered for a second answer.

@@ -70,6 +70,8 @@ export class Synchronizer {
       }
     }
     if (!options.media) return result;
+    // Two files in a row without a proper answer: more than one file is in trouble. The try ends and only the first one counts.
+    let missed = false;
     for (const original of await this.repository.attachments(farmId)) {
       if (original.state !== 'pending' || !original.accountingDocument && !original.assetId && (!original.activityId || !await this.repository.accepted(farmId, original.activityId))) continue;
       if (accessChanged()) return result;
@@ -83,7 +85,7 @@ export class Synchronizer {
         if (!attachment.accountingDocument && (uploaded?.id !== attachment.id || uploaded.status !== 'stored')) throw new ApiError(502, 'invalid_response');
         if (attachment.accountingDocument && (!uploaded?.document?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(uploaded.document.id))) throw new ApiError(502, 'invalid_response');
         await this.repository.updateAttachment({ ...attachment, ...(attachment.accountingDocument ? { documentId: uploaded.document!.id } : {}), state: 'synced', dataBase64: '', lastError: null });
-        result.mediaUploaded++;
+        result.mediaUploaded++; missed = false;
       } catch (cause) {
         if (accessChanged()) return result;
         // Does nothing get through, or only this file?
@@ -91,11 +93,13 @@ export class Synchronizer {
         if (accessChanged()) return result;
         const status = cause instanceof ApiError ? cause.status : 0;
         const error = farmAnswers && status === 0 ? new ApiError(408, 'request_failed') : cause;
-        const { state, attempts, lastError } = afterFailure(original.attempts, error, farmAnswers);
+        const again = missed && undecided(error);
+        const { state, attempts, lastError } = afterFailure(original.attempts, error, farmAnswers && !again);
         await this.repository.updateAttachment({ ...original, state, attempts, lastError });
         result.failed++; result.review ||= state !== 'pending';
         if (status === 401) { result.unauthorized = true; return result; }
-        if (!farmAnswers) return result;
+        if (!farmAnswers || again) return result;
+        missed = undecided(error);
       }
     }
     return result;

@@ -136,6 +136,30 @@ test('a file that never gets through holds nobody up and is sent five times at m
   } finally { await repository.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+test('a bad spell for files sets aside one file, and the others go out by themselves afterwards', async () => {
+  for (const trouble of [new ApiError(0, 'network_error'), new ApiError(503, 'unavailable')]) {
+    const repository = new LocalRepository(new TestDatabase(':memory:')); await repository.initialize();
+    try {
+      const record = activity(), files = [attachment(record), attachment(record), attachment(record)], ids = files.map(file => file.id);
+      let storage = false; const uploads: string[] = [];
+      const sync = new Synchronizer(repository, api(async () => ({ items: [] }), async (_path, body) => {
+        const { id } = body as { id: string }; uploads.push(id);
+        if (!storage) throw trouble;
+        return { id, status: 'stored' };
+      }));
+      const states = async () => (await repository.attachments(record.farmId)).map(item => [item.state, item.attempts]);
+      for (const file of files) await repository.attach({ ...file, activityId: undefined, assetId: record.id, state: 'pending' });
+      // 45 minutes with the app open: one try every eight minutes.
+      for (let turn = 0; turn < 6; turn++) await sync.flush(record.farmId, { media: true, unasked: true });
+      assert.deepEqual(ids.map(id => uploads.filter(upload => upload === id).length), [5, 6, 1], 'never more than two files in one try');
+      assert.deepEqual(await states(), [['blocked', 5], ['pending', 1], ['pending', 0]]);
+      storage = true;
+      await sync.flush(record.farmId, { media: true, unasked: true });
+      assert.deepEqual((await states()).map(([state]) => state), ['blocked', 'synced', 'synced']);
+    } finally { await repository.close(); }
+  }
+});
+
 test('concurrent flushes coalesce and an entry added during upload is not lost', async () => {
   const repository = new LocalRepository(new TestDatabase(':memory:')); await repository.initialize();
   try {
