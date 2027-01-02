@@ -1,5 +1,5 @@
 import { localActivity } from './today';
-import type { Attachment, FarmSnapshot, Mutation, OutboxState, RecordDraft, TaskStatus } from './types';
+import type { Attachment, FarmSnapshot, Mutation, RecordDraft, TaskStatus } from './types';
 
 type Parameter = string | number | null;
 export interface SqlDatabase {
@@ -47,6 +47,9 @@ export class LocalRepository {
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, farm_id TEXT NOT NULL, activity_id TEXT NOT NULL, value TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS attachments_activity ON attachments(farm_id, activity_id);
+      -- An older app blocked work after five tries without a connection. It waits again and goes out by itself.
+      UPDATE outbox SET value = json_set(value, '$.state', 'pending', '$.attempts', 0) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') = 'network_error';
+      UPDATE attachments SET value = json_set(value, '$.state', 'pending', '$.attempts', 0) WHERE json_extract(value, '$.state') = 'blocked' AND json_extract(value, '$.lastError') = 'network_error';
     `));
   }
 
@@ -271,10 +274,4 @@ export class LocalRepository {
   }
 
   async close(): Promise<void> { await this.exclusive(() => this.db.closeAsync()); }
-}
-
-export function retryState(status: number, attempts: number): OutboxState {
-  if (status === 409) return 'conflict';
-  if ((status >= 400 && status < 500 && status !== 408 && status !== 429) || attempts >= 5) return 'blocked';
-  return 'pending';
 }

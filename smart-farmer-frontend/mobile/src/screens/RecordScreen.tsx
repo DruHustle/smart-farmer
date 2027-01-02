@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { label, textFor } from '../i18n';
 import { MediaCapture } from '../media';
 import { farmNow, farmTimeToIso, optionalNumber } from '../time';
-import { taskWaits } from '../today';
+import { taskWaits } from '../outbox';
 import { activityKinds, type ActivityPayload, type Language, type RecordDraft } from '../types';
 import { Button, Card, Choice, Field, Notice, styles } from '../ui';
 import { decimalText } from '../product';
@@ -21,7 +21,7 @@ export function RecordScreen({ work, language, nativeBusy, onNativePrompt, onOpe
   const adviser = work.selectedFarm?.role === 'adviser';
   const projects = snapshot?.projects.filter(project => project.status !== 'closed') || [];
   /** What a record can still finish. The server refuses a record for a task that another change reaches first. */
-  const openTasks = (projectId: string) => (snapshot?.tasks || []).filter(task => !taskWaits(task, work.mutations) && task.project_id === projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));
+  const openTasks = (projectId: string) => (snapshot?.tasks || []).filter(task => !taskWaits(task.id, work.mutations) && task.project_id === projectId && !['completed', 'cancelled'].includes(task.status) && (work.canManage || task.assignee_id === work.session.userId));
   const newDraft = (): RecordDraft => ({ id: Crypto.randomUUID(), projectId: projects[0]?.id || '', kind: adviser ? 'observation' : 'work', observedLocal: farmNow(snapshot?.farm.timezone || 'Africa/Harare'), note: '', quantity: '', unit: '', stockItemId: '', amount: '', currency: '', taskId: '' });
 
   useEffect(() => {

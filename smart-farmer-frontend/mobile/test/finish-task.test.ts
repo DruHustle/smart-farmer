@@ -1,7 +1,8 @@
 import { setConnected } from './native';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import React, { act } from 'react';
 import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { completionText } from '../src/completion-i18n';
@@ -22,7 +23,7 @@ const task = (title: string, more: Partial<Task> = {}): Task => ({
 
 /** Switch the phone's connection, so that the app knows and requests really fail; call it inside act. */
 let signal = true;
-function connection(value: boolean) { signal = value; setConnected(value); }
+function connection(value: boolean | 'wifi') { signal = value !== false; setConnected(value); }
 
 type Call = { method: string; path: string; body?: Record<string, unknown>; release: () => void; held: boolean };
 
@@ -31,19 +32,25 @@ function server(role: Role, tasks: Task[]) {
   const farm: Farm = { id: randomUUID(), name: 'Isolated test farm', timezone: 'Africa/Harare', role };
   const neighbour: Farm = { ...farm, id: randomUUID(), name: 'Second test farm' };
   const calls: Call[] = [];
-  const state = { farms: [farm], tasks, loseAnswers: false, refuseRecords: '', projects: [] as Partial<Project>[] };
+  const state = { farms: [farm], tasks, loseAnswers: false, refuseRecords: '', fail: undefined as ((path: string) => [status: number, error: string] | undefined) | undefined, records: {} as Record<string, unknown>, projects: [] as Partial<Project>[] };
   let hold: (call: Call) => boolean = () => false;
   function answer({ method, path, body = {} }: Call): Response {
     if (path === '/v1/farms') return Response.json({ items: state.farms });
     if (method === 'GET') return Response.json({ items: path === `/v1/farms/${farm.id}/tasks` ? state.tasks : path === `/v1/farms/${farm.id}/projects` ? state.projects : [] });
     if (path === '/v1/me') return Response.json({});
+    const failure = state.fail?.(path);
+    if (failure) return Response.json({ error: failure[1] }, { status: failure[0] });
     if (path === `/v1/farms/${farm.id}/weather/observations`) return Response.json({ id: body.id });
     if (path === `/v1/farms/${farm.id}/media`) return Response.json({ id: body.id, status: 'stored' });
     if (path === `/v1/farms/${farm.id}/activities`) {
+      // It looks for the id first, and a refused record leaves nothing behind (core.test.ts of the backend proves both).
+      const known = state.records[String(body.id)];
+      if (known) return isDeepStrictEqual(known, body) ? Response.json({ id: body.id }) : Response.json({ error: 'idempotency_conflict' }, { status: 409 });
       if (state.refuseRecords) return Response.json({ error: state.refuseRecords }, { status: 409 });
       const named = state.tasks.find(item => item.id === body.taskId);
       if (named && named.version !== body.taskVersion) return Response.json({ error: 'version_conflict', current: named }, { status: 409 });
       if (named) Object.assign(named, { status: 'completed', evidence: `activity:${body.id}`, version: named.version + 1 });
+      state.records[String(body.id)] = body;
       return Response.json({ id: body.id });
     }
     const saved = state.tasks.find(item => path === `/v1/farms/${farm.id}/tasks/${item.id}`);
@@ -88,6 +95,10 @@ function server(role: Role, tasks: Task[]) {
 }
 type Server = ReturnType<typeof server>;
 
+/** Let the phone's clock run, as it does while the app is open. */
+async function pass(t: TestContext, minutes: number) {
+  for (let half = 0; half < minutes * 2; half++) { await act(async () => { t.mock.timers.tick(30_000); }); await settle(); }
+}
 async function settle() { await act(async () => { for (let turn = 0; turn < 25; turn++) await new Promise(done => setImmediate(done)); }); }
 
 async function phone() {
@@ -122,7 +133,7 @@ async function open(repository: LocalRepository, language: Language = 'en', conn
       await settle();
     },
     async type(name: string, value: string) { await act(async () => { control(name).props.onChangeText(value); }); },
-    async connect(value: boolean) { await act(async () => { connection(value); }); await settle(); },
+    async connect(value: boolean | 'wifi') { await act(async () => { connection(value); }); await settle(); },
     /** The texts of the sheet that is open. */
     get sheet() { return host((_, type) => type === 'Modal').flatMap(node => node.findAll(item => String(item.type) === 'Text').map(item => [item.props.children].flat(9).join(''))); },
     async pullToRefresh() { await act(async () => { host((_, type) => type === 'RefreshControl')[0]!.props.onRefresh(); }); await settle(); },
@@ -521,6 +532,152 @@ test('a record saved on a good connection is not said to be sent later', async (
     assert.equal(api.sent('/activities').length, 2);
     assert.deepEqual(api.sent('/weather/observations').map(body => [body!.kind, body!.value]), [['rainfall', 12]]);
     assert.ok(view.shows('Close') && !view.says(english.savedLocally));
+  } finally { await view.close(); }
+});
+
+test('tasks finished on a weak signal reach the farm by themselves, once and in order, and a dead connection is left in peace', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tasks = ['Weed', 'Water', 'Feed', 'Scout', 'Mulch', 'Prune'].map(title => task(title)), api = server('worker', tasks), view = await open(await phone());
+  try {
+    signal = false; // Nothing gets through, but the phone goes on saying that it is online.
+    for (const item of tasks) { await view.press(done(item)); await view.press('task-done-as-planned'); }
+    assert.ok(view.says('Online · 6 Pending') && view.says(english.savedLocally) && view.says(english.request_failed));
+    await view.press('tab-record');
+    const before = api.calls.length;
+    await pass(t, 60);
+    const tried = api.calls.slice(before);
+    assert.ok(tried.length >= 5 && tried.length <= 10, `${tried.length} requests in an hour`);
+    assert.ok(tried.every(call => call.path.endsWith(tasks[0]!.id)), 'a try ends with the first change that does not get through');
+    assert.ok(!view.says(english.savedLocally), 'these tries say nothing');
+
+    signal = true;
+    const back = api.calls.length;
+    await pass(t, 8);
+    assert.deepEqual(api.calls.slice(back).filter(call => call.method === 'PATCH').map(call => call.path.split('/').at(-1)), tasks.map(item => item.id));
+    assert.deepEqual(api.state.tasks.map(item => [item.status, item.version]), tasks.map(() => ['completed', 2]));
+    assert.ok(api.calls.slice(back).some(call => call.method === 'GET' && call.path.endsWith('/tasks')), 'the farm is loaded again');
+    assert.ok(view.says('Online') && !view.says(english.request_failed));
+    const sent = api.calls.length;
+    await pass(t, 60);
+    assert.equal(api.calls.length, sent, 'with nothing left to send the phone is quiet');
+  } finally { await view.close(); }
+});
+
+test('a server in trouble is not asked again unasked, so an outage cannot use up the five tries', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const weeding = task('Weed the rows'), api = server('worker', [weeding, task('Water the rows')]), view = await open(await phone());
+  try {
+    api.state.fail = path => path.includes('/tasks/') ? [503, 'unavailable'] : undefined;
+    await view.press(done(weeding));
+    await view.press('task-done-as-planned');
+    await view.press(done(api.state.tasks[1]!));
+    await view.press('task-done-as-planned');
+    const before = api.changes.length;
+    await pass(t, 60);
+    assert.equal(api.changes.length, before);
+  } finally { await view.close(); }
+});
+
+/** Open the list of unsent work under More and tap Retry there. */
+async function retry(view: Awaited<ReturnType<typeof open>>) {
+  await view.press('tab-more');
+  await view.press('more-sync');
+  await view.press('Retry');
+  await view.press('Close');
+  await view.press('tab-today');
+}
+
+/** Five server errors in a row. */
+async function outage(view: Awaited<ReturnType<typeof open>>, api: Server) {
+  api.state.fail = path => path.endsWith('/activities') ? [500, 'internal_error'] : undefined;
+  for (let turn = 0; turn < 6; turn++) await view.press('Synchronize now');
+  api.state.fail = undefined;
+}
+
+test('a record that got no answer from the server keeps its task until Retry delivers it', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+  await (await open(repository)).close();
+  await repository.enqueue(record);
+  signal = false;
+  const view = await open(repository, 'en', false);
+  try {
+    api.state.fail = () => [500, 'internal_error'];
+    await view.connect(true);
+    await outage(view, api);
+    assert.equal((await repository.mutations(api.farm.id))[0]!.state, 'blocked');
+    assert.ok(view.says(english.taskPending));
+    assert.deepEqual([done(weeding), 'Edit'].map(view.shows), [false, false], 'for all the phone knows the record is on the farm');
+    await retry(view);
+    assert.equal(api.sent('/activities').length, 6, 'five tries and Retry');
+    assert.equal(api.state.tasks[0]!.evidence, `activity:${record.id}`);
+    assert.ok(view.says('Online'));
+  } finally { await view.close(); }
+});
+
+test('a record that arrived without the phone hearing of it is repeated word for word, whatever happened to its task', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+  await repository.enqueue(record);
+  api.state.loseAnswers = true;
+  const view = await open(repository);
+  try {
+    api.state.loseAnswers = false;
+    await outage(view, api);
+    assert.equal((await repository.mutations(api.farm.id))[0]!.state, 'blocked');
+    await retry(view);
+    assert.equal(api.sent('/activities').length, 7);
+    assert.ok(api.sent('/activities').every(body => isDeepStrictEqual(body, record.body)));
+    assert.equal(api.state.tasks[0]!.version, 2, 'it was saved once');
+    assert.ok(view.says('Online'), 'and nobody is asked about it');
+  } finally { await view.close(); }
+});
+
+for (const [signalNow, where] of [[true, 'online'], [false, 'without signal']] as const) {
+  test(`a refused record whose task is finished meanwhile is delivered without the task, ${where}`, async () => {
+    const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+    await repository.enqueue(record);
+    api.state.refuseRecords = 'insufficient_stock';
+    const view = await open(repository);
+    try {
+      await view.connect(signalNow);
+      await view.press(done(weeding));
+      await view.press('task-done-as-planned');
+      api.state.refuseRecords = '';
+      await retry(view);
+      await view.connect(true);
+      const { taskId, taskVersion, ...rest } = record.body;
+      assert.ok(taskId && taskVersion);
+      assert.deepEqual(api.sent('/activities'), [record.body, rest]);
+      assert.deepEqual([api.state.tasks[0]!.evidence, api.state.tasks[0]!.version], ['Done as planned', 2], 'the answer stands');
+      assert.deepEqual(await repository.mutations(api.farm.id), []);
+      assert.ok(view.says('Online'));
+    } finally { await view.close(); }
+  });
+}
+
+test('a record whose task somebody else changed is delivered by Retry and leaves the task alone', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+  await repository.enqueue(record);
+  Object.assign(api.state.tasks[0]!, { version: 2, status: 'blocked', reason: 'Too wet' });
+  const view = await open(repository);
+  try {
+    assert.ok(view.says(english.conflictHint) && view.shows(done(weeding)));
+    await retry(view);
+    assert.deepEqual(Object.keys(api.state.records), [record.id]);
+    assert.deepEqual([api.state.tasks[0]!.status, api.state.tasks[0]!.version], ['blocked', 2]);
+    assert.ok(view.says('Online'));
+  } finally { await view.close(); }
+});
+
+test('a refused record still finishes its task by Retry when nothing else did', async () => {
+  const weeding = task('Weed the rows'), api = server('worker', [weeding]), repository = await phone(), record = workRecord(api.farm.id, weeding);
+  await repository.enqueue(record);
+  api.state.refuseRecords = 'insufficient_stock';
+  const view = await open(repository);
+  try {
+    api.state.refuseRecords = '';
+    await retry(view);
+    assert.equal(api.state.tasks[0]!.evidence, `activity:${record.id}`);
+    assert.ok(view.says('Online'));
   } finally { await view.close(); }
 });
 

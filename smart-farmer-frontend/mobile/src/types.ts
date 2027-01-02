@@ -56,6 +56,8 @@ export type MutationKind = 'activity' | 'animal-event' | 'task-status' | 'projec
 export type Mutation = {
   id: string; farmId: string; kind: MutationKind; resourceId?: string;
   body: Record<string, unknown>; state: OutboxState; attempts: number; lastError: string | null; createdAt: string;
+  /** The last answer was a real no, not an error. Work saved by an older app lacks it. */
+  refused?: boolean;
 };
 export type MediaType = 'image/jpeg' | 'image/png' | 'image/webp' | 'audio/mp4' | 'audio/mpeg' | 'audio/webm' | 'audio/wav' | 'application/pdf';
 export type Attachment = {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { isLocalApiHost } from '../api';
 import { errorText, label, textFor } from '../i18n';
+import { retried } from '../outbox';
 import { formatFarmTime } from '../time';
 import type { Language, Mutation, Task } from '../types';
 import { Button, Card, Choice, Field, Notice, Sheet, Toggle, styles, MenuRow } from '../ui';
@@ -58,7 +59,7 @@ export function MoreScreen({ work, language, onLogout, onLock, onNativePrompt, o
     await work.onlineAction(async () => { const response = await work.api.request<{ recoveryCode: string }>('/v1/recovery-codes', 'POST', { password }); setPassword(''); setCode(response.recoveryCode); });
   }
   async function retry(item: Mutation) {
-    await work.repository.updateMutation({ ...item, state: 'pending', attempts: 0, lastError: null });
+    await work.repository.updateMutation(retried(item, work.snapshot?.tasks || [], work.mutations));
     await work.reloadLocal(); if (work.online) await work.sync();
   }
   async function review(item: Mutation) {

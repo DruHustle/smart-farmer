@@ -30,7 +30,7 @@ test('SQLite restart keeps one exact field payload; a lost acknowledgement retri
       assert.deepEqual(accepted.get(item.id), body); return { id: item.id };
     }, async (_path, body) => { mediaCalls++; assert.equal((body as { activityId: string }).activityId, mutation.id); return { id: file.id, status: 'stored' }; });
     await new Synchronizer(repository, transport).flush(mutation.farmId, { media: true });
-    assert.equal(mediaCalls, 0); assert.equal((await repository.mutations(mutation.farmId))[0]!.attempts, 1);
+    assert.equal(mediaCalls, 0); assert.equal((await repository.mutations(mutation.farmId))[0]!.attempts, 0, 'no answer, no attempt');
     await repository.close();
     repository = new LocalRepository(new TestDatabase(filename)); await repository.initialize();
     assert.equal(await repository.draft(mutation.farmId), null);
@@ -139,6 +139,30 @@ test('five failed attempts stop automatic retries; explicit retry preserves the 
     await new Synchronizer(repository, api(async (_path, _method, body) => { assert.equal((body as { id: string }).id, mutation.id); return { id: mutation.id }; })).flush(mutation.farmId);
     assert.deepEqual(await repository.mutations(mutation.farmId), []);
   } finally { await repository.close(); }
+});
+
+test('tries without a connection never block a record or its photo; work that an older app blocked for that waits again', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'smart-farmer-unreached-'));
+  const filename = join(directory, 'account.db');
+  let repository = new LocalRepository(new TestDatabase(filename)); await repository.initialize();
+  try {
+    const record = activity(), photo = attachment(record), refused = activity(record.farmId); let connected = false; const calls: string[] = [];
+    await repository.attach(photo); await repository.enqueue(record);
+    const answer = (path: string, body: unknown) => { if (!connected) throw new ApiError(0, 'network_error'); calls.push(path.split('/').at(-1)!); return { id: (body as { id: string }).id, status: 'stored' }; };
+    const sync = () => new Synchronizer(repository, api(async (path, _method, body) => answer(path, body), async (path, body) => answer(path, body)));
+    for (let turn = 0; turn < 7; turn++) await sync().flush(record.farmId, { media: true });
+    assert.deepEqual(await repository.mutations(record.farmId), [{ ...record, lastError: 'network_error', refused: false }]);
+
+    await repository.updateMutation({ ...record, state: 'blocked', attempts: 5, lastError: 'network_error' });
+    await repository.updateAttachment({ ...photo, state: 'blocked', attempts: 5, lastError: 'network_error' });
+    await repository.enqueue(refused); await repository.updateMutation({ ...refused, state: 'blocked', attempts: 1, lastError: 'invalid_input' });
+    await repository.close();
+    repository = new LocalRepository(new TestDatabase(filename)); await repository.initialize();
+    assert.deepEqual((await repository.mutations(record.farmId)).map(item => [item.state, item.attempts, item.body]), [['pending', 0, record.body], ['blocked', 1, refused.body]]);
+    connected = true;
+    assert.deepEqual(await sync().flush(record.farmId, { media: true }), { accepted: 1, failed: 0, review: false, unauthorized: false, mediaUploaded: 1 });
+    assert.deepEqual(calls, ['activities', 'media']);
+  } finally { await repository.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test('the offline path cannot queue delayed actuator commands or inject a resource path', () => {
@@ -270,7 +294,7 @@ test('a task change whose answer was lost is accepted once; a change by someone 
     }
     assert.deepEqual((await repository.snapshot(farm))!.tasks, [task]);
     current = saved;
-    assert.deepEqual(await sync.flush(farm), { accepted: 1, failed: 0, unauthorized: false, mediaUploaded: 0 });
+    assert.deepEqual(await sync.flush(farm), { accepted: 1, failed: 0, review: false, unauthorized: false, mediaUploaded: 0 });
     assert.deepEqual(await repository.mutations(farm), []);
     assert.deepEqual((await repository.snapshot(farm))!.tasks, [saved], 'the saved farm shows it without a new download');
 

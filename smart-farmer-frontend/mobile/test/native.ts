@@ -56,12 +56,13 @@ export const openAuthSessionAsync = async () => ({ type: 'cancel' });
 // expo-network
 export const NetworkStateType = { NONE: 'NONE', WIFI: 'WIFI', CELLULAR: 'CELLULAR' };
 const connected = { type: NetworkStateType.CELLULAR, isConnected: true, isInternetReachable: true };
+const connectedToWifi = { ...connected, type: NetworkStateType.WIFI };
 const disconnected = { type: NetworkStateType.NONE, isConnected: false, isInternetReachable: false };
 let network = connected;
 const watchers = new Set<() => void>();
 export const useNetworkState = () => useSyncExternalStore(listener => { watchers.add(listener); return () => { watchers.delete(listener); }; }, () => network);
 /** Switch the phone's connection; call it inside act. */
-export function setConnected(value: boolean) {
-  network = value ? connected : disconnected;
+export function setConnected(value: boolean | 'wifi') {
+  network = value === 'wifi' ? connectedToWifi : value ? connected : disconnected;
   for (const listener of watchers) listener();
 }

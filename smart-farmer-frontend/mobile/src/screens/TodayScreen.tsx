@@ -2,7 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { errorText, label, textFor } from '../i18n';
-import { recentRecords, tasksByDueDate, taskWaits } from '../today';
+import { taskWaits } from '../outbox';
+import { recentRecords, tasksByDueDate } from '../today';
 import { farmNow, farmTimeToIso, formatFarmTime } from '../time';
 import { decimalText } from '../product';
 import type { Language, Task, TaskStatus } from '../types';
@@ -57,7 +58,7 @@ export function TodayScreen({ work, language, onRecord }: { work: Workspace; lan
   const tasks = useMemo(() => tasksByDueDate(snapshot?.tasks || [], showAll), [snapshot?.tasks, showAll]);
   const records = useMemo(() => snapshot ? recentRecords(snapshot, work.mutations) : [], [snapshot, work.mutations]);
   if (!snapshot) return <Notice text={t.neverSynced} />;
-  const waiting = (item: Task) => taskWaits(item, work.mutations);
+  const waiting = (item: Task) => taskWaits(item.id, work.mutations);
   // The server takes this from an owner, a manager, or the worker the task belongs to.
   const finishable = (item: Task) => !['completed', 'cancelled'].includes(item.status) && !waiting(item)
     && (work.canManage || work.selectedFarm?.role === 'worker' && item.assignee_id === work.session.userId);
